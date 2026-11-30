@@ -28,7 +28,7 @@ kotlinx-datetime = "0.8.0"
 kotlinx-serialization = "1.11.0"
 ksp = "2.3.12"
 ktor-utils = "3.6.0"
-okhttp3 = "5.4.0"
+okhttp3 = "5.5.0"
 okio = "3.18.2"
 #noinspection NewerVersionAvailable
 rikkax-material = { strictly = "1.6.6" }

@@ -15,6 +15,7 @@
  */
 package com.hippo.ehviewer.client
 
+import android.os.Build
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.Hosts
 import com.hippo.ehviewer.Settings
@@ -22,6 +23,7 @@ import okhttp3.Cache
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.android.AndroidDns
 import okhttp3.dnsoverhttps.DnsOverHttps
 import okio.FileSystem
 import java.net.InetAddress
@@ -49,6 +51,14 @@ object EhDns : Dns {
         OkHttpClient.Builder().cache(appCache)
             .hostnameVerifier { _, _ -> true }
             .build()
+    }
+
+    private val systemDns: Dns by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            AndroidDns()
+        } else {
+            Dns.SYSTEM
+        }
     }
 
     @Volatile
@@ -92,7 +102,7 @@ object EhDns : Dns {
                 return ips
             }
         }
-        val dns = getDoh() ?: Dns.SYSTEM
+        val dns = getDoh() ?: systemDns
         return dns.lookup(hostname)
     }
 
