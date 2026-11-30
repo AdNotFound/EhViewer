@@ -21,6 +21,7 @@ import com.hippo.ehviewer.jni.getDHash
 import com.hippo.ehviewer.jni.hasQrCode
 import com.hippo.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -59,7 +60,6 @@ object ThumbnailAdScanner {
 
     private val activeScans = ConcurrentHashMap<Long, Job>()
 
-    @Synchronized
     fun launchScan(
         context: Context,
         gid: Long,
@@ -68,28 +68,30 @@ object ThumbnailAdScanner {
         previewPerPage: Int = 40,
         bypassPages: Set<Int> = emptySet(),
     ): Job {
+        val appContext = context.applicationContext
+        return launchScan(gid) {
+            scanGalleryPreviews(
+                appContext,
+                gid,
+                token,
+                totalPages,
+                previewPerPage,
+                bypassPages,
+            )
+        }
+    }
+
+    @Synchronized
+    internal fun launchScan(gid: Long, scan: suspend () -> Unit): Job {
         val existing = activeScans[gid]
         if (existing?.isActive == true) {
             return existing
         }
-        val appContext = context.applicationContext
-        val job = CoroutineScope(Dispatchers.IO).launch {
-            try {
-                scanGalleryPreviews(
-                    appContext,
-                    gid,
-                    token,
-                    totalPages,
-                    previewPerPage,
-                    bypassPages,
-                )
-            } finally {
-                synchronized(ThumbnailAdScanner) {
-                    activeScans.remove(gid)
-                }
-            }
-        }
+        // Register before starting, and let a completing job remove only itself.
+        val job = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.LAZY) { scan() }
         activeScans[gid] = job
+        job.invokeOnCompletion { activeScans.remove(gid, job) }
+        job.start()
         return job
     }
 
@@ -104,9 +106,12 @@ object ThumbnailAdScanner {
         if (!Settings.stripExtraneousAds || totalPages <= 0) return@withContext
         val startIndex = maxOf(0, totalPages - 10)
         val cachedSpiderInfo = readFromCache(gid)
-        val alreadyBlocked = cachedSpiderInfo?.blockedAdPages ?: emptySet()
+        val alreadyBlocked = cachedSpiderInfo?.blockedAdPagesSnapshot().orEmpty()
+        val bypassedAtStart = cachedSpiderInfo?.bypassedAdPagesSnapshot().orEmpty()
+        fun isBypassed(index: Int): Boolean = index in bypassPages ||
+            readFromCache(gid)?.isBypassedAdPage(index) == true
         val targetIndices = (startIndex until totalPages).filter {
-            it !in alreadyBlocked && !bypassPages.contains(it)
+            it !in alreadyBlocked && it !in bypassedAtStart && it !in bypassPages
         }.reversed()
         Log.d("AdBlockDebug", "scanGalleryPreviews: gid=$gid, targetIndices=$targetIndices, totalPages=$totalPages")
         if (targetIndices.isEmpty()) return@withContext
@@ -149,7 +154,7 @@ object ThumbnailAdScanner {
 
         for (index in targetIndices) {
             currentCoroutineContext().ensureActive()
-            if (bypassPages.contains(index)) continue
+            if (isBypassed(index)) continue
             val preview = previewMap[index]
             if (preview == null) {
                 Log.d("AdBlockDebug", "scanGalleryPreviews: preview is null for page $index")
@@ -162,14 +167,14 @@ object ThumbnailAdScanner {
             }.getOrDefault(false)
 
             Log.d("AdBlockDebug", "scanGalleryPreviews: page $index isAd=$isAd")
-            if (isAd) {
-                preview.isAdBlocked = true
-                previewMap[index] = preview
+            if (isAd && !isBypassed(index)) {
                 val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
                     hasAds = true
                 }
-                info.blockedAdPages.add(index)
+                if (info.isBypassedAdPage(index) || !info.addBlockedAdPage(index)) continue
                 info.saveToCache()
+                preview.isAdBlocked = true
+                previewMap[index] = preview
                 if (token.isNotEmpty()) {
                     saveReaderPreviewCache(gid, token, previewMap)
                 }
@@ -178,13 +183,18 @@ object ThumbnailAdScanner {
             }
         }
         // Pass 2: Sandwich inference for tail ad clusters
-        val blockedNow = (readFromCache(gid)?.blockedAdPages ?: emptySet()).toMutableSet()
+        val blockedNow = (readFromCache(gid)?.blockedAdPagesSnapshot() ?: emptySet()).toMutableSet()
         if (blockedNow.isNotEmpty()) {
             val startIndex = maxOf(0, totalPages - 10)
             for (index in (startIndex + 1) until (totalPages - 1)) {
-                if (index !in blockedNow && !bypassPages.contains(index)) {
+                if (index !in blockedNow && !isBypassed(index)) {
                     val isSandwiched = (index - 1) in blockedNow && (index + 1) in blockedNow
                     if (isSandwiched) {
+                        val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
+                            hasAds = true
+                        }
+                        if (info.isBypassedAdPage(index) || !info.addBlockedAdPage(index)) continue
+                        info.saveToCache()
                         Log.d("AdBlockDebug", "scanGalleryPreviews: page $index is sandwiched between ads, marking as ad")
                         val preview = previewMap[index]
                         if (preview != null) {
@@ -192,11 +202,6 @@ object ThumbnailAdScanner {
                             previewMap[index] = preview
                         }
                         blockedNow.add(index)
-                        val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
-                            hasAds = true
-                        }
-                        info.blockedAdPages.add(index)
-                        info.saveToCache()
                         notifyAdBlocked(gid, index, true, token)
                     }
                 }
@@ -205,27 +210,29 @@ object ThumbnailAdScanner {
 
         // Pass 3: Deep check candidates preceding tail ad clusters
 
-        val blockedAfterPass2 = (readFromCache(gid)?.blockedAdPages ?: emptySet()).toMutableSet()
+        val blockedAfterPass2 = (readFromCache(gid)?.blockedAdPagesSnapshot() ?: emptySet()).toMutableSet()
         if (blockedAfterPass2.isNotEmpty() && token.isNotEmpty()) {
             val minBlocked = blockedAfterPass2.filter { it >= maxOf(0, totalPages - 10) }.minOrNull()
             if (minBlocked != null && minBlocked > 0) {
                 val candidates = ((minBlocked - 2).coerceAtLeast(0) until minBlocked)
-                    .filter { it !in blockedAfterPass2 && !bypassPages.contains(it) }
+                    .filter { it !in blockedAfterPass2 && !isBypassed(it) }
                     .reversed()
                 for (candIndex in candidates) {
                     currentCoroutineContext().ensureActive()
+                    if (isBypassed(candIndex)) continue
                     val p = previewMap[candIndex] ?: continue
                     val isFullAd = verifyWithFullImage(context, gid, token, p)
+                    if (isBypassed(candIndex)) continue
                     if (isFullAd) {
+                        val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
+                            hasAds = true
+                        }
+                        if (info.isBypassedAdPage(candIndex) || !info.addBlockedAdPage(candIndex)) continue
+                        info.saveToCache()
                         Log.d("AdBlockDebug", "verifyWithFullImage: candidate page $candIndex confirmed as ad!")
                         p.isAdBlocked = true
                         previewMap[candIndex] = p
                         blockedAfterPass2.add(candIndex)
-                        val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
-                            hasAds = true
-                        }
-                        info.blockedAdPages.add(candIndex)
-                        info.saveToCache()
                         notifyAdBlocked(gid, candIndex, true, token)
                     } else {
                         break
@@ -241,8 +248,8 @@ object ThumbnailAdScanner {
 
     internal fun canClip(preview: GalleryPreview, bitmapWidth: Int, bitmapHeight: Int): Boolean = preview.hasClipAspect() &&
         preview.offsetX >= 0 && preview.offsetY >= 0 &&
-        preview.offsetX + preview.clipWidth <= bitmapWidth &&
-        preview.offsetY + preview.clipHeight <= bitmapHeight
+        preview.clipWidth <= bitmapWidth && preview.offsetX <= bitmapWidth - preview.clipWidth &&
+        preview.clipHeight <= bitmapHeight && preview.offsetY <= bitmapHeight - preview.clipHeight
 
     suspend fun scanPreview(context: Context, preview: GalleryPreview): Boolean = withContext(Dispatchers.IO) {
         val url = preview.imageUrl?.takeIf { it.isNotBlank() } ?: run {
@@ -276,6 +283,8 @@ object ThumbnailAdScanner {
         if (originalBitmap.isRecycled) return@withContext false
 
         val canClip = canClip(preview, originalBitmap.width, originalBitmap.height)
+        // Never classify an entire sprite when the requested slice is invalid.
+        if (preview.hasClipAspect() && !canClip) return@withContext false
         val targetBitmap = if (canClip) {
             Bitmap.createBitmap(
                 originalBitmap,

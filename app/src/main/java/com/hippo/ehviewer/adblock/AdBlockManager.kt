@@ -106,10 +106,10 @@ object AdBlockManager {
             return
         }
         launchIO {
-            var savedVersion = -1L
+            var attemptedVersion = mutationVersion.get()
             try {
                 while (true) {
-                    val version = mutationVersion.get()
+                    attemptedVersion = mutationVersion.get()
                     val currentHashes = synchronized(dataLock) {
                         blockedHashes.toList()
                     }
@@ -130,8 +130,7 @@ object AdBlockManager {
                         tempFile.copyTo(file, overwrite = true)
                         tempFile.delete()
                     }
-                    savedVersion = version
-                    if (mutationVersion.get() == version) {
+                    if (mutationVersion.get() == attemptedVersion) {
                         break
                     }
                 }
@@ -143,7 +142,8 @@ object AdBlockManager {
             // Race window: a mutation may land between the last version check
             // and isSaving.set(false). That mutation's save() saw isSaving=true
             // and returned early. Re-check once to avoid lost writes.
-            if (mutationVersion.get() != savedVersion) {
+            // Retry only for newer data, even when the last write failed.
+            if (mutationVersion.get() != attemptedVersion) {
                 save()
             }
         }

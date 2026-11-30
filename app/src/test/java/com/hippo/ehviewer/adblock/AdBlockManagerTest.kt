@@ -4,13 +4,21 @@ import android.content.Context
 import android.content.ContextWrapper
 import com.hippo.ehviewer.AppConfig
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.PrintStream
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class AdBlockManagerTest {
     private class FakeContext(private val targetDir: File) : ContextWrapper(null) {
@@ -31,12 +39,113 @@ class AdBlockManagerTest {
 
     @Before
     fun setUp() {
+        awaitSaveCompletion()
         AdBlockManager.clear()
+        awaitSaveCompletion()
     }
 
     @After
     fun tearDown() {
+        awaitSaveCompletion()
         AdBlockManager.clear()
+        awaitSaveCompletion()
+    }
+
+    private fun awaitSaveCompletion() {
+        val field = AdBlockManager::class.java.getDeclaredField("isSaving").apply { isAccessible = true }
+        val saving = field.get(AdBlockManager) as AtomicBoolean
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (saving.get() && System.nanoTime() < deadline) {
+            Thread.sleep(10)
+        }
+        assertFalse("Save did not finish", saving.get())
+    }
+
+    @Test
+    fun testSaveFailureStopsRetryingAndNextMutationPersistsChanges() {
+        awaitSaveCompletion()
+        val file = File(AppConfig.getFilesDir("adblock"), "ad_blocked_hashes.txt")
+        val tempFile = File(file.parentFile, "${file.name}.tmp")
+        assertTrue(tempFile.mkdir()) // A directory cannot be opened as the temporary output file.
+        val firstFailure = CountDownLatch(1)
+        val repeatedFailure = CountDownLatch(1)
+        val failures = AtomicInteger()
+        val originalErr = System.err
+        val capturedErr = object : PrintStream(ByteArrayOutputStream()) {
+            override fun println(value: Any?) {
+                if (value is FileNotFoundException) {
+                    if (failures.incrementAndGet() == 1) firstFailure.countDown() else repeatedFailure.countDown()
+                }
+                super.println(value)
+            }
+        }
+        val firstHash = 0x1111222233334444L
+        val secondHash = 0x5555666677778888L
+        try {
+            System.setErr(capturedErr)
+            AdBlockManager.addHash(firstHash)
+            assertTrue("Expected an output file failure", firstFailure.await(5, TimeUnit.SECONDS))
+            assertFalse("A failed write was retried without another mutation", repeatedFailure.await(250, TimeUnit.MILLISECONDS))
+            awaitSaveCompletion()
+            assertTrue(AdBlockManager.isBlocked(firstHash))
+            assertTrue(tempFile.delete())
+            AdBlockManager.addHash(secondHash)
+            awaitSaveCompletion()
+            assertEquals(setOf(firstHash, secondHash), file.readLines().map { it.toLong() }.toSet())
+        } finally {
+            tempFile.delete()
+            System.setErr(originalErr)
+            capturedErr.close()
+        }
+    }
+
+    @Test
+    fun testSaveFailureRetriesForMutationThatArrivesDuringWrite() {
+        awaitSaveCompletion()
+        val file = File(AppConfig.getFilesDir("adblock"), "ad_blocked_hashes.txt")
+        val tempFile = File(file.parentFile, "${file.name}.tmp")
+        assertTrue(tempFile.mkdir())
+        val firstFailure = CountDownLatch(1)
+        val secondFailure = CountDownLatch(1)
+        val failures = AtomicInteger()
+        val mutationAdded = AtomicBoolean(false)
+        val originalErr = System.err
+        val capturedErr = object : PrintStream(ByteArrayOutputStream()) {
+            override fun println(value: Any?) {
+                if (value is FileNotFoundException) {
+                    when (failures.incrementAndGet()) {
+                        1 -> {
+                            firstFailure.countDown()
+                            if (mutationAdded.compareAndSet(false, true)) {
+                                AdBlockManager.addHash(0x5555666677778888L)
+                            }
+                        }
+
+                        2 -> secondFailure.countDown()
+                    }
+                }
+                super.println(value)
+            }
+        }
+        val firstHash = 0x1111222233334444L
+        val secondHash = 0x5555666677778888L
+        val thirdHash = 0x9999AAAABBBBCCCCUL.toLong()
+        try {
+            System.setErr(capturedErr)
+            AdBlockManager.addHash(firstHash)
+            assertTrue(firstFailure.await(5, TimeUnit.SECONDS))
+            assertTrue("A mutation during a failed write should get one retry", secondFailure.await(5, TimeUnit.SECONDS))
+            awaitSaveCompletion()
+            assertFalse("The same failed version retried repeatedly", failures.get() > 2)
+            assertTrue(tempFile.delete())
+            AdBlockManager.addHash(thirdHash)
+            awaitSaveCompletion()
+            assertEquals(setOf(firstHash, secondHash, thirdHash), file.readLines().map { it.toLong() }.toSet())
+        } finally {
+            tempFile.delete()
+            System.setErr(originalErr)
+            capturedErr.close()
+        }
     }
 
     @Test

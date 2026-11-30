@@ -53,6 +53,7 @@ import com.hippo.ehviewer.spider.readFromCache
 import com.hippo.ehviewer.spider.saveToCache
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.util.getParcelableCompat
+import com.hippo.util.runSuspendCatching
 import com.hippo.widget.ContentLayout
 import com.hippo.widget.ContentLayout.ContentHelper
 import com.hippo.widget.LoadImageView
@@ -79,15 +80,21 @@ class GalleryPreviewsScene : ToolbarScene() {
         val info = mGalleryInfo ?: return
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val blocked = mutableSetOf<Int>()
-            readFromCache(info.gid)?.blockedAdPages?.let { blocked.addAll(it) }
+            val spiderInfo = readFromCache(info.gid)
+            val bypassed = spiderInfo?.bypassedAdPagesSnapshot().orEmpty()
+            spiderInfo?.blockedAdPagesSnapshot()?.let { blocked.addAll(it) }
             info.token?.let { token ->
                 loadReaderPreviewCache(info.gid, token)?.values?.filter { it.isAdBlocked }?.map { it.position }?.let {
                     blocked.addAll(it)
                 }
             }
+            blocked.removeAll(bypassed)
             withContext(Dispatchers.Main) {
                 mBlockedPages.clear()
                 mBlockedPages.addAll(blocked)
+                mHelper?.data?.forEach {
+                    if (it.position in bypassed) it.isAdBlocked = false
+                }
                 mAdapter?.notifyDataSetChanged()
             }
         }
@@ -370,11 +377,25 @@ class GalleryPreviewsScene : ToolbarScene() {
                     val appContext = requireContext().applicationContext
                     viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                         for (p in targetCandidates) {
-                            if (mBlockedPages.contains(p.position)) continue
-                            val isAd = runCatching {
+                            if (mBlockedPages.contains(p.position) ||
+                                readFromCache(info.gid)?.isBypassedAdPage(p.position) == true
+                            ) {
+                                continue
+                            }
+                            val isAd = runSuspendCatching {
                                 ThumbnailAdScanner.scanPreview(appContext, p)
                             }.getOrDefault(false)
                             if (isAd) {
+                                val spiderInfo = readFromCache(info.gid)
+                                    ?: (if (info.pages > 0) com.hippo.ehviewer.spider.SpiderInfo(info.gid, token.orEmpty(), info.pages).apply { hasAds = true } else null)
+                                if (spiderInfo?.isBypassedAdPage(p.position) == true ||
+                                    spiderInfo?.addBlockedAdPage(p.position) == false
+                                ) {
+                                    continue
+                                }
+                                spiderInfo?.let {
+                                    it.saveToCache()
+                                }
                                 p.isAdBlocked = true
                                 withContext(Dispatchers.Main) {
                                     mBlockedPages.add(p.position)
@@ -382,12 +403,6 @@ class GalleryPreviewsScene : ToolbarScene() {
                                     if (pos >= 0) {
                                         mAdapter?.notifyItemChanged(pos)
                                     }
-                                }
-                                val spiderInfo = readFromCache(info.gid)
-                                    ?: (if (info.pages > 0) com.hippo.ehviewer.spider.SpiderInfo(info.gid, token.orEmpty(), info.pages).apply { hasAds = true } else null)
-                                spiderInfo?.let {
-                                    it.blockedAdPages.add(p.position)
-                                    it.saveToCache()
                                 }
                                 ThumbnailAdScanner.notifyAdBlocked(info.gid, p.position, true, token)
                             }

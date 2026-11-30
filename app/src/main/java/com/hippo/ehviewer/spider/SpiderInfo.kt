@@ -24,6 +24,7 @@ import com.hippo.unifile.openOutputStream
 import com.hippo.util.runSuspendCatching
 import com.hippo.yorozuya.NumberUtils
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.decodeFromByteArray
 import kotlinx.serialization.encodeToByteArray
@@ -41,12 +42,52 @@ class SpiderInfo(
     var previewPages: Int = -1,
     var previewPerPage: Int = -1,
     var upgradeFrom: Long? = null,
-    val bypassedAdPages: MutableSet<Int> = hashSetOf(),
-    val blockedAdPages: MutableSet<Int> = hashSetOf(),
+    private val bypassedAdPages: MutableSet<Int> = hashSetOf(),
+    private val blockedAdPages: MutableSet<Int> = hashSetOf(),
     var hasAds: Boolean = false,
 ) {
+    @Transient
+    private val adPageLock = Any()
+
+    fun addBypassedAdPage(index: Int) = synchronized(adPageLock) {
+        blockedAdPages.remove(index)
+        bypassedAdPages.add(index)
+    }
+
+    fun removeBypassedAdPage(index: Int) = synchronized(adPageLock) {
+        bypassedAdPages.remove(index)
+    }
+
+    fun bypassedAdPagesSnapshot(): Set<Int> = synchronized(adPageLock) {
+        bypassedAdPages.toSet()
+    }
+
+    fun isBypassedAdPage(index: Int): Boolean = synchronized(adPageLock) {
+        index in bypassedAdPages
+    }
+
+    fun addBlockedAdPage(index: Int) = synchronized(adPageLock) {
+        index !in bypassedAdPages && blockedAdPages.add(index)
+    }
+
+    fun removeBlockedAdPage(index: Int) = synchronized(adPageLock) {
+        blockedAdPages.remove(index)
+    }
+
+    fun replaceBlockedAdPages(indices: Collection<Int>) = synchronized(adPageLock) {
+        blockedAdPages.clear()
+        blockedAdPages.addAll(indices.filterNot { it in bypassedAdPages })
+    }
+
+    fun blockedAdPagesSnapshot(): Set<Int> = synchronized(adPageLock) {
+        blockedAdPages - bypassedAdPages
+    }
+
     companion object {
-        fun encode(info: SpiderInfo): ByteArray = cbor.encodeToByteArray(info)
+        fun encode(info: SpiderInfo): ByteArray = synchronized(info.adPageLock) {
+            cbor.encodeToByteArray(info)
+        }
+
         fun decode(bytes: ByteArray): SpiderInfo = cbor.decodeFromByteArray(bytes)
     }
 }
@@ -69,7 +110,7 @@ fun readFromUniFile(file: UniFile): SpiderInfo? = runCatching {
 }.getOrNull()
 
 fun SpiderInfo.saveToUniFile(file: UniFile) = runSuspendCatching {
-    file.openOutputStream().use { it.write(cbor.encodeToByteArray(this@saveToUniFile)) }
+    file.openOutputStream().use { it.write(SpiderInfo.encode(this@saveToUniFile)) }
 }.onFailure {
     it.printStackTrace()
 }
@@ -84,7 +125,7 @@ fun readFromCache(gid: Long): SpiderInfo? = runCatching {
 
 fun SpiderInfo.saveToCache() = runSuspendCatching {
     spiderInfoCache.edit(gid.toString()) {
-        data.toFile().writeBytes(cbor.encodeToByteArray(this@saveToCache))
+        data.toFile().writeBytes(SpiderInfo.encode(this@saveToCache))
     }
 }.onFailure {
     it.printStackTrace()

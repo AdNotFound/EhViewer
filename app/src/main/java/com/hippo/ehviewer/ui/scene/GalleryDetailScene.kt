@@ -1231,11 +1231,13 @@ class GalleryDetailScene :
         mGridLayout!!.setColumnSize(Settings.previewSize)
         mGridLayout!!.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE)
         val blockedPages = if (Settings.stripExtraneousAds) {
-            val fromInfo = readFromCache(gd.gid)?.blockedAdPages ?: emptySet()
+            val spiderInfo = readFromCache(gd.gid)
+            val bypassed = spiderInfo?.bypassedAdPagesSnapshot().orEmpty()
+            val fromInfo = spiderInfo?.blockedAdPagesSnapshot().orEmpty()
             val fromPreviews = gd.token?.let { token ->
                 loadReaderPreviewCache(gd.gid, token)?.values?.filter { it.isAdBlocked }?.map { it.position }
             } ?: emptyList()
-            (fromInfo + fromPreviews).toSet()
+            (fromInfo + fromPreviews).toSet() - bypassed
         } else {
             emptySet()
         }
