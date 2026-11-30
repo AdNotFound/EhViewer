@@ -20,7 +20,7 @@ plugins {
 }
 
 android {
-    compileSdk = 36
+    compileSdk = 37
     minSdk = 23
     targetSdk = 36
     ndkVersion = "28.1.13356709"
