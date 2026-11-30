@@ -48,6 +48,8 @@ open class LoadImageView @JvmOverloads constructor(
     private var mOnLoadingStateChangeListener: OnLoadingStateChangeListener? = null
     private var mDisposable: Disposable? = null
     private var mIsAdBlocked = false
+    val isAdBlocked: Boolean
+        get() = mIsAdBlocked
 
     // Generation counter for guarding against stale Coil deliveries.
     // Each load() call increments this. setImageDrawable() only applies the clip

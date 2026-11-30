@@ -258,8 +258,11 @@ class GalleryDetailScene :
     private var mState = STATE_INIT
     private var mModifyingFavorites = false
     private var mBasicInfoOnly = false
+    private var mBoundBlockedPages: Set<Int> = emptySet()
     private var mUseLargeTwoPaneLayout = false
     private var mDetailLeftWidthPreview: Int? = null
+    private var mLastAdScanSetting = Settings.stripExtraneousAds
+    private var mAdScanLaunchedForGid = -1L
     private val mHideDetailOverlayRunnable = Runnable {
         val container = mRightOverlayContainer ?: return@Runnable
         if (childFragmentManager.findFragmentById(R.id.right_overlay_container) == null) {
@@ -378,6 +381,12 @@ class GalleryDetailScene :
     override fun onResume() {
         super.onResume()
         refreshPreviewSectionFromCache()
+        syncPreviewAdBlockState()
+        val gd = mGalleryDetail
+        if (gd != null && Settings.stripExtraneousAds && (!mLastAdScanSetting || mAdScanLaunchedForGid != gd.gid)) {
+            launchThumbnailAdScanIfNeeded(gd)
+        }
+        mLastAdScanSetting = Settings.stripExtraneousAds
         mRead ?: return
         mGalleryInfo?.let {
             // Other Actions
@@ -655,24 +664,21 @@ class GalleryDetailScene :
                         val grid = mGridLayout
                         val gd = mGalleryDetail
                         val previewSet = gd?.previewSet
-                        if (grid != null && previewSet != null) {
-                            var found = false
+                        if (grid != null && previewSet != null && grid.childCount > 0) {
                             for (i in 0 until minOf(grid.childCount, previewSet.size())) {
                                 val child = grid.getChildAt(i)
                                 val img = child.findViewById<LoadImageView>(R.id.image) ?: continue
                                 val pos = previewSet.getPosition(i)
                                 if (pos == event.pageIndex) {
-                                    found = true
                                     if (event.isBlocked) {
+                                        mBoundBlockedPages = mBoundBlockedPages + event.pageIndex
                                         img.loadAdBlocked()
                                     } else {
+                                        mBoundBlockedPages = mBoundBlockedPages - event.pageIndex
                                         previewSet.load(img, gd.gid, i)
                                     }
                                     break
                                 }
-                            }
-                            if (!found) {
-                                refreshPreviewSectionFromCache(force = true)
                             }
                         } else {
                             refreshPreviewSectionFromCache(force = true)
@@ -686,18 +692,7 @@ class GalleryDetailScene :
                 bindViewSecond()
                 setTransitionName()
                 adjustViewVisibility(STATE_NORMAL, false)
-                val gd = mGalleryDetail!!
-                val token = gd.token
-                if (Settings.stripExtraneousAds && gd.hasAds && gd.pages > 0 && !token.isNullOrEmpty()) {
-                    val ppp = gd.previewSet?.size()?.takeIf { it > 0 } ?: if (gd.previewPages > 0) gd.pages / gd.previewPages else 40
-                    ThumbnailAdScanner.launchScan(
-                        requireContext(),
-                        gd.gid,
-                        token,
-                        gd.pages,
-                        ppp,
-                    )
-                }
+                launchThumbnailAdScanIfNeeded(mGalleryDetail!!)
             } else if (mGalleryInfo != null) {
                 bindViewFirst()
                 setTransitionName()
@@ -865,6 +860,51 @@ class GalleryDetailScene :
         return true
     }
 
+    private fun syncPreviewAdBlockState() {
+        if (mBasicInfoOnly) return
+        val gd = mGalleryDetail ?: return
+        val grid = mGridLayout ?: return
+        val previewSet = gd.previewSet ?: return
+        if (grid.childCount == 0) return
+        viewLifecycleOwner.lifecycleScope.launchIO {
+            val blockedPages = computeBlockedPages(gd)
+            withUIContext {
+                val currentGd = mGalleryDetail ?: return@withUIContext
+                val currentGrid = mGridLayout ?: return@withUIContext
+                val currentPreviewSet = currentGd.previewSet ?: return@withUIContext
+                if (currentGd.gid != gd.gid) return@withUIContext
+                mBoundBlockedPages = blockedPages
+                for (i in 0 until minOf(currentGrid.childCount, currentPreviewSet.size())) {
+                    val child = currentGrid.getChildAt(i)
+                    val img = child.findViewById<LoadImageView>(R.id.image) ?: continue
+                    val pos = currentPreviewSet.getPosition(i)
+                    val shouldBlock = pos in blockedPages
+                    if (shouldBlock && !img.isAdBlocked) {
+                        img.loadAdBlocked()
+                    } else if (!shouldBlock && img.isAdBlocked) {
+                        currentPreviewSet.load(img, currentGd.gid, i)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun launchThumbnailAdScanIfNeeded(gd: GalleryDetail) {
+        val ctx = context ?: return
+        val token = gd.token
+        if (Settings.stripExtraneousAds && gd.hasAds && gd.pages > 0 && !token.isNullOrEmpty()) {
+            mAdScanLaunchedForGid = gd.gid
+            val ppp = gd.previewSet?.size()?.takeIf { it > 0 } ?: if (gd.previewPages > 0) gd.pages / gd.previewPages else 40
+            ThumbnailAdScanner.launchScan(
+                ctx,
+                gd.gid,
+                token,
+                gd.pages,
+                ppp,
+            )
+        }
+    }
+
     private fun refreshPreviewSectionFromCache(force: Boolean = false) {
         if (mBasicInfoOnly) {
             return
@@ -872,7 +912,13 @@ class GalleryDetailScene :
         if (!force) {
             val galleryDetail = mGalleryDetail ?: return
             if (galleryDetail.previewSet != null) {
-                return
+                // Ad-block results that landed while this scene was stopped are
+                // never replayed (adBlockEvents is a replay-0 SharedFlow), so
+                // rebind when the persisted blocked set no longer matches what
+                // the preview grid currently shows.
+                if (computeBlockedPages(galleryDetail) == mBoundBlockedPages) {
+                    return
+                }
             }
         }
         val cachedDetail = galleryDetailCache[gid] ?: mGalleryDetail ?: return
@@ -1211,6 +1257,18 @@ class GalleryDetailScene :
         return if (remainder == 0) minPreviews else minPreviews + (spanCount - remainder)
     }
 
+    private fun computeBlockedPages(gd: GalleryDetail): Set<Int> = if (Settings.stripExtraneousAds) {
+        val spiderInfo = readFromCache(gd.gid)
+        val bypassed = spiderInfo?.bypassedAdPagesSnapshot().orEmpty()
+        val fromInfo = spiderInfo?.blockedAdPagesSnapshot().orEmpty()
+        val fromPreviews = gd.token?.let { token ->
+            loadReaderPreviewCache(gd.gid, token)?.values?.filter { it.isAdBlocked }?.map { it.position }
+        } ?: emptyList()
+        (fromInfo + fromPreviews).toSet() - bypassed
+    } else {
+        emptySet()
+    }
+
     private fun bindPreviews(gd: GalleryDetail) {
         val inflater = layoutInflater
         val resources = resourcesOrNull
@@ -1230,17 +1288,8 @@ class GalleryDetailScene :
         }
         mGridLayout!!.setColumnSize(Settings.previewSize)
         mGridLayout!!.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE)
-        val blockedPages = if (Settings.stripExtraneousAds) {
-            val spiderInfo = readFromCache(gd.gid)
-            val bypassed = spiderInfo?.bypassedAdPagesSnapshot().orEmpty()
-            val fromInfo = spiderInfo?.blockedAdPagesSnapshot().orEmpty()
-            val fromPreviews = gd.token?.let { token ->
-                loadReaderPreviewCache(gd.gid, token)?.values?.filter { it.isAdBlocked }?.map { it.position }
-            } ?: emptyList()
-            (fromInfo + fromPreviews).toSet() - bypassed
-        } else {
-            emptySet()
-        }
+        val blockedPages = computeBlockedPages(gd)
+        mBoundBlockedPages = blockedPages
         val size = previewCount.coerceAtMost(previewSet.size())
         for (i in 0 until size) {
             val view = inflater.inflate(R.layout.item_gallery_preview, mGridLayout, false)
@@ -2003,17 +2052,7 @@ class GalleryDetailScene :
         updateDownloadState()
         adjustViewVisibility(STATE_NORMAL, true)
         bindViewSecond()
-        val token = result.token
-        if (Settings.stripExtraneousAds && result.hasAds && result.pages > 0 && !token.isNullOrEmpty()) {
-            val ppp = result.previewSet?.size()?.takeIf { it > 0 } ?: if (result.previewPages > 0) result.pages / result.previewPages else 40
-            ThumbnailAdScanner.launchScan(
-                requireContext(),
-                result.gid,
-                token,
-                result.pages,
-                ppp,
-            )
-        }
+        launchThumbnailAdScanIfNeeded(result)
     }
 
     private fun onGetGalleryDetailFailure(e: Exception) {

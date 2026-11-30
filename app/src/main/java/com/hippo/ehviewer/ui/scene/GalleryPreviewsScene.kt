@@ -76,7 +76,12 @@ class GalleryPreviewsScene : ToolbarScene() {
     private val mBlockedPages = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
     private fun refreshBlockedPages() {
-        if (!Settings.stripExtraneousAds) return
+        if (!Settings.stripExtraneousAds) {
+            mBlockedPages.clear()
+            mHelper?.data?.forEach { it.isAdBlocked = false }
+            mAdapter?.notifyDataSetChanged()
+            return
+        }
         val info = mGalleryInfo ?: return
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val blocked = mutableSetOf<Int>()
@@ -93,7 +98,7 @@ class GalleryPreviewsScene : ToolbarScene() {
                 mBlockedPages.clear()
                 mBlockedPages.addAll(blocked)
                 mHelper?.data?.forEach {
-                    if (it.position in bypassed) it.isAdBlocked = false
+                    it.isAdBlocked = it.position in blocked
                 }
                 mAdapter?.notifyDataSetChanged()
             }
@@ -265,7 +270,7 @@ class GalleryPreviewsScene : ToolbarScene() {
 
     override fun onResume() {
         super.onResume()
-        mAdapter?.notifyDataSetChanged()
+        refreshBlockedPages()
     }
 
     override fun getMenuResId(): Int = if ((mGalleryInfo as? GalleryDetail)?.previewPages?.let { it > 1 } == true) R.menu.scene_gallery_previews else 0

@@ -123,6 +123,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 mSpiderInfo.addBlockedAdPage(index)
                 launchIO { mSpiderInfo.saveToCache() }
             }
+            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true)
             return
         }
         // null: src already closed by Image.decode's onFailure
