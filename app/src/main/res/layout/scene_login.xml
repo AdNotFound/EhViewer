@@ -135,8 +135,6 @@
                 android:paddingVertical="4dp">
 
                 <TextView
-                    android:minHeight="48dp"
-                    android:gravity="center"
                     android:id="@+id/sign_in_via_webview"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -146,8 +144,6 @@
                     android:textColor="?attr/textColorThemeAccent" />
 
                 <TextView
-                    android:minHeight="48dp"
-                    android:gravity="center"
                     android:id="@+id/sign_in_via_cookies"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -159,8 +155,6 @@
             </LinearLayout>
 
             <TextView
-                android:minHeight="48dp"
-                android:gravity="center"
                 android:id="@+id/tourist_mode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

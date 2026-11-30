@@ -87,23 +87,23 @@
             <ImageButton
                 android:contentDescription="@string/ui_start_download"
                 android:id="@+id/start"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="12dp"
+                android:padding="8dp"
                 app:srcCompat="@drawable/v_play_x24" />
 
             <ImageButton
                 android:contentDescription="@string/ui_pause_download"
                 android:id="@+id/stop"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="12dp"
+                android:padding="8dp"
                 app:srcCompat="@drawable/v_pause_x24" />
 
         </FrameLayout>
@@ -118,11 +118,11 @@
                 android:contentDescription="@string/ui_reorder_download"
                 android:background="?selectableItemBackgroundBorderless"
                 android:id="@+id/move"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="12dp"
+                android:padding="8dp"
                 app:srcCompat="@drawable/ic_baseline_reorder_24" />
 
         </FrameLayout>

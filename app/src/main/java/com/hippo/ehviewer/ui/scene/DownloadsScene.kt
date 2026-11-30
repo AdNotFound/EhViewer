@@ -67,7 +67,6 @@ import com.hippo.ehviewer.download.DownloadService.Companion.clear
 import com.hippo.ehviewer.spider.DownloadInfoMagics.encodeMagicRequest
 import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.ui.GalleryActivity
-import com.hippo.ehviewer.util.ReadableColorUtils
 import com.hippo.ehviewer.widget.SimpleRatingView
 import com.hippo.scene.Announcer
 import com.hippo.unifile.UniFile
@@ -1145,7 +1144,6 @@ class DownloadsScene :
             if (!newCategoryText.contentEquals(category.text)) {
                 category.text = newCategoryText
                 category.setBackgroundColor(EhUtils.getCategoryColor(info.category))
-                category.setTextColor(ReadableColorUtils.textColor(EhUtils.getCategoryColor(info.category)))
             }
             bindForState(holder, info)
 

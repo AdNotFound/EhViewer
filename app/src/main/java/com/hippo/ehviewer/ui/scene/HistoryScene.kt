@@ -60,7 +60,6 @@ import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.ehviewer.ui.dialog.SelectItemWithIconAdapter
-import com.hippo.ehviewer.util.ReadableColorUtils
 import com.hippo.ehviewer.widget.SimpleRatingView
 import com.hippo.scene.Announcer
 import com.hippo.util.launchIO
@@ -471,7 +470,6 @@ class HistoryScene : ToolbarScene() {
             if (!newCategoryText.contentEquals(category.text)) {
                 category.text = newCategoryText
                 category.setBackgroundColor(EhUtils.getCategoryColor(gi.category))
-                category.setTextColor(ReadableColorUtils.textColor(EhUtils.getCategoryColor(gi.category)))
             }
             holder.posted.text = gi.posted
             holder.pages.text = null
