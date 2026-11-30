@@ -102,7 +102,8 @@
                 android:textAllCaps="true"
                 android:textStyle="bold" />
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_back"
                 android:id="@+id/back_action"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -115,7 +116,8 @@
                 app:srcCompat="@drawable/v_arrow_left_dark_x24"
                 app:tint="@color/primary_drawable_black" />
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_more_actions"
                 android:id="@+id/other_actions"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

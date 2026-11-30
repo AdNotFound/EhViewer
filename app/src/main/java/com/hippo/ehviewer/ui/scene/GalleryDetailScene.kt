@@ -1347,12 +1347,18 @@ class GalleryDetailScene :
                             context,
                             getString(R.string.download_remove_dialog_message, galleryDetail.title),
                             getString(R.string.download_remove_dialog_check_text),
-                            Settings.removeImageFiles,
+                            false,
                         )
                         val helper = DeleteDialogHelper(galleryDetail, builder)
-                        builder.setTitle(R.string.download_remove_dialog_title)
-                            .setPositiveButton(android.R.string.ok, helper)
+                        val dialog = builder.setTitle(R.string.download_remove_dialog_title)
+                            .setPositiveButton(R.string.ui_remove_downloads, helper)
+                            .setNegativeButton(android.R.string.cancel, null)
                             .show()
+                        builder.setOnCheckedChangeListener { _, checked ->
+                            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setText(
+                                if (checked) R.string.ui_delete_download_images else R.string.ui_remove_downloads,
+                            )
+                        }
                     }
                 }
             }
@@ -2118,7 +2124,6 @@ class GalleryDetailScene :
             EhDownloadManager.deleteDownload(mGalleryInfo.gid)
             // Delete image files
             val checked = mBuilder.isChecked
-            Settings.putRemoveImageFiles(checked)
             if (checked) {
                 val file = SpiderDen.getGalleryDownloadDir(mGalleryInfo.gid)
                 // DB Actions

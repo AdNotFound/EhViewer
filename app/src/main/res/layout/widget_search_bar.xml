@@ -37,7 +37,8 @@
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/text_little_large" />
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_open_navigation"
                 android:id="@+id/search_menu"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -47,7 +48,8 @@
                 android:focusable="true"
                 android:padding="12dp" />
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/search"
                 android:id="@+id/search_action"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

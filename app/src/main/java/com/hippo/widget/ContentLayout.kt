@@ -24,9 +24,9 @@ import android.util.Log
 import android.util.SparseArray
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
@@ -34,6 +34,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout.OnRefreshListener
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.snackbar.Snackbar
 import com.hippo.easyrecyclerview.EasyRecyclerView
 import com.hippo.easyrecyclerview.FastScroller
 import com.hippo.easyrecyclerview.HandlerDrawable
@@ -58,6 +59,8 @@ class ContentLayout @JvmOverloads constructor(
 ) : FrameLayout(context, attrs) {
     private lateinit var mContentHelper: ContentHelper<*>
     private val mProgressView: CircularProgressIndicator
+    private val mMessageView: ViewGroup
+    private val mRetryButton: Button
     private val mTipView: TextView
     private val mContentView: ViewGroup
     private val mRefreshLayout: SwipeRefreshLayout
@@ -72,6 +75,8 @@ class ContentLayout @JvmOverloads constructor(
         clipChildren = false
         clipToPadding = false
         mProgressView = findViewById(R.id.progress)
+        mMessageView = findViewById(R.id.content_message)
+        mRetryButton = findViewById(R.id.content_retry)
         mTipView = findViewById(R.id.tip)
         mContentView = findViewById(R.id.content_view)
         mRefreshLayout = mContentView.findViewById(R.id.refresh_layout)
@@ -138,10 +143,10 @@ class ContentLayout @JvmOverloads constructor(
             mRecyclerView.paddingRight,
             mRecyclerViewOriginBottom + fitPaddingBottom,
         )
-        mTipView.setPadding(
-            mTipView.paddingLeft,
-            mTipView.paddingTop,
-            mTipView.paddingRight,
+        mMessageView.setPadding(
+            mMessageView.paddingLeft,
+            mMessageView.paddingTop,
+            mMessageView.paddingRight,
             fitPaddingBottom,
         )
         mProgressView.setPadding(
@@ -179,6 +184,11 @@ class ContentLayout @JvmOverloads constructor(
         protected var mPrev: String? = null
         protected var mNext: String? = null
         private var mTipView: TextView? = null
+        private var mRetryButton: Button? = null
+        private var mErrorSnackbar: Snackbar? = null
+        private var mShowingEmpty = false
+        private var mEmptyActionLabel = R.string.refresh
+        private var mEmptyAction: (() -> Unit)? = null
         private var mRefreshLayout: SwipeRefreshLayout? = null
         private var mBottomProgress: LinearProgressIndicator? = null
         private var mRecyclerView: EasyRecyclerView? = null
@@ -283,6 +293,7 @@ class ContentLayout @JvmOverloads constructor(
             mNextPageScrollSize = LayoutUtils.dp2pix(contentLayout.context, 48f)
             val mProgressView = contentLayout.mProgressView
             mTipView = contentLayout.mTipView
+            mRetryButton = contentLayout.mRetryButton
             val mContentView = contentLayout.mContentView
             mRefreshLayout = contentLayout.mRefreshLayout
             mBottomProgress = contentLayout.mBottomProgress
@@ -290,11 +301,13 @@ class ContentLayout @JvmOverloads constructor(
             val drawable = ContextCompat.getDrawable(context, R.drawable.big_sad_pandroid)!!
             drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
             mTipView!!.setCompoundDrawables(null, drawable, null, null)
-            mViewTransition = ViewTransition(mContentView, mProgressView, mTipView)
+            mViewTransition = ViewTransition(mContentView, mProgressView, contentLayout.mMessageView)
             mViewTransition!!.setOnShowViewListener(this)
             mRecyclerView!!.addOnScrollListener(mOnScrollListener)
             mRefreshLayout!!.setOnRefreshListener(mOnRefreshListener)
-            mTipView!!.setOnClickListener { refresh() }
+            mRetryButton!!.setOnClickListener {
+                if (mShowingEmpty && mEmptyAction != null) mEmptyAction!!.invoke() else refresh()
+            }
         }
 
         /**
@@ -327,6 +340,16 @@ class ContentLayout @JvmOverloads constructor(
 
         fun setEnable(enable: Boolean) {
             mRefreshLayout!!.isEnabled = enable
+        }
+
+        fun setEmptyAction(label: Int, action: () -> Unit) {
+            mEmptyActionLabel = label
+            mEmptyAction = action
+            updateRetryButton()
+        }
+
+        private fun updateRetryButton() {
+            mRetryButton?.setText(if (mShowingEmpty) mEmptyActionLabel else R.string.ui_retry)
         }
 
         fun setEmptyString(str: String) {
@@ -654,7 +677,10 @@ class ContentLayout @JvmOverloads constructor(
                 mBottomProgress!!.hide()
                 val readableError = ExceptionUtils.getReadableString(e)
                 if (mViewTransition!!.shownViewIndex == 0) {
-                    Toast.makeText(context, readableError, Toast.LENGTH_SHORT).show()
+                    mErrorSnackbar?.dismiss()
+                    mErrorSnackbar = Snackbar.make(mRecyclerView!!, readableError, Snackbar.LENGTH_INDEFINITE)
+                        .setAction(R.string.ui_retry) { refresh() }
+                    mErrorSnackbar!!.show()
                 } else {
                     showText(readableError)
                 }
@@ -672,6 +698,7 @@ class ContentLayout @JvmOverloads constructor(
         }
 
         private fun showContent() {
+            mErrorSnackbar?.dismiss()
             mViewTransition!!.showView(0)
         }
 
@@ -679,16 +706,21 @@ class ContentLayout @JvmOverloads constructor(
             get() = mViewTransition!!.shownViewIndex == 0
 
         fun showProgressBar(animation: Boolean = true) {
+            mErrorSnackbar?.dismiss()
             mViewTransition!!.showView(1, animation)
         }
 
         private fun showText(text: CharSequence?) {
+            mShowingEmpty = false
+            updateRetryButton()
             mTipView!!.text = text
             mViewTransition!!.showView(2)
         }
 
         private fun showEmptyString() {
             showText(mEmptyString)
+            mShowingEmpty = true
+            updateRetryButton()
         }
 
         private fun doRefresh() {
@@ -816,6 +848,7 @@ class ContentLayout @JvmOverloads constructor(
             val shownView = mViewTransition!!.shownViewIndex
             bundle.putInt(KEY_SHOWN_VIEW, shownView)
             bundle.putString(KEY_TIP, mTipView!!.text.toString())
+            bundle.putBoolean("showing_empty", mShowingEmpty)
 
             // TODO It's a bad design
             if (mSavedDataId != IntIdGenerator.INVALID_ID) {
@@ -839,6 +872,8 @@ class ContentLayout @JvmOverloads constructor(
         open fun restoreInstanceState(state: Parcelable): Parcelable? = if (state is Bundle) {
             mViewTransition!!.showView(state.getInt(KEY_SHOWN_VIEW), false)
             mTipView!!.text = state.getString(KEY_TIP)
+            mShowingEmpty = state.getBoolean("showing_empty")
+            updateRetryButton()
             mSavedDataId = state.getInt(KEY_DATA)
             var newData: ArrayList<E>? = null
             if (mSavedDataId != IntIdGenerator.INVALID_ID) {

@@ -40,6 +40,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
+import com.google.android.material.snackbar.Snackbar
 import com.hippo.easyrecyclerview.EasyRecyclerView
 import com.hippo.easyrecyclerview.FastScroller
 import com.hippo.easyrecyclerview.HandlerDrawable
@@ -59,6 +60,7 @@ import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.ehviewer.ui.dialog.SelectItemWithIconAdapter
+import com.hippo.ehviewer.util.ReadableColorUtils
 import com.hippo.ehviewer.widget.SimpleRatingView
 import com.hippo.scene.Announcer
 import com.hippo.util.launchIO
@@ -469,6 +471,7 @@ class HistoryScene : ToolbarScene() {
             if (!newCategoryText.contentEquals(category.text)) {
                 category.text = newCategoryText
                 category.setBackgroundColor(EhUtils.getCategoryColor(gi.category))
+                category.setTextColor(ReadableColorUtils.textColor(EhUtils.getCategoryColor(gi.category)))
             }
             holder.posted.text = gi.posted
             holder.pages.text = null
@@ -509,13 +512,22 @@ class HistoryScene : ToolbarScene() {
         ): Boolean = false
 
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
-            val mPosition = viewHolder.bindingAdapterPosition
-            lifecycleScope.launchIO {
-                val info: HistoryInfo? = mAdapter.peek(mPosition)
-                // DB Actions
-                info?.let { EhDB.deleteHistoryInfo(info) }
+            val position = viewHolder.bindingAdapterPosition
+            if (position == RecyclerView.NO_POSITION) return
+            val info = mAdapter.peek(position) ?: return
+            viewLifecycleOwner.lifecycleScope.launchIO {
+                EhDB.deleteHistoryInfo(info)
                 withUIContext {
                     mAdapter.refresh()
+                    val anchor = view ?: return@withUIContext
+                    Snackbar.make(anchor, R.string.ui_history_removed, Snackbar.LENGTH_LONG)
+                        .setAction(R.string.ui_undo) {
+                            viewLifecycleOwner.lifecycleScope.launchIO {
+                                EhDB.putHistoryInfo(listOf(info))
+                                withUIContext { mAdapter.refresh() }
+                            }
+                        }
+                        .show()
                 }
             }
         }

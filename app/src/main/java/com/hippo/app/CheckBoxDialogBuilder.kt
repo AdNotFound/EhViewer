@@ -19,6 +19,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.LayoutInflater
 import android.widget.CheckBox
+import android.widget.CompoundButton
 import androidx.appcompat.app.AlertDialog
 import com.hippo.ehviewer.R
 
@@ -34,6 +35,10 @@ class CheckBoxDialogBuilder(
     private val mCheckBox: CheckBox
     val isChecked: Boolean
         get() = mCheckBox.isChecked
+
+    fun setOnCheckedChangeListener(listener: CompoundButton.OnCheckedChangeListener) {
+        mCheckBox.setOnCheckedChangeListener(listener)
+    }
 
     init {
         val view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_checkbox_builder, null)

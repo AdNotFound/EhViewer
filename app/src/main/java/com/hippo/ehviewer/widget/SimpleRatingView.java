@@ -58,6 +58,8 @@ public class SimpleRatingView extends View {
 
     private void init(Context context) {
         Resources resources = context.getResources();
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        setContentDescription(context.getString(R.string.ui_rating, 0f));
         mStarDrawable = ContextCompat.getDrawable(context, R.drawable.v_star_x16);
         mStarHalfDrawable = ContextCompat.getDrawable(context, R.drawable.v_star_half_x16);
         mStarOutlineDrawable = ContextCompat.getDrawable(context, R.drawable.v_star_outline_x16);
@@ -104,6 +106,7 @@ public class SimpleRatingView extends View {
     public void setRating(float rating) {
         if (mRating != rating) {
             mRating = rating;
+            setContentDescription(getContext().getString(R.string.ui_rating, rating));
             int ratingInt = MathUtils.clamp((int) Math.ceil(rating * 2), 0, 10);
             if (mRatingInt != ratingInt) {
                 mRatingInt = ratingInt;
