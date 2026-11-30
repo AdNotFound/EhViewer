@@ -29,7 +29,8 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_back"
                 android:id="@+id/back_action"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -45,7 +46,8 @@
                 android:layout_height="1dp"
                 android:layout_weight="1" />
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_more_actions"
                 android:id="@+id/other_actions"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

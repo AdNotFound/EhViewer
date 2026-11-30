@@ -629,11 +629,11 @@
     <string name="error_unknown_host">未知主機</string>
     <string name="error_redirection">太多重定向</string>
     <string name="error_socket">網絡錯誤</string>
-    <string name="error_unknown">奇怪的錯誤</string>
+    <string name="error_unknown">操作失敗，請重試；若持續失敗，可在進階設定中匯出記錄。</string>
     <string name="error_cant_find_activity">找不到相應的應用</string>
     <string name="error_cannot_parse_the_url">無法解析鏈接</string>
     <string name="error_decoding_failed">解碼失敗</string>
-    <string name="error_empty">空</string>
+    <string name="error_empty">沒有可顯示的頁面</string>
     <string name="error_reading_failed">讀取失敗</string>
     <string name="error_out_of_range">越界</string>
     <string name="error_write_failed">寫入失敗</string>
@@ -675,4 +675,36 @@
     <plurals name="year">
         <item quantity="other">年</item>
     </plurals>
+
+    <string name="ui_open_navigation">開啟導覽</string>
+    <string name="ui_back">返回</string>
+    <string name="ui_more_actions">更多操作</string>
+    <string name="ui_clear_search">清除搜尋文字</string>
+    <string name="ui_close_search">關閉搜尋</string>
+    <string name="ui_start_download">開始下載</string>
+    <string name="ui_pause_download">暫停下載</string>
+    <string name="ui_reorder_download">調整下載順序</string>
+    <string name="ui_move_up">上移</string>
+    <string name="ui_move_down">下移</string>
+    <string name="ui_send_comment">傳送評論</string>
+    <string name="ui_sending_comment">正在傳送評論…</string>
+    <string name="ui_write_comment">撰寫評論</string>
+    <string name="ui_comment_required">請輸入評論內容後再傳送</string>
+    <string name="ui_retry">重試</string>
+    <string name="ui_history_removed">已移除歷史紀錄</string>
+    <string name="ui_undo">復原</string>
+    <string name="ui_remove_downloads">移除下載項目</string>
+    <string name="ui_delete_download_images">刪除下載項目和圖片檔案</string>
+    <string name="ui_rating">評分：%1$.1f，滿分 5 分</string>
+    <string name="ui_downloaded">已下載</string>
+    <string name="ui_change_theme">切換明暗主題</string>
+    <string name="ui_search_help">搜尋模式說明</string>
+    <string name="ui_search_empty_help">找不到符合的結果，請減少關鍵字或調整搜尋篩選條件。</string>
+    <string name="ui_select_all">全選</string>
+    <string name="ui_pin_download">置頂下載項目</string>
+    <string name="ui_move_to_folder">移至分組</string>
+    <string name="ui_random_gallery">開啟隨機畫廊</string>
+    <string name="ui_last_page">前往最後一頁</string>
+    <string name="ui_end_selection">結束多選</string>
+    <string name="ui_close_actions">收合操作選單</string>
 </resources>

@@ -34,6 +34,7 @@ import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.getThumbKey
 import com.hippo.ehviewer.client.thumbUrl
+import com.hippo.ehviewer.util.ReadableColorUtils
 import com.hippo.ehviewer.widget.TileThumb
 import com.hippo.widget.recyclerview.AutoStaggeredGridLayoutManager
 import com.hippo.yorozuya.ViewUtils
@@ -206,6 +207,7 @@ internal abstract class GalleryAdapter(
                 if (newCategoryText != category.text.toString()) {
                     category.text = newCategoryText
                     category.setBackgroundColor(EhUtils.getCategoryColor(gi.category))
+                    category.setTextColor(ReadableColorUtils.textColor(EhUtils.getCategoryColor(gi.category)))
                 }
                 holder.posted!!.text = gi.posted
                 if (gi.pages == 0 || !Settings.showGalleryPages) {
@@ -260,6 +262,7 @@ internal abstract class GalleryAdapter(
                     drawable.setColor(color)
                 }
                 holder.simpleLanguage.text = gi.simpleLanguage
+                holder.simpleLanguage.setTextColor(ReadableColorUtils.textColor(color))
             }
         }
         // Update transition name

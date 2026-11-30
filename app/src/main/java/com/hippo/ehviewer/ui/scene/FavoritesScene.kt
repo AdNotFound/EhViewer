@@ -220,6 +220,7 @@ class FavoritesScene :
         mHelper = FavoritesHelper()
         mHelper!!.setEmptyString(resources.getString(R.string.gallery_list_empty_hit))
         mContentLayout.setHelper(mHelper!!)
+        mHelper!!.setEmptyAction(R.string.search) { enterSearchMode(true) }
         mContentLayout.fastScroller.setOnDragHandlerListener(this)
         mContentLayout.setFitPaddingTop(paddingTopSB)
         mAdapter = FavoritesAdapter(inflater, resources, mRecyclerView!!, Settings.listMode)
@@ -234,6 +235,7 @@ class FavoritesScene :
             fastScroller.paddingBottom,
         )
         mLeftDrawable = DrawerArrowDrawable(context, theme.resolveColor(android.R.attr.colorControlNormal))
+        mSearchBar!!.setRightActionClearsText(false)
         mSearchBar!!.setLeftDrawable(mLeftDrawable!!)
         mSearchBar!!.setRightDrawable(AppCompatResources.getDrawable(context, R.drawable.v_magnify_x24)!!)
         mSearchBar!!.setHelper(this)
@@ -561,6 +563,13 @@ class FavoritesScene :
     override fun onReceiveContent(uri: Uri?) {}
 
     override fun onExpand(expanded: Boolean) {
+        mFabLayout?.primaryFab?.contentDescription = getString(
+            when {
+                mRecyclerView?.isInCustomChoice == true -> R.string.ui_end_selection
+                expanded -> R.string.ui_close_actions
+                else -> R.string.ui_more_actions
+            },
+        )
         if (expanded) {
             mActionFabDrawable!!.setDelete(ANIMATE_TIME)
         } else {
@@ -696,6 +705,7 @@ class FavoritesScene :
     }
 
     private fun showSelectionFabs() {
+        mFabLayout?.primaryFab?.setContentDescription(getString(R.string.ui_end_selection))
         SimpleHandler.getInstance().removeCallbacks(showNormalFabsRunnable)
         if (mFabLayout != null) {
             mFabLayout!!.setSecondaryFabVisibilityAt(0, false)

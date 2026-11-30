@@ -440,6 +440,7 @@ class GalleryListScene :
         mViewTransition = BringOutTransition(mContentLayout, mSearchLayout)
         mHelper = GalleryListHelper()
         mContentLayout.setHelper(mHelper!!)
+        mHelper!!.setEmptyAction(R.string.search) { setState(STATE_SEARCH) }
         mContentLayout.fastScroller.setOnDragHandlerListener(this)
         mContentLayout.setFitPaddingTop(paddingTopSB)
         mAdapter = GalleryListAdapter(
@@ -904,6 +905,9 @@ class GalleryListScene :
     }
 
     override fun onExpand(expanded: Boolean) {
+        mFabLayout?.primaryFab?.contentDescription = getString(
+            if (expanded) R.string.ui_close_actions else R.string.ui_more_actions,
+        )
         if (null == mActionFabDrawable) {
             return
         }
@@ -1379,7 +1383,7 @@ class GalleryListScene :
     private fun onGetGalleryListSuccess(result: GalleryListParser.Result, taskId: Int) {
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
             val emptyString =
-                getString(if (mUrlBuilder.mode == MODE_SUBSCRIPTION && result.noWatchedTags) R.string.gallery_list_empty_hit_subscription else R.string.gallery_list_empty_hit)
+                getString(if (mUrlBuilder.mode == MODE_SUBSCRIPTION && result.noWatchedTags) R.string.gallery_list_empty_hit_subscription else R.string.ui_search_empty_help)
             mHelper!!.setEmptyString(emptyString)
             if (mIsTopList) {
                 mHelper!!.onGetPageData(

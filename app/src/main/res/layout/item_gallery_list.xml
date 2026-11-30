@@ -110,6 +110,7 @@
             android:showDividers="middle">
 
             <ImageView
+                android:contentDescription="@string/ui_downloaded"
                 android:id="@+id/downloaded"
                 android:layout_width="16dp"
                 android:layout_height="16dp"
@@ -117,6 +118,7 @@
                 app:srcCompat="@drawable/v_download_x16" />
 
             <ImageView
+                android:contentDescription="@string/favorited"
                 android:id="@+id/favourited"
                 android:layout_width="16dp"
                 android:layout_height="16dp"

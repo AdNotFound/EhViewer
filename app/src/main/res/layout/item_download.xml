@@ -84,24 +84,26 @@
             android:layout_alignParentRight="true"
             android:paddingRight="8dp">
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_start_download"
                 android:id="@+id/start"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="8dp"
+                android:padding="12dp"
                 app:srcCompat="@drawable/v_play_x24" />
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_pause_download"
                 android:id="@+id/stop"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="8dp"
+                android:padding="12dp"
                 app:srcCompat="@drawable/v_pause_x24" />
 
         </FrameLayout>
@@ -112,13 +114,15 @@
             android:layout_alignBottom="@+id/thumb"
             android:layout_toLeftOf="@id/actions">
 
-            <ImageView
+            <ImageButton
+                android:contentDescription="@string/ui_reorder_download"
+                android:background="?selectableItemBackgroundBorderless"
                 android:id="@+id/move"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:clickable="true"
                 android:focusable="true"
-                android:padding="8dp"
+                android:padding="12dp"
                 app:srcCompat="@drawable/ic_baseline_reorder_24" />
 
         </FrameLayout>

@@ -58,11 +58,10 @@ import com.hippo.yorozuya.MathUtils
 import com.hippo.yorozuya.SimpleAnimatorListener
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import rikka.core.res.resolveColor
 
 class SearchBar @JvmOverloads constructor(
@@ -88,7 +87,8 @@ class SearchBar @JvmOverloads constructor(
     private var mViewTransition: ViewTransition
     private var mSuggestionAdapter: SuggestionAdapter
     private var mSuggestionList = listOf<Suggestion>()
-    private val suggestionLock = Mutex()
+    private var suggestionJob: Job? = null
+    private var rightActionClearsText = true
     private var mAllowEmptySearch = true
     private var mInAnimation = false
     private var mHelper: Helper? = null
@@ -144,27 +144,51 @@ class SearchBar @JvmOverloads constructor(
     @SuppressLint("NotifyDataSetChanged")
     @OptIn(DelicateCoroutinesApi::class)
     private fun updateSuggestions(scrollToTop: Boolean = true) {
-        launchIO {
-            suggestionLock.withLock {
-                val suggestions = mergedSuggestionFlow().toList()
-                withUIContext {
-                    mSuggestionList = suggestions
-                    if (mSuggestionList.isEmpty()) {
-                        removeListHeader()
-                    } else {
-                        addListHeader()
-                    }
-                    mSuggestionAdapter.notifyDataSetChanged()
-                    if (scrollToTop) {
-                        mListView.scrollToPosition(0)
-                    }
+        val query = mEditText.text.toString()
+        suggestionJob?.cancel()
+        suggestionJob = launchIO {
+            val suggestions = mergedSuggestionFlow(query).toList()
+            withUIContext {
+                if (!isAttachedToWindow || query != mEditText.text.toString()) return@withUIContext
+                mSuggestionList = suggestions
+                if (mSuggestionList.isEmpty()) {
+                    removeListHeader()
+                } else {
+                    addListHeader()
+                }
+                mSuggestionAdapter.notifyDataSetChanged()
+                if (scrollToTop) {
+                    mListView.scrollToPosition(0)
                 }
             }
         }
     }
 
-    private fun mergedSuggestionFlow(): Flow<Suggestion> = flow {
-        val text = mEditText.text.toString()
+    override fun onDetachedFromWindow() {
+        suggestionJob?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    fun setRightActionClearsText(clearsText: Boolean) {
+        rightActionClearsText = clearsText
+        updateActionDescriptions()
+    }
+
+    private fun updateActionDescriptions() {
+        mMenuButton.contentDescription = context.getString(
+            if (mState == STATE_NORMAL) R.string.ui_open_navigation else R.string.ui_back,
+        )
+        mActionButton.contentDescription = context.getString(
+            when {
+                mState == STATE_NORMAL -> R.string.search
+                mEditText.length() == 0 -> R.string.ui_close_search
+                rightActionClearsText -> R.string.ui_clear_search
+                else -> R.string.search
+            },
+        )
+    }
+
+    private fun mergedSuggestionFlow(text: String): Flow<Suggestion> = flow {
         mSuggestionProvider?.run { providerSuggestions(text)?.forEach { emit(it) } }
         searchDatabase.getSuggestions(text, 128).forEach { emit(KeywordSuggestion(it)) }
         EhTagDatabase.takeIf { it.isInitialized() }?.run {
@@ -258,6 +282,7 @@ class SearchBar @JvmOverloads constructor(
         if (mState != state) {
             val oldState = mState
             mState = state
+            updateActionDescriptions()
             when (oldState) {
                 STATE_NORMAL -> {
                     mViewTransition.showView(1, animation)
@@ -387,6 +412,7 @@ class SearchBar @JvmOverloads constructor(
     }
 
     override fun afterTextChanged(s: Editable) {
+        updateActionDescriptions()
         updateSuggestions()
     }
 

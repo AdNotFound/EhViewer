@@ -32,17 +32,17 @@
         android:focusable="false"
         android:maxLines="1"
         android:paddingStart="0dp"
-        android:paddingEnd="24dp" />
+        android:paddingEnd="48dp" />
 
-    <ImageView xmlns:app="http://schemas.android.com/apk/res-auto"
+    <ImageButton xmlns:app="http://schemas.android.com/apk/res-auto"
         android:id="@+id/delete"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="end|center_vertical"
         android:background="?selectableItemBackgroundBorderless"
         android:clickable="true"
         android:contentDescription="@string/delete"
         android:focusable="true"
-        android:padding="4dp"
+        android:padding="12dp"
         app:srcCompat="@drawable/v_delete_x24" />
 </FrameLayout>

@@ -16,7 +16,6 @@
 
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical">
@@ -41,7 +40,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
-            android:minHeight="0dp"
+            android:minHeight="48dp"
             android:text="@string/search_normal_search" />
 
         <com.google.android.material.radiobutton.MaterialRadioButton
@@ -49,7 +48,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
-            android:minHeight="0dp"
+            android:minHeight="48dp"
             android:text="@string/search_subscription_search" />
 
         <com.google.android.material.radiobutton.MaterialRadioButton
@@ -57,7 +56,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
-            android:minHeight="0dp"
+            android:minHeight="48dp"
             android:text="@string/search_specify_uploader" />
 
         <com.google.android.material.radiobutton.MaterialRadioButton
@@ -65,7 +64,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minWidth="0dp"
-            android:minHeight="0dp"
+            android:minHeight="48dp"
             android:text="@string/search_specify_tag" />
 
     </com.hippo.widget.RadioGridGroup>
@@ -75,15 +74,15 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal">
 
-        <ImageView
+        <ImageButton
+            android:contentDescription="@string/ui_search_help"
             android:id="@+id/normal_search_mode_help"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_gravity="center"
             android:background="?selectableItemBackgroundBorderless"
-            android:padding="6dp"
-            app:srcCompat="@drawable/v_help_circle_x24"
-            tools:ignore="ContentDescription" />
+            android:padding="12dp"
+            app:srcCompat="@drawable/v_help_circle_x24" />
 
         <Space
             android:layout_width="0dp"
@@ -96,7 +95,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:minWidth="36dp"
-            android:minHeight="36dp"
+            android:minHeight="48dp"
             android:text="@string/search_enable_advance" />
 
     </LinearLayout>

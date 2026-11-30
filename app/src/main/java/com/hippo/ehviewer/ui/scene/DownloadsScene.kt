@@ -67,6 +67,7 @@ import com.hippo.ehviewer.download.DownloadService.Companion.clear
 import com.hippo.ehviewer.spider.DownloadInfoMagics.encodeMagicRequest
 import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.ui.GalleryActivity
+import com.hippo.ehviewer.util.ReadableColorUtils
 import com.hippo.ehviewer.widget.SimpleRatingView
 import com.hippo.scene.Announcer
 import com.hippo.unifile.UniFile
@@ -629,16 +630,22 @@ class DownloadsScene :
                         context,
                         getString(R.string.download_remove_dialog_message_2, gidList!!.size),
                         getString(R.string.download_remove_dialog_check_text),
-                        Settings.removeImageFiles,
+                        false,
                     )
                     val helper = DeleteRangeDialogHelper(
                         downloadInfoList!!,
                         gidList,
                         builder,
                     )
-                    builder.setTitle(R.string.download_remove_dialog_title)
-                        .setPositiveButton(android.R.string.ok, helper)
+                    val dialog = builder.setTitle(R.string.download_remove_dialog_title)
+                        .setPositiveButton(R.string.ui_remove_downloads, helper)
+                        .setNegativeButton(android.R.string.cancel, null)
                         .show()
+                    builder.setOnCheckedChangeListener { _, checked ->
+                        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setText(
+                            if (checked) R.string.ui_delete_download_images else R.string.ui_remove_downloads,
+                        )
+                    }
                 }
 
                 // Move
@@ -954,7 +961,6 @@ class DownloadsScene :
 
             // Delete image files
             val checked = mBuilder.isChecked
-            Settings.putRemoveImageFiles(checked)
             if (checked) {
                 val files = arrayOfNulls<UniFile>(mDownloadInfoList.size)
                 for ((i, info) in mDownloadInfoList.withIndex()) {
@@ -1014,18 +1020,34 @@ class DownloadsScene :
         val speed: TextView = itemView.findViewById(R.id.speed)
 
         init {
-            // TODO cancel on click listener when select items
             thumb.setOnClickListener(this)
             start.setOnClickListener(this)
             stop.setOnClickListener(this)
             move.setOnTouchListener(this)
+            move.setOnClickListener {
+                val recyclerView = mRecyclerView ?: return@setOnClickListener
+                if (recyclerView.isInCustomChoice) {
+                    itemView.performClick()
+                    return@setOnClickListener
+                }
+                PopupMenu(requireContext(), move).apply {
+                    menu.add(R.string.ui_move_up).setOnMenuItemClickListener { moveBy(-1) }
+                    menu.add(R.string.ui_move_down).setOnMenuItemClickListener { moveBy(1) }
+                }.show()
+            }
+            ViewCompat.addAccessibilityAction(move, getString(R.string.ui_move_up)) { _, _ -> moveBy(-1) }
+            ViewCompat.addAccessibilityAction(move, getString(R.string.ui_move_down)) { _, _ -> moveBy(1) }
         }
 
         override fun onClick(v: View) {
             val context = context
             val activity: Activity? = mainActivity
             val recyclerView = mRecyclerView
-            if (null == context || null == activity || null == recyclerView || recyclerView.isInCustomChoice) {
+            if (null == context || null == activity || null == recyclerView) {
+                return
+            }
+            if (recyclerView.isInCustomChoice) {
+                itemView.performClick()
                 return
             }
             val list = mList ?: return
@@ -1055,7 +1077,18 @@ class DownloadsScene :
             }
         }
 
+        private fun moveBy(offset: Int): Boolean {
+            val list = mList ?: return false
+            val recyclerView = mRecyclerView ?: return false
+            val from = bindingAdapterPosition
+            val to = from + offset
+            if (recyclerView.isInCustomChoice || from !in list.indices || to !in list.indices) return false
+            moveDownloadItem(from, to)
+            return true
+        }
+
         override fun onTouch(v: View, event: MotionEvent): Boolean {
+            if (mRecyclerView?.isInCustomChoice == true) return false
             if (mItemTouchHelper != null && event.action == MotionEvent.ACTION_DOWN) {
                 mItemTouchHelper!!.startDrag(this)
             }
@@ -1112,6 +1145,7 @@ class DownloadsScene :
             if (!newCategoryText.contentEquals(category.text)) {
                 category.text = newCategoryText
                 category.setBackgroundColor(EhUtils.getCategoryColor(info.category))
+                category.setTextColor(ReadableColorUtils.textColor(EhUtils.getCategoryColor(info.category)))
             }
             bindForState(holder, info)
 
@@ -1294,6 +1328,15 @@ class DownloadsScene :
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
     }
 
+    private fun moveDownloadItem(fromPosition: Int, toPosition: Int) {
+        when (mLabel) {
+            null -> DownloadManager.moveDownload(fromPosition, toPosition)
+            getString(R.string.default_download_label_name) -> DownloadManager.moveDownload(null, fromPosition, toPosition)
+            else -> DownloadManager.moveDownload(mLabel, fromPosition, toPosition)
+        }
+        mAdapter?.notifyItemMoved(fromPosition, toPosition)
+    }
+
     private inner class DownloadItemTouchHelperCallback : ItemTouchHelper.Callback() {
         override fun getMovementFlags(
             recyclerView: RecyclerView,
@@ -1315,21 +1358,7 @@ class DownloadsScene :
             if (fromPosition == toPosition) {
                 return false
             }
-            // DownloadManager Actions
-            when (mLabel) {
-                null -> {
-                    DownloadManager.moveDownload(fromPosition, toPosition)
-                }
-
-                getString(R.string.default_download_label_name) -> {
-                    DownloadManager.moveDownload(null, fromPosition, toPosition)
-                }
-
-                else -> {
-                    DownloadManager.moveDownload(mLabel, fromPosition, toPosition)
-                }
-            }
-            mAdapter?.notifyItemMoved(fromPosition, toPosition)
+            moveDownloadItem(fromPosition, toPosition)
             return true
         }
 

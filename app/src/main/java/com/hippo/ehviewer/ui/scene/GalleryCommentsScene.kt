@@ -109,6 +109,8 @@ class GalleryCommentsScene :
     private var mFabLayout: FabLayout? = null
     private var mFab: FloatingActionButton? = null
     private var mEditPanel: View? = null
+    private var mSendingComment = false
+    private var mCommentStatus: TextView? = null
     private var mSendImage: ImageView? = null
     private var mEditText: EditText? = null
     private var mAdapter: CommentAdapter? = null
@@ -222,6 +224,7 @@ class GalleryCommentsScene :
         mRecyclerView = ViewUtils.`$$`(view, R.id.recycler_view) as EasyRecyclerView
         val tip = ViewUtils.`$$`(view, R.id.tip) as TextView
         mEditPanel = ViewUtils.`$$`(view, R.id.edit_panel)
+        mCommentStatus = view.findViewById(R.id.comment_status)
         mSendImage = ViewUtils.`$$`(mEditPanel, R.id.send) as ImageView
         mEditText = ViewUtils.`$$`(mEditPanel, R.id.edit_text) as EditText
         mFabLayout = ViewUtils.`$$`(view, R.id.fab_layout) as FabLayout
@@ -272,6 +275,7 @@ class GalleryCommentsScene :
             itemAnimator.supportsChangeAnimations = false
         }
         mSendImage!!.setOnClickListener(this)
+        setSendingComment(mSendingComment)
         mEditText!!.customSelectionActionModeCallback = object : ActionMode.Callback {
             override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean {
                 requireActivity().menuInflater.inflate(R.menu.context_comment, menu)
@@ -379,6 +383,7 @@ class GalleryCommentsScene :
             mFabLayout = null
         }
         mFab = null
+        mCommentStatus = null
         mSendImage = null
         mEditText = null
         mAdapter = null
@@ -607,8 +612,31 @@ class GalleryCommentsScene :
         }
     }
 
+    private fun setSendingComment(sending: Boolean) {
+        mSendingComment = sending
+        mSendImage?.isEnabled = !sending
+        mSendImage?.alpha = if (sending) 0.5f else 1f
+        mSendImage?.contentDescription = getString(
+            if (sending) {
+                R.string.ui_sending_comment
+            } else if (mCommentId == 0L) {
+                R.string.ui_send_comment
+            } else {
+                R.string.edit_comment
+            },
+        )
+        mEditText?.isEnabled = !sending
+        mFab?.isEnabled = !sending
+        if (sending) {
+            mCommentStatus?.setText(R.string.ui_sending_comment)
+            mCommentStatus?.visibility = View.VISIBLE
+        }
+    }
+
     private fun prepareNewComment() {
         mCommentId = 0
+        mEditText?.setHint(R.string.ui_write_comment)
+        mSendImage?.contentDescription = getString(R.string.ui_send_comment)
         if (mSendImage != null) {
             mSendImage!!.setImageDrawable(mSendDrawable)
         }
@@ -616,6 +644,8 @@ class GalleryCommentsScene :
 
     private fun prepareEditComment(commentId: Long, text: CharSequence) {
         mCommentId = commentId
+        mEditText?.setHint(R.string.edit_comment)
+        mSendImage?.contentDescription = getString(R.string.edit_comment)
         mEditText?.setText(text)
         if (mSendImage != null) {
             mSendImage!!.setImageDrawable(mPencilDrawable)
@@ -746,17 +776,19 @@ class GalleryCommentsScene :
             return
         }
         if (mFab === v) {
-            if (!mInAnimation) {
+            if (!mInAnimation && !mSendingComment) {
                 prepareNewComment()
                 showEditPanel()
             }
         } else if (mSendImage === v) {
-            if (!mInAnimation) {
+            if (!mInAnimation && !mSendingComment) {
                 val comment = mEditText!!.text.toBBCode()
-                if (TextUtils.isEmpty(comment)) {
-                    // Comment is empty
+                if (comment.isBlank()) {
+                    mEditText!!.error = getString(R.string.ui_comment_required)
+                    mEditText!!.requestFocus()
                     return
                 }
+                mEditText!!.error = null
                 val url = galleryDetailUrl ?: return
                 // Request
                 val request = EhRequest()
@@ -767,9 +799,9 @@ class GalleryCommentsScene :
                         if (mCommentId != 0L) mCommentId.toString() else null,
                     )
                     .setCallback(CommentGalleryListener(context, mCommentId))
+                setSendingComment(true)
                 request.enqueue(this)
                 hideSoftInput()
-                hideEditPanel()
             }
         }
     }
@@ -825,6 +857,9 @@ class GalleryCommentsScene :
 
     @SuppressLint("NotifyDataSetChanged")
     private fun onCommentGallerySuccess(result: GalleryCommentList) {
+        setSendingComment(false)
+        mCommentStatus?.visibility = View.GONE
+        if (mEditPanel?.isVisible == true && !mInAnimation) hideEditPanel()
         if (mGalleryDetail == null || mAdapter == null) {
             return
         }
@@ -917,16 +952,18 @@ class GalleryCommentsScene :
         }
 
         override fun onFailure(e: Exception) {
-            showTip(
-                """
-    ${content.getString(if (mCommentId != 0L) R.string.edit_comment_failed else R.string.comment_failed)}
-    ${ExceptionUtils.getReadableString(e)}
-                """.trimIndent(),
-                LENGTH_LONG,
-            )
+            setSendingComment(false)
+            mCommentStatus?.text = content.getString(
+                if (mCommentId != 0L) R.string.edit_comment_failed else R.string.comment_failed,
+            ) + "\n" + ExceptionUtils.getReadableString(e)
+            mCommentStatus?.visibility = View.VISIBLE
+            if (mEditPanel?.isVisible == false && !mInAnimation) showEditPanel()
         }
 
-        override fun onCancel() {}
+        override fun onCancel() {
+            setSendingComment(false)
+            mCommentStatus?.visibility = View.GONE
+        }
     }
 
     private inner class VoteCommentListener(context: Context) : EhCallback<GalleryCommentsScene?, VoteCommentParser.Result>(context) {
