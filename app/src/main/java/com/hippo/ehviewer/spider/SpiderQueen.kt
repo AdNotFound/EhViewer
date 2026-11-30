@@ -100,15 +100,21 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     fun addBypassQrCheckPage(index: Int) {
         mBypassQrCheckPages.add(index)
-        mSpiderInfo.addBypassedAdPage(index)
-        launchIO { mSpiderInfo.saveToCache() }
+        if (::mSpiderInfo.isInitialized) {
+            mSpiderInfo.addBypassedAdPage(index)
+            launchIO { mSpiderInfo.saveToCache() }
+        }
     }
 
     fun removeBypassQrCheckPage(index: Int) {
         mBypassQrCheckPages.remove(index)
-        mSpiderInfo.removeBypassedAdPage(index)
-        launchIO { mSpiderInfo.saveToCache() }
+        if (::mSpiderInfo.isInitialized) {
+            mSpiderInfo.removeBypassedAdPage(index)
+            launchIO { mSpiderInfo.saveToCache() }
+        }
     }
+
+    fun isAdBypassed(index: Int): Boolean = index in mBypassQrCheckPages
 
     suspend fun markAsAd(index: Int) {
         if (!hasAds) return
@@ -123,7 +129,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 mSpiderInfo.addBlockedAdPage(index)
                 launchIO { mSpiderInfo.saveToCache() }
             }
-            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true)
+            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true, galleryInfo.token)
             return
         }
         // null: src already closed by Image.decode's onFailure
@@ -143,7 +149,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 mSpiderInfo.addBlockedAdPage(index)
                 launchIO { mSpiderInfo.saveToCache() }
             }
-            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true)
+            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true, galleryInfo.token)
             it.recycle()
         }
     }
@@ -401,9 +407,21 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
         mBypassQrCheckPages.addAll(mSpiderInfo.bypassedAdPagesSnapshot())
         mBlockedAdPages.addAll(mSpiderInfo.blockedAdPagesSnapshot())
-        loadReaderPreviewCache(galleryInfo.gid, galleryInfo.token.orEmpty())?.forEach { (index, preview) ->
-            if (preview.isAdBlocked && index !in mBypassQrCheckPages) {
-                mBlockedAdPages.add(index)
+        val token = galleryInfo.token.orEmpty()
+        loadReaderPreviewCache(galleryInfo.gid, token)?.let { cachedPreviews ->
+            var clearedBypassed = false
+            cachedPreviews.forEach { (index, preview) ->
+                if (preview.isAdBlocked) {
+                    if (index in mBypassQrCheckPages) {
+                        preview.isAdBlocked = false
+                        clearedBypassed = true
+                    } else {
+                        mBlockedAdPages.add(index)
+                    }
+                }
+            }
+            if (clearedBypassed && token.isNotEmpty()) {
+                launchIO { saveReaderPreviewCache(galleryInfo.gid, token, cachedPreviews) }
             }
         }
         mPageStateArray = IntArray(mSpiderInfo.pages)

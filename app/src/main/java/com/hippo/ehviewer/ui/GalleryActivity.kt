@@ -528,6 +528,7 @@ class GalleryActivity :
                     override val isDoublePageMode: Boolean get() = this@GalleryActivity.isDoublePageMode
                     override val isRTL: Boolean get() = mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT
                     override fun isAdBlocked(index: Int): Boolean = mGalleryProvider?.isAdBlocked(index) == true
+                    override fun isAdBypassed(index: Int): Boolean = mGalleryProvider?.isAdBypassed(index) == true
                 },
             )
             mReaderSidebarRecyclerView!!.layoutManager = LinearLayoutManager(this)

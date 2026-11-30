@@ -218,10 +218,6 @@ object ThumbnailAdScanner {
                 }
             }
         }
-
-        if (token.isNotEmpty()) {
-            saveReaderPreviewCache(gid, token, previewMap)
-        }
     }
 
     internal fun tailScanIndices(

@@ -26,6 +26,8 @@ abstract class GalleryProvider2 : GalleryProvider() {
 
     open fun isAdBlocked(index: Int): Boolean = false
 
+    open fun isAdBypassed(index: Int): Boolean = false
+
     /**
      * @return without extension
      */
