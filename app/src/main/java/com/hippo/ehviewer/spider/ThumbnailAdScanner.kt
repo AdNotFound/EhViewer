@@ -154,13 +154,17 @@ object ThumbnailAdScanner {
 
         for (index in targetIndices) {
             currentCoroutineContext().ensureActive()
-            if (isBypassed(index)) continue
+            val currentInfo = readFromCache(gid)
+            if (index in bypassPages || currentInfo?.isBypassedAdPage(index) == true) continue
+            val blockedPages = currentInfo?.blockedAdPagesSnapshot().orEmpty()
+            if (index in blockedPages) continue
             val preview = previewMap[index]
             if (preview == null) {
                 Log.d("AdBlockDebug", "scanGalleryPreviews: preview is null for page $index")
                 continue
             }
-            val isAd = runSuspendCatching {
+            // Reuse the existing sandwich rule before doing expensive image analysis.
+            val isAd = isSandwiched(index, totalPages, blockedPages) || runSuspendCatching {
                 scanPreview(context, preview)
             }.onFailure {
                 Log.e("AdBlockDebug", "scanPreview failed for page $index", it)
@@ -188,8 +192,7 @@ object ThumbnailAdScanner {
             val startIndex = maxOf(0, totalPages - 10)
             for (index in (startIndex + 1) until (totalPages - 1)) {
                 if (index !in blockedNow && !isBypassed(index)) {
-                    val isSandwiched = (index - 1) in blockedNow && (index + 1) in blockedNow
-                    if (isSandwiched) {
+                    if (isSandwiched(index, totalPages, blockedNow)) {
                         val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
                             hasAds = true
                         }
@@ -245,6 +248,9 @@ object ThumbnailAdScanner {
             saveReaderPreviewCache(gid, token, previewMap)
         }
     }
+
+    internal fun isSandwiched(index: Int, totalPages: Int, blockedPages: Set<Int>): Boolean = index > maxOf(0, totalPages - 10) && index < totalPages - 1 &&
+        (index - 1) in blockedPages && (index + 1) in blockedPages
 
     internal fun canClip(preview: GalleryPreview, bitmapWidth: Int, bitmapHeight: Int): Boolean = preview.hasClipAspect() &&
         preview.offsetX >= 0 && preview.offsetY >= 0 &&

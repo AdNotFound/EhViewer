@@ -983,7 +983,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
                         val totalPages = mPageStateArray.size
                         val mayBeAd = index >= totalPages - 10
-                        if (Settings.stripExtraneousAds && mayBeAd && hasAds && index !in mBypassQrCheckPages) {
+                        // Reading checks ads during display decoding; downloads need a separate check.
+                        if (isDownloadMode && Settings.stripExtraneousAds && mayBeAd && hasAds && index !in mBypassQrCheckPages) {
                             val src = mSpiderDen.getImageSource(index)
                             if (src != null) {
                                 val isAd = try {

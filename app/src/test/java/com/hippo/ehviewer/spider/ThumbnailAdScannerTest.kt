@@ -60,6 +60,19 @@ class ThumbnailAdScannerTest {
     }
 
     @Test
+    fun testSandwichInferenceStaysInsideTailWindow() {
+        assertTrue(ThumbnailAdScanner.isSandwiched(91, 100, setOf(90, 92)))
+        assertTrue(ThumbnailAdScanner.isSandwiched(98, 100, setOf(97, 99)))
+        assertFalse(ThumbnailAdScanner.isSandwiched(91, 100, setOf(90)))
+        assertFalse(ThumbnailAdScanner.isSandwiched(91, 100, setOf(92)))
+        assertFalse(ThumbnailAdScanner.isSandwiched(90, 100, setOf(89, 91)))
+        assertFalse(ThumbnailAdScanner.isSandwiched(99, 100, setOf(98, 100)))
+        assertTrue(ThumbnailAdScanner.isSandwiched(1, 3, setOf(0, 2)))
+        assertFalse(ThumbnailAdScanner.isSandwiched(0, 3, setOf(-1, 1)))
+        assertFalse(ThumbnailAdScanner.isSandwiched(0, 1, setOf(-1, 1)))
+    }
+
+    @Test
     fun testClipBoundsValidation() {
         val normalPreview = GalleryPreview(
             position = 9,
