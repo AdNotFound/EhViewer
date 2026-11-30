@@ -62,6 +62,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import okhttp3.FormBody
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -570,6 +571,14 @@ object EhEngine {
 
     suspend fun getProfile(): ProfileParser.Result {
         val url = EhUrl.URL_FORUMS
+        val memberId = EhCookieStore.getCookieValue(EhUrl.HOST_E.toHttpUrl(), EhCookieStore.KEY_IPB_MEMBER_ID)
+        if (!memberId.isNullOrEmpty()) {
+            try {
+                return getProfileInternal("${url}index.php?showuser=$memberId", url)
+            } catch (e: ParseException) {
+                Log.d(TAG, "Failed to parse direct profile page, falling back", e)
+            }
+        }
         Log.d(TAG, url)
         return getProfileInternal(
             EhRequestBuilder(url, ua = UAPresets.WEBVIEW_ANDROID).executeAndParsingWith(ForumsParser::parse),

@@ -18,6 +18,7 @@ package com.hippo.ehviewer.client.parser
 import android.util.Log
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.exception.EhException
+import com.hippo.ehviewer.client.exception.NotLoggedInException
 import com.hippo.ehviewer.client.exception.ParseException
 import com.hippo.ehviewer.client.parser.SignInParser.ERROR_PATTERN
 import com.hippo.util.ExceptionUtils
@@ -27,6 +28,10 @@ object ProfileParser {
     private val TAG = ProfileParser::class.java.simpleName
     fun parse(body: String): Result = runCatching {
         val d = Jsoup.parse(body)
+        if (d.selectFirst(".pcen") != null) {
+            // The forums served a login/error page instead of a profile page
+            throw NotLoggedInException()
+        }
         val profilename = d.getElementById("profilename")
         val displayName = profilename!!.child(0).text()
         val avatar = runCatching {
@@ -46,6 +51,9 @@ object ProfileParser {
         }
         Result(displayName, avatar)
     }.getOrElse {
+        if (it is NotLoggedInException) {
+            throw it
+        }
         if (body.contains("Your account has been temporarily suspended")) {
             Log.d("TAG", "Account suspended")
             val displayName = Jsoup.parse(body).select("p.home > b > a").first()?.text()
