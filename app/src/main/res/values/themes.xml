@@ -28,8 +28,8 @@
 
         <item name="dividerColor">@color/divider</item>
         <item name="toolbarColor">@color/colorPrimary</item>
-        <item name="textColorThemePrimary">@color/teal_700</item>
-        <item name="textColorThemeAccent">@color/purple_a700</item>
+        <item name="textColorThemePrimary">@color/colorPrimary</item>
+        <item name="textColorThemeAccent">@color/colorAccent</item>
         <item name="colorControlNormal">@color/primary_drawable</item>
         <item name="drawableColorSecondary">@color/secondary_drawable</item>
         <item name="drawableColorThemePrimary">@color/colorPrimary</item>
