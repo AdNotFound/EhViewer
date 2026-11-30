@@ -377,7 +377,7 @@ class GalleryPreviewsScene : ToolbarScene() {
                 val totalPages = info.pages.takeIf { it > 0 } ?: (mHelper?.size() ?: 0)
                 val targetCandidates = list.filter {
                     it.position >= totalPages - 10 && !it.isAdBlocked && !mBlockedPages.contains(it.position)
-                }.reversed()
+                }.sortedBy { it.position }
                 if (targetCandidates.isNotEmpty()) {
                     val appContext = requireContext().applicationContext
                     viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
@@ -390,26 +390,29 @@ class GalleryPreviewsScene : ToolbarScene() {
                             val isAd = runSuspendCatching {
                                 ThumbnailAdScanner.scanPreview(appContext, p)
                             }.getOrDefault(false)
-                            if (isAd) {
-                                val spiderInfo = readFromCache(info.gid)
-                                    ?: (if (info.pages > 0) com.hippo.ehviewer.spider.SpiderInfo(info.gid, token.orEmpty(), info.pages).apply { hasAds = true } else null)
-                                if (spiderInfo?.isBypassedAdPage(p.position) == true ||
-                                    spiderInfo?.addBlockedAdPage(p.position) == false
-                                ) {
-                                    continue
-                                }
-                                spiderInfo?.let {
-                                    it.saveToCache()
-                                }
-                                p.isAdBlocked = true
-                                withContext(Dispatchers.Main) {
-                                    mBlockedPages.add(p.position)
-                                    val pos = mHelper?.data?.indexOfFirst { it.position == p.position } ?: -1
-                                    if (pos >= 0) {
-                                        mAdapter?.notifyItemChanged(pos)
+                            if (isAd && readFromCache(info.gid)?.isBypassedAdPage(p.position) != true) {
+                                val newlyBlocked = ThumbnailAdScanner.blockTailAdsFrom(
+                                    gid = info.gid,
+                                    token = token.orEmpty(),
+                                    totalPages = totalPages,
+                                    startAdIndex = p.position,
+                                )
+                                if (newlyBlocked.isNotEmpty()) {
+                                    withContext(Dispatchers.Main) {
+                                        mBlockedPages.addAll(newlyBlocked)
+                                        val data = mHelper?.data
+                                        if (data != null) {
+                                            for (pageIdx in newlyBlocked) {
+                                                val pos = data.indexOfFirst { it.position == pageIdx }
+                                                if (pos >= 0) {
+                                                    data[pos].isAdBlocked = true
+                                                    mAdapter?.notifyItemChanged(pos)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                ThumbnailAdScanner.notifyAdBlocked(info.gid, p.position, true, token)
+                                break
                             }
                         }
                     }

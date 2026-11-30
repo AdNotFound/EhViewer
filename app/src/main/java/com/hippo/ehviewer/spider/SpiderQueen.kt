@@ -148,6 +148,42 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
     }
 
+    private fun markTailAdsFrom(startIndex: Int, downloadMode: Boolean = false) {
+        val pages = ThumbnailAdScanner.tailPagesToBlockFrom(
+            startAdIndex = startIndex,
+            totalPages = mPageStateArray.size,
+            bypassedPages = mBypassQrCheckPages,
+        )
+        val newlyBlocked = mutableListOf<Int>()
+        for (page in pages) {
+            if (::mSpiderInfo.isInitialized && mSpiderInfo.isBypassedAdPage(page)) continue
+            mBlockedAdPages.add(page)
+            val added = if (::mSpiderInfo.isInitialized) mSpiderInfo.addBlockedAdPage(page) else true
+            if (added || page == startIndex) {
+                newlyBlocked.add(page)
+            }
+        }
+        if (newlyBlocked.isEmpty()) return
+        if (::mSpiderInfo.isInitialized) {
+            launchIO { mSpiderInfo.saveToCache() }
+        }
+        for (page in newlyBlocked) {
+            if (downloadMode && page != startIndex && getPageState(page) == STATE_FINISHED) {
+                mSpiderDen.remove(page)
+            }
+            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, page, true)
+            if (page != startIndex) {
+                notifyGetImageFailure(page, AD_DETECTED_ERROR)
+            }
+        }
+        val token = galleryInfo.token.orEmpty()
+        if (token.isNotEmpty()) {
+            launchIO {
+                ThumbnailAdScanner.markReaderPreviewCacheBlocked(galleryInfo.gid, token, newlyBlocked)
+            }
+        }
+    }
+
     fun isAdBlocked(index: Int): Boolean = Settings.stripExtraneousAds &&
         index !in mBypassQrCheckPages && mBlockedAdPages.contains(index)
 
@@ -982,6 +1018,11 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                             }
                         }
 
+                        if (isDownloadMode && isAdBlocked(index)) {
+                            mSpiderDen.remove(index)
+                            updatePageState(index, STATE_FINISHED)
+                            return
+                        }
                         val totalPages = mPageStateArray.size
                         val mayBeAd = index >= totalPages - 10
                         // Reading checks ads during display decoding; downloads need a separate check.
@@ -1004,23 +1045,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                 if (isAd) {
                                     Log.d(WORKER_DEBUG_TAG, "Page $index is an ad (detected from downloaded image), removing file and marking blocked")
                                     mSpiderDen.remove(index)
-                                    mBlockedAdPages.add(index)
-                                    if (::mSpiderInfo.isInitialized) {
-                                        mSpiderInfo.addBlockedAdPage(index)
-                                        launchIO { mSpiderInfo.saveToCache() }
-                                    }
-                                    ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true)
-                                    launchIO {
-                                        val token = galleryInfo.token.orEmpty()
-                                        if (token.isNotEmpty()) {
-                                            loadReaderPreviewCache(galleryInfo.gid, token)?.let { cache ->
-                                                cache[index]?.let { preview ->
-                                                    preview.isAdBlocked = true
-                                                    saveReaderPreviewCache(galleryInfo.gid, token, cache)
-                                                }
-                                            }
-                                        }
-                                    }
+                                    markTailAdsFrom(index, downloadMode = true)
                                     updatePageState(index, STATE_FINISHED)
                                     return
                                 }
@@ -1101,6 +1126,10 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         return
                     }
                     src.use {
+                        if (isAdBlocked(index)) {
+                            notifyGetImageFailure(index, AD_DETECTED_ERROR)
+                            return
+                        }
                         val totalPages = mPageStateArray.size
                         val mayBeAd = index >= totalPages - 10
                         val hasAdsTag = hasAds
@@ -1109,23 +1138,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                             val blockOnQr = analyzeFeatures && hasAdsTag
                             mSemaphore.withPermit { Image.decode(it, analyzeFeatures = analyzeFeatures, blockOnQr = blockOnQr) }
                         } catch (e: AdDetectedException) {
-                            mBlockedAdPages.add(index)
-                            if (::mSpiderInfo.isInitialized) {
-                                mSpiderInfo.addBlockedAdPage(index)
-                                launchIO { mSpiderInfo.saveToCache() }
-                            }
-                            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true)
-                            launchIO {
-                                val token = galleryInfo.token.orEmpty()
-                                if (token.isNotEmpty()) {
-                                    loadReaderPreviewCache(galleryInfo.gid, token)?.let { cache ->
-                                        cache[index]?.let { preview ->
-                                            preview.isAdBlocked = true
-                                            saveReaderPreviewCache(galleryInfo.gid, token, cache)
-                                        }
-                                    }
-                                }
-                            }
+                            markTailAdsFrom(index)
                             notifyGetImageFailure(index, AD_DETECTED_ERROR)
                             return
                         }

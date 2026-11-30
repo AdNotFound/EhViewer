@@ -60,16 +60,52 @@ class ThumbnailAdScannerTest {
     }
 
     @Test
-    fun testSandwichInferenceStaysInsideTailWindow() {
-        assertTrue(ThumbnailAdScanner.isSandwiched(91, 100, setOf(90, 92)))
-        assertTrue(ThumbnailAdScanner.isSandwiched(98, 100, setOf(97, 99)))
-        assertFalse(ThumbnailAdScanner.isSandwiched(91, 100, setOf(90)))
-        assertFalse(ThumbnailAdScanner.isSandwiched(91, 100, setOf(92)))
-        assertFalse(ThumbnailAdScanner.isSandwiched(90, 100, setOf(89, 91)))
-        assertFalse(ThumbnailAdScanner.isSandwiched(99, 100, setOf(98, 100)))
-        assertTrue(ThumbnailAdScanner.isSandwiched(1, 3, setOf(0, 2)))
-        assertFalse(ThumbnailAdScanner.isSandwiched(0, 3, setOf(-1, 1)))
-        assertFalse(ThumbnailAdScanner.isSandwiched(0, 1, setOf(-1, 1)))
+    fun testTailScanIndicesAreAscendingAndSkipBlockedAndBypassed() {
+        assertEquals(
+            listOf(90, 91, 93, 94, 96, 97, 98, 99),
+            ThumbnailAdScanner.tailScanIndices(
+                totalPages = 100,
+                blockedPages = setOf(92),
+                bypassedPages = setOf(95),
+            ),
+        )
+        assertEquals(
+            listOf(0, 1, 2),
+            ThumbnailAdScanner.tailScanIndices(
+                totalPages = 3,
+                blockedPages = emptySet(),
+                bypassedPages = emptySet(),
+            ),
+        )
+    }
+
+    @Test
+    fun testTailPagesToBlockFromMarksSubsequentTailPagesAndRespectsBypass() {
+        assertEquals(
+            listOf(96, 97, 99),
+            ThumbnailAdScanner.tailPagesToBlockFrom(
+                startAdIndex = 96,
+                totalPages = 100,
+                bypassedPages = setOf(98),
+            ),
+        )
+        // Candidate before tail window only blocks itself.
+        assertEquals(
+            listOf(89),
+            ThumbnailAdScanner.tailPagesToBlockFrom(
+                startAdIndex = 89,
+                totalPages = 100,
+                bypassedPages = emptySet(),
+            ),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            ThumbnailAdScanner.tailPagesToBlockFrom(
+                startAdIndex = 100,
+                totalPages = 100,
+                bypassedPages = emptySet(),
+            ),
+        )
     }
 
     @Test
