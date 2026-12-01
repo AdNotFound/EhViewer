@@ -139,6 +139,7 @@ import com.hippo.util.isAtLeastQ
 import com.hippo.util.isAtLeastS
 import com.hippo.util.launchIO
 import com.hippo.util.loadHtml
+import com.hippo.util.withIOContext
 import com.hippo.util.withUIContext
 import com.hippo.view.ViewTransition
 import com.hippo.widget.AutoWrapLayout
@@ -150,6 +151,7 @@ import com.hippo.yorozuya.SimpleHandler
 import com.hippo.yorozuya.ViewUtils
 import com.hippo.yorozuya.collect.IntList
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.coroutines.executeAsync
@@ -381,7 +383,6 @@ class GalleryDetailScene :
     override fun onResume() {
         super.onResume()
         refreshPreviewSectionFromCache()
-        syncPreviewAdBlockState()
         val gd = mGalleryDetail
         if (gd != null && Settings.stripExtraneousAds && (!mLastAdScanSetting || mAdScanLaunchedForGid != gd.gid)) {
             launchThumbnailAdScanIfNeeded(gd)
@@ -659,8 +660,13 @@ class GalleryDetailScene :
         }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ThumbnailAdScanner.adBlockEvents.collect { event ->
+                ThumbnailAdScanner.adBlockEvents.onSubscription {
+                    // Reconcile after subscribing; events received during the disk
+                    // read stay buffered until this snapshot has been applied.
+                    syncPreviewAdBlockState()
+                }.collect { event ->
                     if (event.gid == gid) {
+                        val isBlocked = Settings.stripExtraneousAds && event.isBlocked
                         val grid = mGridLayout
                         val gd = mGalleryDetail
                         val previewSet = gd?.previewSet
@@ -670,7 +676,7 @@ class GalleryDetailScene :
                                 val img = child.findViewById<LoadImageView>(R.id.image) ?: continue
                                 val pos = previewSet.getPosition(i)
                                 if (pos == event.pageIndex) {
-                                    if (event.isBlocked) {
+                                    if (isBlocked) {
                                         mBoundBlockedPages = mBoundBlockedPages + event.pageIndex
                                         img.loadAdBlocked()
                                     } else {
@@ -860,31 +866,26 @@ class GalleryDetailScene :
         return true
     }
 
-    private fun syncPreviewAdBlockState() {
+    private suspend fun syncPreviewAdBlockState() {
         if (mBasicInfoOnly) return
         val gd = mGalleryDetail ?: return
         val grid = mGridLayout ?: return
-        val previewSet = gd.previewSet ?: return
         if (grid.childCount == 0) return
-        viewLifecycleOwner.lifecycleScope.launchIO {
-            val blockedPages = computeBlockedPages(gd)
-            withUIContext {
-                val currentGd = mGalleryDetail ?: return@withUIContext
-                val currentGrid = mGridLayout ?: return@withUIContext
-                val currentPreviewSet = currentGd.previewSet ?: return@withUIContext
-                if (currentGd.gid != gd.gid) return@withUIContext
-                mBoundBlockedPages = blockedPages
-                for (i in 0 until minOf(currentGrid.childCount, currentPreviewSet.size())) {
-                    val child = currentGrid.getChildAt(i)
-                    val img = child.findViewById<LoadImageView>(R.id.image) ?: continue
-                    val pos = currentPreviewSet.getPosition(i)
-                    val shouldBlock = pos in blockedPages
-                    if (shouldBlock && !img.isAdBlocked) {
-                        img.loadAdBlocked()
-                    } else if (!shouldBlock && img.isAdBlocked) {
-                        currentPreviewSet.load(img, currentGd.gid, i)
-                    }
-                }
+        val blockedPages = withIOContext { computeBlockedPages(gd) }
+        val currentGd = mGalleryDetail ?: return
+        val currentGrid = mGridLayout ?: return
+        val currentPreviewSet = currentGd.previewSet ?: return
+        if (currentGd.gid != gd.gid) return
+        mBoundBlockedPages = blockedPages
+        for (i in 0 until minOf(currentGrid.childCount, currentPreviewSet.size())) {
+            val child = currentGrid.getChildAt(i)
+            val img = child.findViewById<LoadImageView>(R.id.image) ?: continue
+            val pos = currentPreviewSet.getPosition(i)
+            val shouldBlock = pos in blockedPages
+            if (shouldBlock && !img.isAdBlocked) {
+                img.loadAdBlocked()
+            } else if (!shouldBlock && img.isAdBlocked) {
+                currentPreviewSet.load(img, currentGd.gid, i)
             }
         }
     }

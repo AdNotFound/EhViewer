@@ -84,15 +84,19 @@ object ThumbnailAdScanner {
     @Synchronized
     internal fun launchScan(gid: Long, scan: suspend () -> Unit): Job {
         val existing = activeScans[gid]
-        if (existing?.isActive == true) {
-            return existing
+        val job = if (existing?.isActive == true) {
+            existing
+        } else {
+            // Register before starting, and let a completing job remove only itself.
+            CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.LAZY) { scan() }.also { job ->
+                activeScans[gid] = job
+                job.invokeOnCompletion { activeScans.remove(gid, job) }
+                job.start()
+            }
         }
-        // Register before starting, and let a completing job remove only itself.
-        val job = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.LAZY) { scan() }
-        activeScans[gid] = job
-        job.invokeOnCompletion { activeScans.remove(gid, job) }
-        job.start()
-        return job
+        // Each caller owns only its wait, not the shared scan. Releasing a temporary
+        // SpiderQueen must not cancel work still needed by detail/preview scenes.
+        return CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) { job.join() }
     }
 
     suspend fun scanGalleryPreviews(

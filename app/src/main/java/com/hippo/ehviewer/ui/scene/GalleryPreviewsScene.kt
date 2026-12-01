@@ -62,6 +62,7 @@ import com.hippo.widget.recyclerview.AutoGridLayoutManager
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -75,7 +76,7 @@ class GalleryPreviewsScene : ToolbarScene() {
     private var mScrollTo = 0
     private val mBlockedPages = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
-    private fun refreshBlockedPages() {
+    private suspend fun refreshBlockedPages() {
         if (!Settings.stripExtraneousAds) {
             mBlockedPages.clear()
             mHelper?.data?.forEach { it.isAdBlocked = false }
@@ -83,7 +84,7 @@ class GalleryPreviewsScene : ToolbarScene() {
             return
         }
         val info = mGalleryInfo ?: return
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+        val blocked = withContext(Dispatchers.IO) {
             val blocked = mutableSetOf<Int>()
             val spiderInfo = readFromCache(info.gid)
             val bypassed = spiderInfo?.bypassedAdPagesSnapshot().orEmpty()
@@ -94,15 +95,14 @@ class GalleryPreviewsScene : ToolbarScene() {
                 }
             }
             blocked.removeAll(bypassed)
-            withContext(Dispatchers.Main) {
-                mBlockedPages.clear()
-                mBlockedPages.addAll(blocked)
-                mHelper?.data?.forEach {
-                    it.isAdBlocked = it.position in blocked
-                }
-                mAdapter?.notifyDataSetChanged()
-            }
+            blocked
         }
+        mBlockedPages.clear()
+        mBlockedPages.addAll(blocked)
+        mHelper?.data?.forEach {
+            it.isAdBlocked = it.position in blocked
+        }
+        mAdapter?.notifyDataSetChanged()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -234,19 +234,23 @@ class GalleryPreviewsScene : ToolbarScene() {
         super.onViewCreated(view, savedInstanceState)
         setTitle(R.string.gallery_previews)
         setNavigationIcon(R.drawable.v_arrow_left_dark_x24)
-        refreshBlockedPages()
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                ThumbnailAdScanner.adBlockEvents.collect { event ->
+                ThumbnailAdScanner.adBlockEvents.onSubscription {
+                    // Subscribe first so events arriving during the cache read are
+                    // applied after the snapshot, rather than lost or overwritten.
+                    refreshBlockedPages()
+                }.collect { event ->
                     if (event.gid == mGalleryInfo?.gid) {
-                        if (event.isBlocked) {
+                        val isBlocked = Settings.stripExtraneousAds && event.isBlocked
+                        if (isBlocked) {
                             mBlockedPages.add(event.pageIndex)
                         } else {
                             mBlockedPages.remove(event.pageIndex)
                         }
                         val pos = mHelper?.data?.indexOfFirst { it.position == event.pageIndex } ?: -1
                         if (pos >= 0) {
-                            mHelper?.data?.getOrNull(pos)?.isAdBlocked = event.isBlocked
+                            mHelper?.data?.getOrNull(pos)?.isAdBlocked = isBlocked
                             mAdapter?.notifyItemChanged(pos)
                         }
                     }
@@ -266,11 +270,6 @@ class GalleryPreviewsScene : ToolbarScene() {
                 ppp,
             )
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshBlockedPages()
     }
 
     override fun getMenuResId(): Int = if ((mGalleryInfo as? GalleryDetail)?.previewPages?.let { it > 1 } == true) R.menu.scene_gallery_previews else 0

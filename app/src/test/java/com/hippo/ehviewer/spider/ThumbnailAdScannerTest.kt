@@ -6,29 +6,63 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThumbnailAdScannerTest {
     @Test
-    fun testCancelledScanDoesNotRemoveReplacement() = runBlocking {
+    fun testCancellingOneCallerDoesNotCancelSharedScan() = runBlocking {
         withTimeout(5000) {
             val started = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
+            var completed = false
+            var duplicateExecuted = false
+            val gid = 98766L
+            val first = ThumbnailAdScanner.launchScan(gid) {
+                started.complete(Unit)
+                finish.await()
+                completed = true
+            }
+            started.await()
+            val second = ThumbnailAdScanner.launchScan(gid) { duplicateExecuted = true }
+            try {
+                // A temporary reader can be released while the detail scene still needs the scan.
+                first.cancelAndJoin()
+                assertFalse("Cancelling one caller must not cancel another caller's scan", second.isCancelled)
+                finish.complete(Unit)
+                second.join()
+                assertTrue(completed)
+                assertFalse(duplicateExecuted)
+            } finally {
+                finish.complete(Unit)
+                first.cancelAndJoin()
+                second.cancelAndJoin()
+            }
+        }
+    }
+
+    @Test
+    fun testCancelledScanDoesNotRemoveReplacement() = runBlocking {
+        withTimeout(5000) {
+            val started = CompletableDeferred<Job>()
             val cancelling = CompletableDeferred<Unit>()
             val finishCleanup = CompletableDeferred<Unit>()
             val replacementStarted = CompletableDeferred<Unit>()
+            val finishReplacement = CompletableDeferred<Unit>()
             val gid = 98765L
+            var duplicateExecuted = false
             var replacement: Job? = null
             var duplicate: Job? = null
             val first = ThumbnailAdScanner.launchScan(gid) {
                 try {
-                    started.complete(Unit)
+                    started.complete(currentCoroutineContext().job)
                     awaitCancellation()
                 } finally {
                     withContext(NonCancellable) {
@@ -38,20 +72,25 @@ class ThumbnailAdScannerTest {
                 }
             }
             try {
-                started.await()
-                first.cancel()
+                // Cancel the worker itself, rather than one caller's wait.
+                started.await().cancel()
                 cancelling.await()
                 replacement = ThumbnailAdScanner.launchScan(gid) {
                     replacementStarted.complete(Unit)
-                    awaitCancellation()
+                    finishReplacement.await()
                 }
                 replacementStarted.await()
                 finishCleanup.complete(Unit)
                 first.join()
-                duplicate = ThumbnailAdScanner.launchScan(gid) { awaitCancellation() }
-                assertSame(replacement, duplicate)
+                duplicate = ThumbnailAdScanner.launchScan(gid) { duplicateExecuted = true }
+                finishReplacement.complete(Unit)
+                replacement.join()
+                duplicate.join()
+                assertFalse(duplicateExecuted)
             } finally {
                 finishCleanup.complete(Unit)
+                finishReplacement.complete(Unit)
+                started.await().cancelAndJoin()
                 first.cancelAndJoin()
                 replacement?.cancelAndJoin()
                 duplicate?.cancelAndJoin()
