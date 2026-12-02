@@ -149,8 +149,8 @@ object AdBlockManager {
         }
     }
 
-    fun addHash(hash: Long) {
-        if (hash == 0L) return
+    fun addHash(hash: Long): Boolean {
+        if (hash == 0L) return false
         ensureLoaded()
         val changed = synchronized(dataLock) {
             if (addHashLocked(hash)) {
@@ -164,6 +164,7 @@ object AdBlockManager {
         if (changed) {
             save()
         }
+        return changed
     }
 
     fun removeHash(hash: Long) {

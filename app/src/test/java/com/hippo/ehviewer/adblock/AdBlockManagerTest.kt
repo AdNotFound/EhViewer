@@ -231,4 +231,18 @@ class AdBlockManagerTest {
         assertFalse(AdBlockManager.isBlocked(hash1))
         assertTrue(AdBlockManager.isBlocked(hash2))
     }
+
+    @Test
+    fun testRemoveHashPreservesNearbySignature() {
+        val first = 0x5555AAAA5555AAAAL
+        val nearby = first xor (1L shl 10)
+        AdBlockManager.addHash(first)
+        AdBlockManager.addHash(nearby)
+
+        AdBlockManager.removeHash(first)
+
+        assertTrue(AdBlockManager.isBlocked(first))
+        AdBlockManager.removeHash(nearby)
+        assertFalse(AdBlockManager.isBlocked(first))
+    }
 }

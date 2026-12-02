@@ -17,6 +17,8 @@ package com.hippo.ehviewer.gallery
 
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.adblock.AdPageMarkUndo
+import com.hippo.ehviewer.adblock.AdPageMode
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.spider.SpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.obtainSpiderQueen
@@ -25,6 +27,7 @@ import com.hippo.ehviewer.spider.SpiderQueen.OnSpiderListener
 import com.hippo.image.Image
 import com.hippo.unifile.UniFile
 import com.hippo.util.launchIO
+import com.hippo.util.withUIContext
 import com.hippo.yorozuya.SimpleHandler
 import java.util.Locale
 
@@ -109,16 +112,47 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
         mSpiderQueen.forceRequest(index)
     }
 
-    fun forceShow(index: Int) {
-        mSpiderQueen.addBypassQrCheckPage(index)
-        mSpiderQueen.removeBlockedAdPage(index)
-        mSpiderQueen.request(index)
+    fun showOnce(index: Int) {
+        mSpiderQueen.showAdPageOnce(index)
+        mSpiderQueen.forceRequest(index)
     }
 
-    fun markAsAd(index: Int) {
-        mSpiderQueen.launchIO {
-            mSpiderQueen.markAsAd(index)
+    fun alwaysShow(index: Int) {
+        mSpiderQueen.keepAdPageVisible(index)
+    }
+
+    fun restoreAdBlocking(index: Int) {
+        mSpiderQueen.restoreAdBlocking(index)
+        if (mSpiderQueen.isAdBlocked(index)) {
             notifyPageFailed(index, GetText.getString(R.string.error_ad_detected))
+        } else {
+            mSpiderQueen.forceRequest(index)
+        }
+    }
+
+    fun endReaderSession() {
+        mSpiderQueen.endReaderSession()
+    }
+
+    fun adPageMode(index: Int): AdPageMode = mSpiderQueen.adPageMode(index)
+
+    fun markAsAd(index: Int, onMarked: (AdPageMarkUndo) -> Unit) {
+        mSpiderQueen.launchIO {
+            val undo = mSpiderQueen.markAsAd(index) ?: return@launchIO
+            notifyPageFailed(index, GetText.getString(R.string.error_ad_detected))
+            withUIContext { onMarked(undo) }
+        }
+    }
+
+    fun undoMarkAsAd(undo: AdPageMarkUndo, onUndone: () -> Unit) {
+        mSpiderQueen.launchIO {
+            mSpiderQueen.undoMarkAsAd(undo)
+            if (mSpiderQueen.isAdBlocked(undo.pageIndex)) {
+                notifyPageFailed(undo.pageIndex, GetText.getString(R.string.error_ad_detected))
+            } else {
+                mSpiderQueen.forceRequest(undo.pageIndex)
+            }
+            withUIContext { onUndone() }
         }
     }
 

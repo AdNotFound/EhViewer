@@ -85,12 +85,15 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.LinearSmoothScroller
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.snackbar.Snackbar
 import com.hippo.app.EditTextDialogBuilder
 import com.hippo.ehviewer.AnimationConstants
 import com.hippo.ehviewer.AppConfig
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.adblock.AdPageAction
+import com.hippo.ehviewer.adblock.AdPageInteraction
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryDetail
@@ -854,6 +857,9 @@ class GalleryActivity :
             mGalleryAdapter = null
         }
         if (mGalleryProvider != null) {
+            if (isFinishing) {
+                (mGalleryProvider as? EhGalleryProvider)?.endReaderSession()
+            }
             mGalleryProvider!!.setListener(null)
             mGalleryProvider!!.stop()
             mGalleryProvider = null
@@ -2151,10 +2157,15 @@ class GalleryActivity :
             getString(R.string.page_menu_refresh),
         )
         if (provider is EhGalleryProvider && mGalleryInfo?.hasAds == true && Settings.stripExtraneousAds) {
-            if (provider.isAdBlocked(page)) {
-                items.add(getString(R.string.show_image))
-            } else {
-                items.add(getString(R.string.mark_as_ad))
+            AdPageInteraction.actionsFor(provider.adPageMode(page)).forEach { action ->
+                items.add(
+                    when (action) {
+                        AdPageAction.SHOW_ONCE -> getString(R.string.show_image)
+                        AdPageAction.ALWAYS_SHOW -> getString(R.string.always_show_ad_page)
+                        AdPageAction.RESTORE_BLOCKING -> getString(R.string.restore_ad_blocking)
+                        AdPageAction.MARK_AS_AD -> getString(R.string.mark_as_ad)
+                    },
+                )
             }
         }
         items.add(getString(R.string.page_menu_share))
@@ -2190,20 +2201,44 @@ class GalleryActivity :
 
                 getString(R.string.show_image) -> {
                     if (provider is EhGalleryProvider) {
-                        provider.forceShow(page)
+                        provider.showOnce(page)
                     } else {
                         provider.forceRequest(page)
                     }
-                    mReaderSidebarPreviewMap[page]?.let { it.isAdBlocked = false }
+                    mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
+                }
+
+                getString(R.string.always_show_ad_page) -> {
+                    if (provider is EhGalleryProvider) {
+                        provider.alwaysShow(page)
+                    }
+                    mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
+                }
+
+                getString(R.string.restore_ad_blocking) -> {
+                    if (provider is EhGalleryProvider) {
+                        provider.restoreAdBlocking(page)
+                        mReaderSidebarPreviewMap[page]?.isAdBlocked = provider.isAdBlocked(page)
+                    }
                     mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
                 }
 
                 getString(R.string.mark_as_ad) -> {
                     if (provider is EhGalleryProvider) {
-                        provider.markAsAd(page)
+                        provider.markAsAd(page) { undo ->
+                            mReaderSidebarPreviewMap[page]?.isAdBlocked = provider.isAdBlocked(page)
+                            mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
+                            val anchor = mGLRootView ?: findViewById<View>(android.R.id.content)
+                            Snackbar.make(anchor, R.string.ad_page_marked, Snackbar.LENGTH_LONG)
+                                .setAction(R.string.ui_undo) {
+                                    provider.undoMarkAsAd(undo) {
+                                        mReaderSidebarPreviewMap[page]?.isAdBlocked = provider.isAdBlocked(page)
+                                        mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
+                                    }
+                                }
+                                .show()
+                        }
                     }
-                    mReaderSidebarPreviewMap[page]?.let { it.isAdBlocked = true }
-                    mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
                 }
 
                 getString(R.string.page_menu_share) -> shareImage(page)

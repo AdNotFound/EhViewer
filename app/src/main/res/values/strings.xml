@@ -76,8 +76,11 @@
     <string name="passwd_cannot_be_empty">Password can\'t be empty</string>
     <string name="passwd_wrong">Password Wrong</string>
     <string name="page_menu_title">Page %d</string>
-    <string name="show_image">Show image</string>
+    <string name="show_image">Show once</string>
+    <string name="always_show_ad_page">Always show this page</string>
+    <string name="restore_ad_blocking">Restore ad blocking</string>
     <string name="mark_as_ad">Mark as ad</string>
+    <string name="ad_page_marked">Marked as ad</string>
     <string name="page_menu_refresh">@string/refresh</string>
     <string name="page_menu_share">@string/share</string>
     <string name="page_menu_save">Save</string>

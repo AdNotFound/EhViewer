@@ -50,7 +50,6 @@ class SpiderInfo(
     private val adPageLock = Any()
 
     fun addBypassedAdPage(index: Int) = synchronized(adPageLock) {
-        blockedAdPages.remove(index)
         bypassedAdPages.add(index)
     }
 
@@ -76,11 +75,15 @@ class SpiderInfo(
 
     fun replaceBlockedAdPages(indices: Collection<Int>) = synchronized(adPageLock) {
         blockedAdPages.clear()
-        blockedAdPages.addAll(indices.filterNot { it in bypassedAdPages })
+        blockedAdPages.addAll(indices)
     }
 
     fun blockedAdPagesSnapshot(): Set<Int> = synchronized(adPageLock) {
         blockedAdPages - bypassedAdPages
+    }
+
+    fun storedBlockedAdPagesSnapshot(): Set<Int> = synchronized(adPageLock) {
+        blockedAdPages.toSet()
     }
 
     companion object {

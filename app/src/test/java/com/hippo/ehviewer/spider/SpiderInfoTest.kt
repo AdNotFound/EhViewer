@@ -40,12 +40,12 @@ class SpiderInfoTest {
         val decoded = SpiderInfo.decode(SpiderInfo.encode(info))
         assertTrue(decoded.isBypassedAdPage(17))
         assertFalse(decoded.addBlockedAdPage(17))
-        decoded.replaceBlockedAdPages(setOf(16, 17, 18))
-        assertEquals(setOf(16, 18), decoded.blockedAdPagesSnapshot())
+        assertEquals(setOf(17), decoded.storedBlockedAdPagesSnapshot())
+        assertTrue(decoded.blockedAdPagesSnapshot().isEmpty())
 
         decoded.removeBypassedAdPage(17)
-        assertTrue(decoded.addBlockedAdPage(17))
-        assertEquals(setOf(16, 17, 18), decoded.blockedAdPagesSnapshot())
+        assertFalse(decoded.addBlockedAdPage(17))
+        assertEquals(setOf(17), decoded.blockedAdPagesSnapshot())
     }
 
     @Test
