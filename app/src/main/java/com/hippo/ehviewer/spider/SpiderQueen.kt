@@ -525,108 +525,61 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     }
 
     private val mWorkerScope = object {
-        private val mFetcherJobMap = hashMapOf<Int, Job>()
-        private val mSemaphore = Semaphore(Settings.downloadThreadCount)
-        private val mPendingPreloads = mutableListOf<Job>()
         private val pTokenLock = Mutex()
         private var showKey: String? = null
         private val showKeyLock = Mutex()
         private val mDownloadDelay = Settings.downloadDelay.milliseconds
         private val downloadTimeout = Settings.downloadTimeout.seconds
         private var lastRequestTime = TimeSource.Monotonic.markNow()
-        private var isDownloadMode = false
+        private val isDownloadMode get() = scheduler.isDownloadMode
+
+        private val scheduler = PageFetcherScheduler(
+            scope = this@SpiderQueen,
+            downloadThreadCount = Settings.downloadThreadCount,
+            isPageFinished = { index -> mPageStateArray[index] == STATE_FINISHED },
+            onWaitDownload = {},
+            onFailure = { index, throwable ->
+                if (throwable is CancellationException) {
+                    if (mReadReference > 0 && throwable.message != PREEMPTED_BY_FOREGROUND) {
+                        Log.d(WORKER_DEBUG_TAG, "Download image $index cancelled")
+                        if (throwable.message != FORCE_RETRY) {
+                            updatePageState(index, STATE_FAILED, "Cancelled")
+                        }
+                    }
+                } else {
+                    val errorMessage = ExceptionUtils.getReadableString(throwable)
+                    if (errorMessage == "Invalid page.") {
+                        mSpiderInfo.pTokenMap.remove(index)
+                    }
+                    updatePageState(index, STATE_FAILED, errorMessage)
+                }
+            },
+            doDownload = { index, force, skipHath -> doInJob(index, force, skipHath) },
+        )
 
         fun cancelDecode(index: Int) {
             decoder.cancel(index)
         }
 
         fun cancelAllWaitingPreloads() {
-            val jobs = synchronized(mPendingPreloads) { mPendingPreloads.toList() }
-            jobs.forEach { it.cancel(CancellationException(PREEMPTED_BY_FOREGROUND)) }
+            scheduler.cancelAllWaitingPreloads()
         }
 
-        @Synchronized
         fun enterDownloadMode() {
-            if (isDownloadMode) return
-            updateRAList((0 until size).toList())
-            isDownloadMode = true
+            scheduler.enterDownloadMode(size)
         }
 
         fun updateRAList(list: List<Int>, cancelBounds: Pair<Int, Int> = 0 to Int.MAX_VALUE, preload: Boolean = false) {
-            if (isDownloadMode) return
-            synchronized(mFetcherJobMap) {
-                mFetcherJobMap.forEach { (i, job) ->
-                    if (i < cancelBounds.first || i > cancelBounds.second) {
-                        job.cancel()
-                    }
-                }
-                list.forEach {
-                    if (mFetcherJobMap[it]?.isActive != true) {
-                        doLaunchDownloadJob(it, false, preload)
-                    }
-                }
-            }
+            scheduler.updateRAList(list, cancelBounds, preload)
         }
 
         fun clearRAList() {
-            synchronized(mFetcherJobMap) {
-                mFetcherJobMap.forEach { (_, job) ->
-                    job.cancel()
-                }
-                mFetcherJobMap.clear()
-            }
-        }
-
-        private fun doLaunchDownloadJob(index: Int, force: Boolean, preload: Boolean = false) {
-            val state = mPageStateArray[index]
-            if (!force && state == STATE_FINISHED) return
-            val currentJob = mFetcherJobMap[index]
-            val skipHath = force && currentJob?.isActive == true
-            if (force) currentJob?.cancel(CancellationException(FORCE_RETRY))
-            if (currentJob?.isActive != true) {
-                mFetcherJobMap[index] = launch {
-                    runCatching {
-                        if (preload) {
-                            try {
-                                synchronized(mPendingPreloads) { mPendingPreloads.add(coroutineContext[Job]!!) }
-                                while (!mSemaphore.tryAcquire()) {
-                                    ensureActive()
-                                    delay(100)
-                                }
-                            } finally {
-                                synchronized(mPendingPreloads) { mPendingPreloads.remove(coroutineContext[Job]!!) }
-                            }
-                        } else {
-                            mSemaphore.acquire()
-                        }
-                        try {
-                            doInJob(index, force, skipHath)
-                        } finally {
-                            mSemaphore.release()
-                        }
-                    }.onFailure {
-                        if (it is CancellationException) {
-                            if (mReadReference > 0 && it.message != PREEMPTED_BY_FOREGROUND) {
-                                Log.d(WORKER_DEBUG_TAG, "Download image $index cancelled")
-                                if (it.message != FORCE_RETRY) {
-                                    updatePageState(index, STATE_FAILED, "Cancelled")
-                                }
-                            }
-                            throw it
-                        }
-                        val errorMessage = ExceptionUtils.getReadableString(it)
-                        if (errorMessage == "Invalid page.") {
-                            mSpiderInfo.pTokenMap.remove(index)
-                        }
-                        updatePageState(index, STATE_FAILED, errorMessage)
-                    }
-                }
-            }
+            scheduler.clearRAList()
         }
 
         fun launch(index: Int, force: Boolean = false) {
             check(index in 0 until size)
-            if (!isDownloadMode) synchronized(mFetcherJobMap) { doLaunchDownloadJob(index, force) }
+            scheduler.launchForeground(index, force)
             if (force) decoder.cancel(index)
             decoder.launch(index)
         }
@@ -849,7 +802,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
             private suspend fun doInJob(index: Int) {
                 runCatching {
-                    mFetcherJobMap[index]?.takeIf { it.isActive }?.join()
+                    scheduler.activeJob(index)?.takeIf { it.isActive }?.join()
                     val src = mSpiderDen.getImageSource(index)
                     if (src == null) {
                         if (getPageState(index) == STATE_FINISHED) {
@@ -894,8 +847,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private val ERROR_TIMEOUT = GetText.getString(R.string.error_timeout)
         private val DECODE_ERROR = GetText.getString(R.string.error_decoding_failed)
         private val URL_509_PATTERN = Regex("\\.org/.+/509s?\\.gif")
-        private const val FORCE_RETRY = "Force retry"
-        private const val PREEMPTED_BY_FOREGROUND = "Preempted by foreground request"
+        private const val FORCE_RETRY = PageFetcherScheduler.FORCE_RETRY
+        private const val PREEMPTED_BY_FOREGROUND = PageFetcherScheduler.PREEMPTED_BY_FOREGROUND
         private const val WORKER_DEBUG_TAG = "SpiderQueenWorker"
 
         fun reset(gid: Long) {
