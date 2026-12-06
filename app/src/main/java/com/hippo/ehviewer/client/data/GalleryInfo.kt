@@ -181,6 +181,8 @@ fun isExtraneousAdsTag(tag: String): Boolean {
     return s.equals("extraneous ads", ignoreCase = true) || s.equals("extraneous_ads", ignoreCase = true)
 }
 
+fun hasExtraneousAdsTag(groups: Array<GalleryTagGroup>?): Boolean = hasTagInGroups(groups, arrayOf("other"), ::isExtraneousAdsTag)
+
 fun isWebtoonTag(tag: String): Boolean {
     val s = stripKnownTagPrefixes(tag, arrayOf("other", "misc"))
     return s.equals("webtoon", ignoreCase = true)
@@ -189,17 +191,7 @@ fun isWebtoonTag(tag: String): Boolean {
 fun hasWebtoonTag(groups: Array<GalleryTagGroup>?): Boolean = hasTagInGroups(groups, arrayOf("other", "misc"), ::isWebtoonTag)
 
 val GalleryInfo.hasAds: Boolean
-    get() {
-        if (simpleTags?.any { isExtraneousAdsTag(it) } == true) {
-            return true
-        }
-        val detail = (this as? GalleryDetail)
-            ?: runCatching { com.hippo.ehviewer.EhApplication.galleryDetailCache[gid] }.getOrNull()
-        if (detail?.tags?.any { group -> group.any { isExtraneousAdsTag(it) } } == true) {
-            return true
-        }
-        return false
-    }
+    get() = hasMatchingTag(::isExtraneousAdsTag, ::hasExtraneousAdsTag)
 
 val GalleryInfo.isWebtoon: Boolean
     get() = hasMatchingTag(::isWebtoonTag, ::hasWebtoonTag)

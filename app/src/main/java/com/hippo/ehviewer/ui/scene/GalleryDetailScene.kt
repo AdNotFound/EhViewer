@@ -1722,6 +1722,7 @@ class GalleryDetailScene :
                                     result.token,
                                     result.pages,
                                     upgradeFrom = gd.gid,
+                                    hasAds = result.hasAds,
                                     isWebtoon = result.isWebtoon,
                                 )
                                 SpiderQueen.readPreviews(body, 0, spiderInfo)

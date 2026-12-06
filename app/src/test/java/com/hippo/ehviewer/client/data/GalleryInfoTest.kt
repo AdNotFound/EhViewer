@@ -36,6 +36,20 @@ class GalleryInfoTest {
             simpleTags = arrayOf("language:chinese", "female:glasses")
         }
         assertFalse(cleanInfo.hasAds)
+
+        val detailAds = GalleryDetail(
+            tags = arrayOf(
+                GalleryTagGroup(arrayListOf("_Lextraneous ads"), groupName = "other"),
+            ),
+        )
+        assertTrue(detailAds.hasAds)
+
+        val detailWrongNamespace = GalleryDetail(
+            tags = arrayOf(
+                GalleryTagGroup(arrayListOf("extraneous ads"), groupName = "parody"),
+            ),
+        )
+        assertFalse(detailWrongNamespace.hasAds)
     }
 
     @Test

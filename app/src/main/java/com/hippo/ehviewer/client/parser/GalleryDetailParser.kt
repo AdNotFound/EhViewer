@@ -28,6 +28,7 @@ import com.hippo.ehviewer.client.data.GalleryTagGroup
 import com.hippo.ehviewer.client.data.LargePreviewSet
 import com.hippo.ehviewer.client.data.NormalPreviewSet
 import com.hippo.ehviewer.client.data.PreviewSet
+import com.hippo.ehviewer.client.data.hasExtraneousAdsTag
 import com.hippo.ehviewer.client.data.hasWebtoonTag
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.client.exception.OffensiveException
@@ -365,6 +366,8 @@ object GalleryDetailParser {
         }
         return predicate(parseTagGroups(Jsoup.parse(body)))
     }
+
+    fun hasExtraneousAdsTag(body: String): Boolean = hasParsedTag(body, "extraneous_ads", "extraneous ads", predicate = ::hasExtraneousAdsTag)
 
     fun hasWebtoonTag(body: String): Boolean = hasParsedTag(body, "webtoon", predicate = ::hasWebtoonTag)
 

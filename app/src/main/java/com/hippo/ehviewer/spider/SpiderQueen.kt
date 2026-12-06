@@ -684,7 +684,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 val pages = GalleryDetailParser.parsePages(body)
                 val spiderInfo = SpiderInfo(galleryInfo.gid, galleryInfo.token, pages)
                 readPreviews(body, 0, spiderInfo)
-                if (galleryInfo.hasAds || body.contains("extraneous_ads") || body.contains("extraneous ads")) {
+                if (galleryInfo.hasAds || GalleryDetailParser.hasExtraneousAdsTag(body)) {
                     spiderInfo.hasAds = true
                 }
                 if (galleryInfo.isWebtoon || GalleryDetailParser.hasWebtoonTag(body)) {
