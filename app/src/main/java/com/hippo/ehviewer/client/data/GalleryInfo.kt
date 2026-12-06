@@ -131,21 +131,62 @@ interface GalleryInfo :
         )
     }
 }
-fun isExtraneousAdsTag(tag: String): Boolean {
+private fun stripKnownTagPrefixes(
+    tag: String,
+    allowedNamespaces: Array<String>,
+): String {
     var s = tag.trim()
     var changed = true
     while (changed) {
         val prev = s
-        if (s.startsWith("other:", ignoreCase = true)) {
-            s = s.substring(6).trim()
+        for (namespace in allowedNamespaces) {
+            val prefix = "$namespace:"
+            if (s.startsWith(prefix, ignoreCase = true)) {
+                s = s.substring(prefix.length).trim()
+            }
         }
         while (s.startsWith("_") && s.length >= 2) {
             s = s.substring(2).trim()
         }
         changed = (s != prev)
     }
+    return s
+}
+
+private fun hasTagInGroups(
+    groups: Array<GalleryTagGroup>?,
+    allowedNamespaces: Array<String>,
+    tagPredicate: (String) -> Boolean,
+): Boolean = groups?.any { group ->
+    val groupName = group.groupName?.trim().orEmpty()
+    val matchesNamespace = groupName.isEmpty() ||
+        allowedNamespaces.any { groupName.equals(it, ignoreCase = true) }
+    matchesNamespace && group.any(tagPredicate)
+} == true
+
+private fun GalleryInfo.hasMatchingTag(
+    simpleTagPredicate: (String) -> Boolean,
+    groupsPredicate: (Array<GalleryTagGroup>?) -> Boolean,
+): Boolean {
+    if (simpleTags?.any(simpleTagPredicate) == true) {
+        return true
+    }
+    val detail = (this as? GalleryDetail)
+        ?: runCatching { com.hippo.ehviewer.EhApplication.galleryDetailCache[gid] }.getOrNull()
+    return groupsPredicate(detail?.tags)
+}
+
+fun isExtraneousAdsTag(tag: String): Boolean {
+    val s = stripKnownTagPrefixes(tag, arrayOf("other"))
     return s.equals("extraneous ads", ignoreCase = true) || s.equals("extraneous_ads", ignoreCase = true)
 }
+
+fun isWebtoonTag(tag: String): Boolean {
+    val s = stripKnownTagPrefixes(tag, arrayOf("other", "misc"))
+    return s.equals("webtoon", ignoreCase = true)
+}
+
+fun hasWebtoonTag(groups: Array<GalleryTagGroup>?): Boolean = hasTagInGroups(groups, arrayOf("other", "misc"), ::isWebtoonTag)
 
 val GalleryInfo.hasAds: Boolean
     get() {
@@ -159,3 +200,6 @@ val GalleryInfo.hasAds: Boolean
         }
         return false
     }
+
+val GalleryInfo.isWebtoon: Boolean
+    get() = hasMatchingTag(::isWebtoonTag, ::hasWebtoonTag)

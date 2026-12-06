@@ -98,6 +98,7 @@ import com.hippo.ehviewer.client.data.GalleryTagGroup
 import com.hippo.ehviewer.client.data.ListUrlBuilder
 import com.hippo.ehviewer.client.data.galleryDetailPreviewUpdates
 import com.hippo.ehviewer.client.data.hasAds
+import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.client.getImageKey
 import com.hippo.ehviewer.client.getThumbKey
@@ -1721,6 +1722,7 @@ class GalleryDetailScene :
                                     result.token,
                                     result.pages,
                                     upgradeFrom = gd.gid,
+                                    isWebtoon = result.isWebtoon,
                                 )
                                 SpiderQueen.readPreviews(body, 0, spiderInfo)
                                 val dirName = FileUtils.sanitizeFilename("${result.gid}-${EhUtils.getSuitableTitle(result)}")

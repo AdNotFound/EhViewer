@@ -100,12 +100,14 @@ import com.hippo.ehviewer.client.data.GalleryDetail
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.client.data.hasAds
+import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
 import com.hippo.ehviewer.gallery.ArchiveGalleryProvider
 import com.hippo.ehviewer.gallery.EhGalleryProvider
 import com.hippo.ehviewer.gallery.GalleryProvider2
 import com.hippo.ehviewer.ui.reader.ReaderSidebarAdapter
+import com.hippo.ehviewer.util.ReaderLayoutUtils
 import com.hippo.ehviewer.util.SidebarWidthUtils
 import com.hippo.ehviewer.widget.GalleryGuideView
 import com.hippo.ehviewer.widget.GalleryHeader
@@ -279,6 +281,7 @@ class GalleryActivity :
     private var mReaderSidebarToggleTouchSlop = 0
     private var mSeekBarPanelAnimator: ObjectAnimator? = null
     private var mLayoutMode = 0
+    private var mUserLayoutMode: Int? = null
     private var mSize = 0
     private var mCurrentIndex = 0
     private var mSavingPage = -1
@@ -296,6 +299,16 @@ class GalleryActivity :
 
     private val useReaderThumbnailSidebarLayout: Boolean
         get() = Settings.layoutReaderThumbnailSidebar
+
+    private val isWebtoonGallery: Boolean
+        get() = mGalleryInfo?.isWebtoon == true || mGalleryProvider?.isWebtoon == true
+
+    private val initialLayoutMode: Int
+        get() = ReaderLayoutUtils.resolveLayoutMode(
+            isWebtoon = isWebtoonGallery,
+            defaultReadingDirection = Settings.readingDirection,
+            userLayoutMode = mUserLayoutMode,
+        )
 
     private fun AlertDialog.applyAmoledBlack() {
         if (Settings.blackDarkTheme && (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES) {
@@ -383,6 +396,7 @@ class GalleryActivity :
         mGalleryInfo = intent.getParcelableExtraCompat(KEY_GALLERY_INFO)
         mInitialReaderPreviews = intent.getGalleryPreviewArrayListExtra(KEY_INITIAL_READER_PREVIEWS)
         mPage = intent.getIntExtra(KEY_PAGE, -1)
+        mUserLayoutMode = null
     }
 
     private fun onInit() {
@@ -415,6 +429,11 @@ class GalleryActivity :
         mInitialReaderPreviews = savedInstanceState.getGalleryPreviewArrayList(KEY_INITIAL_READER_PREVIEWS)
         mPage = savedInstanceState.getInt(KEY_PAGE, -1)
         mCurrentIndex = savedInstanceState.getInt(KEY_CURRENT_INDEX)
+        mUserLayoutMode = if (savedInstanceState.containsKey(KEY_USER_LAYOUT_MODE)) {
+            GalleryView.sanitizeLayoutMode(savedInstanceState.getInt(KEY_USER_LAYOUT_MODE))
+        } else {
+            null
+        }
         buildProvider()
     }
 
@@ -433,6 +452,7 @@ class GalleryActivity :
         }
         outState.putInt(KEY_PAGE, mPage)
         outState.putInt(KEY_CURRENT_INDEX, mCurrentIndex)
+        mUserLayoutMode?.let { outState.putInt(KEY_USER_LAYOUT_MODE, it) }
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -741,7 +761,7 @@ class GalleryActivity :
         val resources = resources
         mGalleryView = GalleryView.Builder(this, mGalleryAdapter!!)
             .setListener(this)
-            .setLayoutMode(Settings.readingDirection)
+            .setLayoutMode(initialLayoutMode)
             .setScaleMode(Settings.pageScaling)
             .setStartPosition(Settings.startPosition)
             .setStartPage(mCurrentIndex)
@@ -2291,7 +2311,7 @@ class GalleryActivity :
 
         init {
             mScreenRotation.setSelection(Settings.screenRotation)
-            mReadingDirection.setSelection(Settings.readingDirection)
+            mReadingDirection.setSelection(mGalleryView?.layoutMode ?: initialLayoutMode)
             mDoublePageMode.isChecked = Settings.doublePageMode
             mDoublePageModeLandscape.isChecked = Settings.doublePageModeLandscape
             mDoublePageOffset.isChecked = Settings.doublePageOffset
@@ -2360,7 +2380,13 @@ class GalleryActivity :
             val oldReadingFullscreen = Settings.readingFullscreen
             val oldReadTheme = Settings.readTheme
             Settings.putScreenRotation(screenRotation)
-            Settings.putReadingDirection(layoutMode)
+            if (isWebtoonGallery) {
+                if (layoutMode != mLayoutMode) {
+                    mUserLayoutMode = layoutMode
+                }
+            } else {
+                Settings.putReadingDirection(layoutMode)
+            }
             Settings.putDoublePageMode(doublePageMode)
             Settings.putDoublePageModeLandscape(doublePageModeLandscape)
             Settings.putDoublePageOffset(doublePageOffset)
@@ -2558,6 +2584,7 @@ class GalleryActivity :
         const val KEY_INITIAL_READER_PREVIEWS = "initial_reader_previews"
         const val KEY_PAGE = "page"
         const val KEY_CURRENT_INDEX = "current_index"
+        private const val KEY_USER_LAYOUT_MODE = "user_layout_mode"
         private const val READER_SIDEBAR_TOGGLE_HINT_DELAY: Long = 1500
         private const val READER_SIDEBAR_TOGGLE_VISIBLE_ALPHA = 0.82f
         private const val READER_SIDEBAR_TOGGLE_REST_ALPHA = 0.28f

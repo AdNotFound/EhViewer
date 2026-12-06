@@ -160,6 +160,9 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     override fun isAdBypassed(index: Int): Boolean = mSpiderQueen.isAdBypassed(index)
 
+    override val isWebtoon: Boolean
+        get() = mSpiderQueen.isWebtoon
+
     override suspend fun awaitReady(): Boolean = mSpiderQueen.awaitReady()
 
     override val isReady: Boolean

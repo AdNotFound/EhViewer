@@ -19,6 +19,7 @@ class SpiderInfoTest {
             addBlockedAdPage(19)
             addBypassedAdPage(17)
             hasAds = true
+            isWebtoon = true
         }
 
         val bytes = SpiderInfo.encode(info)
@@ -29,6 +30,7 @@ class SpiderInfoTest {
         assertEquals(setOf(18, 19), decoded.blockedAdPagesSnapshot())
         assertEquals(setOf(17), decoded.bypassedAdPagesSnapshot())
         assertTrue(decoded.hasAds)
+        assertTrue(decoded.isWebtoon)
     }
 
     @Test

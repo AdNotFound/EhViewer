@@ -45,6 +45,7 @@ class SpiderInfo(
     private val bypassedAdPages: MutableSet<Int> = hashSetOf(),
     private val blockedAdPages: MutableSet<Int> = hashSetOf(),
     var hasAds: Boolean = false,
+    var isWebtoon: Boolean = false,
 ) {
     @Transient
     private val adPageLock = Any()

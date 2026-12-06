@@ -28,6 +28,9 @@ abstract class GalleryProvider2 : GalleryProvider() {
 
     open fun isAdBypassed(index: Int): Boolean = false
 
+    open val isWebtoon: Boolean
+        get() = false
+
     /**
      * @return without extension
      */

@@ -35,6 +35,7 @@ import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils.isMPVAvailable
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.hasAds
+import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
@@ -101,6 +102,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     val hasAds: Boolean
         get() = galleryInfo.hasAds || (::mSpiderInfo.isInitialized && mSpiderInfo.hasAds)
+
+    val isWebtoon: Boolean
+        get() = galleryInfo.isWebtoon || (::mSpiderInfo.isInitialized && mSpiderInfo.isWebtoon)
 
     fun addBypassQrCheckPage(index: Int) {
         mBypassQrCheckPages.add(index)
@@ -440,8 +444,16 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private suspend fun doPrepare() {
         mSpiderDen.downloadDir = SpiderDen.getGalleryDownloadDir(galleryInfo.gid)?.takeIf { it.isDirectory }
         mSpiderInfo = readSpiderInfoFromLocal() ?: readSpiderInfoFromInternet() ?: return
-        if (galleryInfo.hasAds) {
+        var spiderInfoUpdated = false
+        if (galleryInfo.hasAds && !mSpiderInfo.hasAds) {
             mSpiderInfo.hasAds = true
+            spiderInfoUpdated = true
+        }
+        if (galleryInfo.isWebtoon && !mSpiderInfo.isWebtoon) {
+            mSpiderInfo.isWebtoon = true
+            spiderInfoUpdated = true
+        }
+        if (spiderInfoUpdated) {
             launchIO { mSpiderInfo.saveToCache() }
         }
         mBypassQrCheckPages.addAll(mSpiderInfo.bypassedAdPagesSnapshot())
@@ -675,6 +687,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 if (galleryInfo.hasAds || body.contains("extraneous_ads") || body.contains("extraneous ads")) {
                     spiderInfo.hasAds = true
                 }
+                if (galleryInfo.isWebtoon || GalleryDetailParser.hasWebtoonTag(body)) {
+                    spiderInfo.isWebtoon = true
+                }
                 spiderInfo
             }
         }.onFailure {
@@ -746,6 +761,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
         if (hasAds) {
             mSpiderInfo.hasAds = true
+        }
+        if (isWebtoon) {
+            mSpiderInfo.isWebtoon = true
         }
         mSpiderDen.downloadDir?.run { createFile(SPIDER_INFO_FILENAME)?.also { mSpiderInfo.saveToUniFile(it) } }
         mSpiderInfo.saveToCache()
