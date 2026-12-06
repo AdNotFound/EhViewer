@@ -24,6 +24,9 @@ abstract class GalleryProvider2 : GalleryProvider() {
 
     open fun putStartPage(page: Int) {}
 
+    open val isWebtoon: Boolean
+        get() = false
+
     /**
      * @return without extension
      */

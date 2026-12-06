@@ -28,6 +28,7 @@ import com.hippo.ehviewer.client.data.GalleryTagGroup
 import com.hippo.ehviewer.client.data.LargePreviewSet
 import com.hippo.ehviewer.client.data.NormalPreviewSet
 import com.hippo.ehviewer.client.data.PreviewSet
+import com.hippo.ehviewer.client.data.hasWebtoonTag
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.client.exception.OffensiveException
 import com.hippo.ehviewer.client.exception.ParseException
@@ -345,6 +346,19 @@ object GalleryDetailParser {
             EMPTY_GALLERY_TAG_GROUP_ARRAY
         }
     }
+
+    private inline fun hasParsedTag(
+        body: String,
+        vararg quickNeedles: String,
+        predicate: (Array<GalleryTagGroup>?) -> Boolean,
+    ): Boolean {
+        if (quickNeedles.none { body.contains(it, ignoreCase = true) }) {
+            return false
+        }
+        return predicate(parseTagGroups(Jsoup.parse(body)))
+    }
+
+    fun hasWebtoonTag(body: String): Boolean = hasParsedTag(body, "webtoon", predicate = ::hasWebtoonTag)
 
     private fun parseTagGroups(trs: Elements): Array<GalleryTagGroup> = try {
         trs.mapNotNull { parseTagGroup(it) }.toTypedArray()

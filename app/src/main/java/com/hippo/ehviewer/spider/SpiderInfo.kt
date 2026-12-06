@@ -41,7 +41,14 @@ class SpiderInfo(
     var previewPages: Int = -1,
     var previewPerPage: Int = -1,
     var upgradeFrom: Long? = null,
-)
+    var isWebtoon: Boolean = false,
+) {
+    companion object {
+        fun encode(info: SpiderInfo): ByteArray = cbor.encodeToByteArray(info)
+
+        fun decode(bytes: ByteArray): SpiderInfo = cbor.decodeFromByteArray(bytes)
+    }
+}
 
 private val cbor = Cbor { ignoreUnknownKeys = true }
 

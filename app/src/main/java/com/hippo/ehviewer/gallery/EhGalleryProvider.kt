@@ -100,6 +100,9 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
         mSpiderQueen.forceRequest(index)
     }
 
+    override val isWebtoon: Boolean
+        get() = mSpiderQueen.isWebtoon
+
     override suspend fun awaitReady(): Boolean = mSpiderQueen.awaitReady()
 
     override val isReady: Boolean

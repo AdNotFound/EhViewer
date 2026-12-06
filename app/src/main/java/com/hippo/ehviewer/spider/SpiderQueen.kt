@@ -29,6 +29,7 @@ import com.hippo.ehviewer.client.EhRequestBuilder
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils.isMPVAvailable
 import com.hippo.ehviewer.client.data.GalleryInfo
+import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
@@ -81,6 +82,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private var mReadReference = 0
     private var mDownloadReference = 0
     private val mImageUrls = hashMapOf<Long, String>()
+
+    val isWebtoon: Boolean
+        get() = galleryInfo.isWebtoon || (::mSpiderInfo.isInitialized && mSpiderInfo.isWebtoon)
 
     fun addOnSpiderListener(listener: OnSpiderListener) {
         synchronized(mSpiderListeners) { mSpiderListeners.add(listener) }
@@ -240,6 +244,10 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private suspend fun doPrepare() {
         mSpiderDen.downloadDir = SpiderDen.getGalleryDownloadDir(galleryInfo.gid)?.takeIf { it.isDirectory }
         mSpiderInfo = readSpiderInfoFromLocal() ?: readSpiderInfoFromInternet() ?: return
+        if (galleryInfo.isWebtoon && !mSpiderInfo.isWebtoon) {
+            mSpiderInfo.isWebtoon = true
+            launchIO { mSpiderInfo.saveToCache() }
+        }
         mPageStateArray = IntArray(mSpiderInfo.pages)
         prepareUpgrade()
         notifyGetPages(mSpiderInfo.pages)
@@ -408,6 +416,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 val pages = GalleryDetailParser.parsePages(body)
                 val spiderInfo = SpiderInfo(galleryInfo.gid, galleryInfo.token, pages)
                 readPreviews(body, 0, spiderInfo)
+                if (galleryInfo.isWebtoon || GalleryDetailParser.hasWebtoonTag(body)) {
+                    spiderInfo.isWebtoon = true
+                }
                 spiderInfo
             }
         }.onFailure {
@@ -474,6 +485,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     @Synchronized
     private fun writeSpiderInfoToLocal() {
         if (!isReady) return
+        if (isWebtoon) {
+            mSpiderInfo.isWebtoon = true
+        }
         mSpiderDen.downloadDir?.run { createFile(SPIDER_INFO_FILENAME)?.also { mSpiderInfo.saveToUniFile(it) } }
         mSpiderInfo.saveToCache()
     }
