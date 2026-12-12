@@ -732,7 +732,7 @@ class GalleryActivity :
             } else {
                 galleryHeader.setDisplayCutout(insets.displayCutout)
             }
-            WindowInsetsCompat.CONSUMED
+            insets
         }
         // Adapt each HUD widget's foreground to whatever is rendered directly
         // underneath it, sampled live from the GL surface on the render thread.

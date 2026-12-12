@@ -25,6 +25,7 @@ import android.widget.SeekBar;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
@@ -57,11 +58,19 @@ public class SeekBarPanel extends LinearLayout {
     }
 
     private void init() {
-        post(() -> {
-            WindowInsetsCompat rootWindowInsets = ViewCompat.getRootWindowInsets(this);
-            if (rootWindowInsets != null) {
-                setPadding(0, 0, 0, rootWindowInsets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom);
-            }
+        final int initialLeft = getPaddingLeft();
+        final int initialTop = getPaddingTop();
+        final int initialRight = getPaddingRight();
+        final int initialBottom = getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(this, (v, windowInsets) -> {
+            Insets navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            v.setPadding(
+                    initialLeft + navInsets.left,
+                    initialTop,
+                    initialRight + navInsets.right,
+                    initialBottom + navInsets.bottom
+            );
+            return windowInsets;
         });
     }
 
