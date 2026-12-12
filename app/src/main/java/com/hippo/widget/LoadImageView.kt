@@ -22,7 +22,9 @@ import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.IntDef
 import androidx.core.content.ContextCompat
+import coil3.imageLoader
 import coil3.load
+import coil3.request.Disposable
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.size.SizeResolver
@@ -45,6 +47,10 @@ open class LoadImageView @JvmOverloads constructor(
     private var mCrossfade = true
     private var mHardware = true
     private var mOnLoadingStateChangeListener: OnLoadingStateChangeListener? = null
+    private var mDisposable: Disposable? = null
+    private var mIsLoading = false
+    private var mNeedReloadOnAttach = false
+    private var mLastLoadFailed = false
 
     // Generation counter for guarding against stale Coil deliveries.
     // Each load() call increments this. setImageDrawable() only applies the clip
@@ -87,6 +93,12 @@ open class LoadImageView @JvmOverloads constructor(
         }
     }
 
+    private fun canRetry(): Boolean = when (mRetryType) {
+        RETRY_TYPE_CLICK -> isClickable
+        RETRY_TYPE_LONG_CLICK -> isLongClickable
+        else -> false
+    }
+
     fun setClip(offsetX: Int, offsetY: Int, clipWidth: Int, clipHeight: Int) {
         mOffsetX = offsetX
         mOffsetY = offsetY
@@ -95,8 +107,16 @@ open class LoadImageView @JvmOverloads constructor(
     }
 
     fun resetClip() {
+        mIsLoading = false
+        mNeedReloadOnAttach = false
+        mLastLoadFailed = false
+        val oldUrl = mUrl
         mKey = null
         mUrl = null
+        if (oldUrl != null) {
+            urlRegistry.remove(oldUrl, this)
+        }
+        setRetry(false)
         mOffsetX = Int.MIN_VALUE
         mOffsetY = Int.MIN_VALUE
         mClipWidth = Int.MIN_VALUE
@@ -120,25 +140,33 @@ open class LoadImageView @JvmOverloads constructor(
         crossfade: Boolean = true,
         hardware: Boolean = true,
     ) {
+        mIsLoading = true
+        mNeedReloadOnAttach = false
+        mLastLoadFailed = false
+        setRetry(false)
+        // Bump generation before disposing the previous request so any async onCancel
+        // from the disposed request cannot clobber the new request's retry/loading state.
+        val requestGeneration = ++mLoadGeneration
+        mDisposable?.dispose()
+        mDisposable = null
         val oldUrl = mUrl
         mKey = key
         mUrl = url
         mCrossfade = crossfade
         mHardware = hardware
-        if (oldUrl != url) {
-            oldUrl?.let { removeFromUrlMap(it, this) }
-            addToUrlMap(url, this)
+        if (oldUrl != null && oldUrl != url) {
+            urlRegistry.remove(oldUrl, this)
         }
+        urlRegistry.add(url, this)
         // Snapshot the current clip state and generation for this request.
         // setImageDrawable() will use these values to guard against stale
         // Coil deliveries (e.g. from a recycled ViewHolder's previous binding).
-        mLoadGeneration++
-        mPendingClipGeneration = mLoadGeneration
+        mPendingClipGeneration = requestGeneration
         mPendingClipOffsetX = mOffsetX
         mPendingClipOffsetY = mOffsetY
         mPendingClipWidth = mClipWidth
         mPendingClipHeight = mClipHeight
-        load(url) {
+        mDisposable = load(url) {
             // https://coil-kt.github.io/coil/recipes/#shared-element-transitions
             allowHardware(hardware)
             placeholderMemoryCacheKey(key)
@@ -147,36 +175,85 @@ open class LoadImageView @JvmOverloads constructor(
             size(SizeResolver.ORIGINAL)
             if (!crossfade) crossfade(false)
             listener(
-                {
-                    setRetry(false)
-                    mOnLoadingStateChangeListener?.onLoadingStateChanged(true)
+                onStart = {
+                    if (requestGeneration == mLoadGeneration) {
+                        setRetry(false)
+                        mOnLoadingStateChangeListener?.onLoadingStateChanged(true)
+                    }
                 },
-                {
-                    setRetry(true)
-                    mOnLoadingStateChangeListener?.onLoadingStateChanged(false)
+                onCancel = {
+                    if (requestGeneration == mLoadGeneration) {
+                        mIsLoading = false
+                        setRetry(true)
+                        mOnLoadingStateChangeListener?.onLoadingStateChanged(false)
+                    }
                 },
-                { _, _ ->
-                    val errorDrawable = ContextCompat.getDrawable(context, R.drawable.image_failed)
-                    onPreSetImageDrawable(errorDrawable, true)
-                    super.setImageDrawable(errorDrawable)
-                    setRetry(true)
-                    mOnLoadingStateChangeListener?.onLoadingStateChanged(false)
+                onError = { _, _ ->
+                    if (requestGeneration == mLoadGeneration) {
+                        mIsLoading = false
+                        mLastLoadFailed = true
+                        val errorDrawable = ContextCompat.getDrawable(context, R.drawable.image_failed)
+                        onPreSetImageDrawable(errorDrawable, true)
+                        super.setImageDrawable(errorDrawable)
+                        setRetry(true)
+                        mOnLoadingStateChangeListener?.onLoadingStateChanged(false)
+                    }
                 },
-                { _, _ ->
-                    setRetry(false)
-                    mOnLoadingStateChangeListener?.onLoadingStateChanged(false)
+                onSuccess = { _, _ ->
+                    if (requestGeneration == mLoadGeneration) {
+                        mIsLoading = false
+                        mLastLoadFailed = false
+                        setRetry(false)
+                        mOnLoadingStateChangeListener?.onLoadingStateChanged(false)
+                    }
                 },
             )
         }
     }
 
     fun load(@DrawableRes id: Int) {
+        mIsLoading = false
+        mNeedReloadOnAttach = false
+        mLastLoadFailed = false
+        mLoadGeneration++
+        mDisposable?.dispose()
+        mDisposable = null
+        val oldUrl = mUrl
+        mKey = null
+        mUrl = null
+        if (oldUrl != null) {
+            urlRegistry.remove(oldUrl, this)
+        }
+        setRetry(false)
         onPreSetImageResource(id, true)
         setImageResource(id)
     }
 
     private fun reload() {
-        mUrl?.let { reloadAll(it) }
+        val url = mUrl ?: return
+        val targets = urlRegistry.snapshot(url)
+        val clearedDiskKeys = HashSet<String>(2)
+        var reloadedSelf = false
+        for (view in targets) {
+            if (view === this) {
+                reloadedSelf = true
+            }
+            if (view.canRetry()) {
+                view.reloadSelf(clearedDiskKeys)
+            }
+        }
+        if (!reloadedSelf && canRetry()) {
+            reloadSelf(clearedDiskKeys)
+        }
+    }
+
+    private fun reloadSelf(clearedDiskKeys: MutableSet<String>) {
+        val key = mKey ?: return
+        val url = mUrl ?: return
+        if (mLastLoadFailed && clearedDiskKeys.add(key)) {
+            context.imageLoader.diskCache?.remove(key)
+        }
+        load(key, url, mCrossfade, mHardware)
     }
 
     override fun setImageDrawable(drawable: Drawable?) {
@@ -212,12 +289,23 @@ open class LoadImageView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        mUrl?.let { addToUrlMap(it, this) }
+        val url = mUrl ?: return
+        urlRegistry.add(url, this)
+        if (mNeedReloadOnAttach) {
+            mNeedReloadOnAttach = false
+            val key = mKey ?: return
+            load(key, url, mCrossfade, mHardware)
+        }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        mUrl?.let { removeFromUrlMap(it, this) }
+        if (mIsLoading) {
+            mNeedReloadOnAttach = true
+        }
+        mDisposable?.dispose()
+        mDisposable = null
+        mUrl?.let { urlRegistry.remove(it, this) }
     }
 
     override fun onClick(v: View) {
@@ -242,29 +330,44 @@ open class LoadImageView @JvmOverloads constructor(
         const val RETRY_TYPE_CLICK = 1
         const val RETRY_TYPE_LONG_CLICK = 2
 
-        private val urlMap = HashMap<String, MutableSet<java.lang.ref.WeakReference<LoadImageView>>>()
+        internal val urlRegistry = SharedUrlRegistry<LoadImageView>()
+    }
+}
 
-        private fun addToUrlMap(url: String, view: LoadImageView) {
-            val set = urlMap.getOrPut(url) { java.util.Collections.newSetFromMap(java.util.WeakHashMap()) }
-            set.removeAll { it.get() == null }
-            set.add(java.lang.ref.WeakReference(view))
+/**
+ * Tracks live targets per URL using weak keys without wrapping entries in an
+ * unreferenced WeakReference, and prunes empty URL buckets automatically.
+ */
+internal class SharedUrlRegistry<T : Any> {
+    private val map = HashMap<String, MutableSet<T>>()
+
+    @Synchronized
+    fun add(url: String, target: T) {
+        val set = map.getOrPut(url) {
+            java.util.Collections.newSetFromMap(java.util.WeakHashMap())
         }
+        set.add(target)
+    }
 
-        private fun removeFromUrlMap(url: String, view: LoadImageView) {
-            urlMap[url]?.let { set ->
-                set.removeAll { it.get() == null || it.get() == view }
-                if (set.isEmpty()) urlMap.remove(url)
-            }
-        }
-
-        private fun reloadAll(url: String) {
-            urlMap[url]?.forEach { ref ->
-                ref.get()?.let { view ->
-                    if (view.isClickable || view.isLongClickable) {
-                        view.mKey?.let { view.load(it, url, view.mCrossfade, view.mHardware) }
-                    }
-                }
-            }
+    @Synchronized
+    fun remove(url: String, target: T) {
+        val set = map[url] ?: return
+        set.remove(target)
+        if (set.isEmpty()) {
+            map.remove(url)
         }
     }
+
+    @Synchronized
+    fun snapshot(url: String): List<T> {
+        val set = map[url] ?: return emptyList()
+        val list = set.toList()
+        if (list.isEmpty()) {
+            map.remove(url)
+        }
+        return list
+    }
+
+    @Synchronized
+    fun bucketCount(): Int = map.size
 }
