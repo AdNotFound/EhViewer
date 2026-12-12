@@ -20,26 +20,50 @@ jobs:
   update-hosts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: test
-          fetch-depth: 100
+          fetch-depth: 0
 
-      - name: Prune historical no-change runs
+      - name: Restore miss state
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/hosts-miss-state.json
+          key: hosts-miss-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            hosts-miss-state-
+
+      - name: Snapshot miss state before sync
+        id: state-before
         run: |
-          KEPT_RUNS=$(git log -n 100 --format="%s" | grep -oE "\[run-[0-9]+\]" | tr -d '[]run-' || true)
-          gh run list --workflow=update-hosts.yml --status=completed --limit=100 --json databaseId -q '.[].databaseId' | while read -r id; do
-            [ -z "$id" ] && continue
-            if ! echo "$KEPT_RUNS" | grep -qw "$id"; then
-              echo "Pruning historical no-change run $id"
-              gh api --method DELETE "repos/${{ github.repository }}/actions/runs/$id" >/dev/null 2>&1 || true
-            fi
-          done
-        env:
-          GH_TOKEN: ${{ github.token }}
+          STATE_FILE="${{ runner.temp }}/hosts-miss-state.json"
+          if [ -f "$STATE_FILE" ]; then
+            HASH=$(sha256sum "$STATE_FILE" | awk '{print $1}')
+          else
+            HASH=""
+          fi
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
 
       - name: Resolve current IPs
-        run: python3 scripts/update_hosts.py
+        run: |
+          python3 scripts/update_hosts.py \
+            --state-file "${{ runner.temp }}/hosts-miss-state.json" \
+            --miss-threshold 2
+
+      - name: Check miss state changes
+        id: state-after
+        run: |
+          STATE_FILE="${{ runner.temp }}/hosts-miss-state.json"
+          HASH=$(sha256sum "$STATE_FILE" | awk '{print $1}')
+          if [ "$HASH" != "${{ steps.state-before.outputs.hash }}" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Commit if changed
         run: |
@@ -51,4 +75,28 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add hosts.json
           git commit -m "chore(hosts): sync IP changes [run-${{ github.run_id }}]"
+          git pull --rebase origin test
           git push origin test
+
+      - name: Save miss state
+        if: success() && steps.state-after.outputs.changed == 'true'
+        uses: actions/cache/save@v5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/hosts-miss-state.json
+          key: hosts-miss-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Prune historical no-change runs
+        if: success()
+        run: |
+          KEPT_RUNS=$(git log -E --grep='\[run-[0-9]+\]' -n 100 --format="%s" | sed -nE 's/.*\[run-([0-9]+)\].*/\1/p' || true)
+          gh run list --workflow=update-hosts.yml --status=completed --limit=100 --json databaseId,conclusion \
+            -q '.[] | select(.conclusion == "success") | .databaseId' | while read -r id; do
+            [ -z "$id" ] && continue
+            if ! printf '%s\n' "$KEPT_RUNS" | grep -qx "$id"; then
+              echo "Pruning historical no-change run $id"
+              gh api --method DELETE "repos/${{ github.repository }}/actions/runs/$id" >/dev/null 2>&1 || true
+            fi
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
