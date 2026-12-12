@@ -532,45 +532,66 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
 
     private void calculateDoublePageRects(GalleryPageView primary, GalleryPageView secondary, boolean isRTL,
             android.graphics.RectF rectPrimary, android.graphics.RectF rectSecondary) {
+        rectPrimary.setEmpty();
+        rectSecondary.setEmpty();
+
         int width = mGalleryView.getWidth();
         int height = mGalleryView.getHeight();
-
-        ImageView primaryView = primary.getImageView();
-        if (!primaryView.isLoaded())
+        if (width <= 0 || height <= 0)
             return;
 
+        ImageView primaryView = primary.getImageView();
+        boolean pLoaded = primaryView.isLoaded();
         int pIndex = primary.getIndex();
+        boolean pSpread = pLoaded && isSpread(pIndex);
 
-        // Dimensions of primary
-        int w1 = primaryView.getImageTexture().getWidth();
-        int h1 = primaryView.getImageTexture().getHeight();
-
-        // Spread Detection - check cached bitset instead of full calculation here
-        if (isSpread(pIndex)) {
+        if (pSpread) {
             secondary = null;
         }
 
         ImageView secondaryView = secondary != null ? secondary.getImageView() : null;
-        float w2;
-        if (secondaryView != null && secondaryView.isLoaded()) {
-            int w2Raw = secondaryView.getImageTexture().getWidth();
-            int h2Raw = secondaryView.getImageTexture().getHeight();
+        boolean sLoaded = secondaryView != null && secondaryView.isLoaded();
+        int sIdx = secondary != null ? secondary.getIndex() : GalleryPageView.INVALID_INDEX;
+        boolean sSpread = sIdx != GalleryPageView.INVALID_INDEX && isSpread(sIdx);
+        if (sSpread) {
+            secondary = null;
+            secondaryView = null;
+            sLoaded = false;
+        }
 
-            // Check if secondary is spread
-            int sIdx = secondary.getIndex();
-            if (isSpread(sIdx)) {
-                secondaryView = null;
-                w2 = 0;
-            } else {
+        if (!pLoaded && !sLoaded) {
+            return;
+        }
+
+        // Dimensions of primary and secondary (assume symmetric placeholder when one side is still loading)
+        int w1;
+        int h1;
+        float w2;
+        if (pLoaded) {
+            w1 = primaryView.getImageTexture().getWidth();
+            h1 = primaryView.getImageTexture().getHeight();
+            if (sLoaded) {
+                int w2Raw = secondaryView.getImageTexture().getWidth();
+                int h2Raw = secondaryView.getImageTexture().getHeight();
                 if (h1 != h2Raw) {
                     float ratio = (float) h1 / h2Raw;
                     w2 = w2Raw * ratio;
                 } else {
                     w2 = w2Raw;
                 }
+            } else if (secondary != null) {
+                // Keep primary on its half while secondary is still loading/errored
+                w2 = w1;
+            } else {
+                w2 = 0;
             }
         } else {
-            w2 = 0;
+            // Secondary is loaded while primary is still loading/errored
+            int w2Raw = secondaryView.getImageTexture().getWidth();
+            int h2Raw = secondaryView.getImageTexture().getHeight();
+            w1 = w2Raw;
+            h1 = h2Raw;
+            w2 = w2Raw;
         }
 
         // Total width at "native" height h1
@@ -617,40 +638,48 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             return;
 
         ImageView primaryView = mCurrent.getImageView();
-        if (!primaryView.isLoaded()) {
+        ImageView secondaryView = mCurrentSecondary != null ? mCurrentSecondary.getImageView() : null;
+        boolean pLoaded = primaryView.isLoaded();
+        boolean sLoaded = secondaryView != null && secondaryView.isLoaded();
+
+        if (!pLoaded && !sLoaded) {
             primaryView.disableCustomPlace();
-            if (mCurrentSecondary != null)
-                mCurrentSecondary.getImageView().disableCustomPlace();
+            if (secondaryView != null)
+                secondaryView.disableCustomPlace();
             updatePagePairLayouts(mCurrent, mCurrentSecondary);
             return;
         }
 
         // Track if this is the first valid layout (transition from unloaded to loaded)
-        boolean wasBaseEmpty = mBaseRectPrimary.isEmpty();
+        boolean wasBaseEmpty = mBaseRectPrimary.isEmpty() && mBaseRectSecondary.isEmpty();
 
         calculateDoublePageRects(mCurrent, mCurrentSecondary,
                 mMode == MODE_RIGHT_TO_LEFT, mBaseRectPrimary, mBaseRectSecondary);
 
         // Reset matrix on first load to prevent offset flash from pre-load touch events.
         // Skip if a SmoothScaler animation is running — the animation owns the matrix.
-        if (wasBaseEmpty && !mBaseRectPrimary.isEmpty() && !mSmoothScaler.isRunning()) {
+        boolean hasBaseRect = !mBaseRectPrimary.isEmpty() || !mBaseRectSecondary.isEmpty();
+        if (wasBaseEmpty && hasBaseRect && !mSmoothScaler.isRunning()) {
             mPairMatrix.reset();
             mScaleValue = 1.0f;
         }
 
         // Apply Transformation Matrix
-        mPairMatrix.mapRect(mDstRectPrimary, mBaseRectPrimary);
-        if (mCurrentSecondary != null && mCurrentSecondary.getImageView().isLoaded()
-                && mBaseRectSecondary.width() > 0) {
+        if (pLoaded && !mBaseRectPrimary.isEmpty()) {
+            mPairMatrix.mapRect(mDstRectPrimary, mBaseRectPrimary);
+            primaryView.setCustomPlace(mDstRectPrimary);
+        } else {
+            primaryView.disableCustomPlace();
+        }
+        if (sLoaded && mBaseRectSecondary.width() > 0) {
             mPairMatrix.mapRect(mDstRectSecondary, mBaseRectSecondary);
-            mCurrentSecondary.getImageView().setCustomPlace(mDstRectSecondary);
-        } else if (mCurrentSecondary != null) {
-            mCurrentSecondary.getImageView().disableCustomPlace();
+            secondaryView.setCustomPlace(mDstRectSecondary);
+        } else if (secondaryView != null) {
+            secondaryView.disableCustomPlace();
         }
 
         // Apply to Views
         updatePagePairLayouts(mCurrent, mCurrentSecondary);
-        primaryView.setCustomPlace(mDstRectPrimary);
     }
 
     /**
@@ -717,19 +746,25 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             boolean hasSecondary, boolean secondarySpread,
             boolean isRTL) {
         if (pLoaded && !sLoaded && hasSecondary) {
-            int secVis = sError ? GLView.VISIBLE : GLView.GONE;
-            int secPos = sError ? (isRTL ? 3 : 4) : -1;
+            if (secondarySpread) {
+                return new PairLayoutState(
+                        GLView.VISIBLE, 0,
+                        GLView.GONE, -1,
+                        true, false);
+            }
+            int priPos = isRTL ? 2 : 1;
+            int secPos = isRTL ? 1 : 2;
             return new PairLayoutState(
-                    GLView.VISIBLE, 0,
-                    secVis, secPos,
-                    true, sError);
+                    GLView.VISIBLE, priPos,
+                    GLView.VISIBLE, secPos,
+                    false, true);
         } else if (!pLoaded && sLoaded && hasSecondary) {
-            int priVis = pError ? GLView.VISIBLE : GLView.GONE;
-            int priPos = pError ? (isRTL ? 4 : 3) : -1;
+            int priPos = isRTL ? 2 : 1;
+            int secPos = isRTL ? 1 : 2;
             return new PairLayoutState(
-                    priVis, priPos,
-                    GLView.VISIBLE, 0,
-                    pError, !pError);
+                    GLView.VISIBLE, priPos,
+                    GLView.VISIBLE, secPos,
+                    true, false);
         } else {
             int secVis = GLView.VISIBLE;
             if (hasSecondary) {
@@ -790,10 +825,14 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             return;
 
         ImageView primaryView = primary.getImageView();
-        if (!primaryView.isLoaded()) {
+        ImageView secondaryView = secondary != null ? secondary.getImageView() : null;
+        boolean pLoaded = primaryView.isLoaded();
+        boolean sLoaded = secondaryView != null && secondaryView.isLoaded();
+
+        if (!pLoaded && !sLoaded) {
             primaryView.disableCustomPlace();
-            if (secondary != null)
-                secondary.getImageView().disableCustomPlace();
+            if (secondaryView != null)
+                secondaryView.disableCustomPlace();
             updatePagePairLayouts(primary, secondary);
             return;
         }
@@ -806,12 +845,16 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
 
         // Apply to Views
         updatePagePairLayouts(primary, secondary);
-        primaryView.setCustomPlace(rectPrimary);
-        if (secondary != null) {
-            if (secondary.getImageView().isLoaded() && rectSecondary.width() > 0) {
-                secondary.getImageView().setCustomPlace(rectSecondary);
+        if (pLoaded && !rectPrimary.isEmpty()) {
+            primaryView.setCustomPlace(rectPrimary);
+        } else {
+            primaryView.disableCustomPlace();
+        }
+        if (secondaryView != null) {
+            if (sLoaded && rectSecondary.width() > 0) {
+                secondaryView.setCustomPlace(rectSecondary);
             } else {
-                secondary.getImageView().disableCustomPlace();
+                secondaryView.disableCustomPlace();
             }
         }
     }
