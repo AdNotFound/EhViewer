@@ -215,7 +215,12 @@ open class LoadImageView @JvmOverloads constructor(
         mIsLoading = false
         mNeedReloadOnAttach = false
         mLastLoadFailed = false
-        mLoadGeneration++
+        val requestGeneration = ++mLoadGeneration
+        mPendingClipGeneration = requestGeneration
+        mPendingClipOffsetX = Int.MIN_VALUE
+        mPendingClipOffsetY = Int.MIN_VALUE
+        mPendingClipWidth = Int.MIN_VALUE
+        mPendingClipHeight = Int.MIN_VALUE
         mDisposable?.dispose()
         mDisposable = null
         val oldUrl = mUrl
