@@ -145,6 +145,8 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             if (it.code >= 400) return null
             val ext = it.body.contentType()?.subtype ?: "jpg"
             val dst = dir.subFile("$filename.$ext") ?: return null
+            val contentLength = it.body.contentLength()
+            var succeeded = false
             return runSuspendCatching {
                 var ret = 0L
                 runInterruptibleOkio {
@@ -159,10 +161,15 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                         }
                     }
                 }
-                if (ret == it.body.contentLength()) dst else null
+                succeeded = ret > 0 && (contentLength < 0 || ret == contentLength)
+                if (succeeded) dst else null
             }.onFailure { e ->
                 e.printStackTrace()
-            }.getOrNull()
+            }.getOrNull().also { result ->
+                if (result == null && !succeeded) {
+                    dst.delete()
+                }
+            }
         }
     }
 

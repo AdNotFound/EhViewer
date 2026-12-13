@@ -67,17 +67,18 @@ import okhttp3.tls.HandshakeCertificates
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.IOException
-import java.net.ConnectException
 import java.net.Proxy
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
+import javax.net.ssl.SSLException
 
-private fun isConnectionFailure(e: IOException): Boolean = e is ConnectException || e is SocketTimeoutException || e is UnknownHostException
+private fun isConnectionFailure(e: IOException): Boolean = e is SocketException ||
+    e is SocketTimeoutException ||
+    e is UnknownHostException ||
+    (e is SSLException && e.cause is SocketException)
 
 class EhApplication :
     SceneApplication(),
@@ -110,6 +111,7 @@ class EhApplication :
         super.onCreate()
         System.loadLibrary("ehviewer")
         Settings.initialize()
+        VpnBypassManager.init(this)
         ReadableTime.initialize(this)
         AppConfig.initialize(this)
         AppCompatDelegate.setDefaultNightMode(Settings.theme)
@@ -244,44 +246,59 @@ class EhApplication :
 
         val ehProxySelector by lazy { EhProxySelector() }
 
-        val nonCacheOkHttpClient by lazy {
+        val handshakeCertificates: HandshakeCertificates by lazy {
             val cf = CertificateFactory.getInstance("X.509")
             val cert = application.resources.openRawResource(R.raw.isrgrootx1).use {
                 cf.generateCertificates(it).first() as X509Certificate
             }
-            val certs = HandshakeCertificates.Builder()
+            HandshakeCertificates.Builder()
                 .addPlatformTrustedCertificates()
                 .addTrustedCertificate(cert)
                 .build()
-            OkHttpClient.Builder().apply {
-                cookieJar(EhCookieStore)
-                dns(EhDns)
-                proxySelector(ehProxySelector)
+        }
+
+        fun OkHttpClient.Builder.applyProxyAndTls(): OkHttpClient.Builder = apply {
+            val certs = handshakeCertificates
+            if (Settings.dF) {
+                sslSocketFactory(EhSSLSocketFactory, certs.trustManager)
+                proxy(Proxy.NO_PROXY)
+            } else {
                 sslSocketFactory(certs.sslSocketFactory(), certs.trustManager)
-                if (Settings.dF) {
-                    val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())!!
-                    factory.init(null as KeyStore?)
-                    val manager = factory.trustManagers!!
-                    val trustManager = manager.filterIsInstance<X509TrustManager>().first()
-                    sslSocketFactory(EhSSLSocketFactory, trustManager)
-                    proxy(Proxy.NO_PROXY)
-                }
-                addInterceptor(CloudflareInterceptor(application))
-                addInterceptor { chain ->
-                    val request = chain.request()
-                    try {
-                        chain.proceed(request)
-                    } catch (e: IOException) {
-                        val host = request.url.host
-                        if (Settings.builtInHosts && EhDns.isBuiltInHost(host) && host != RemoteHosts.GITHUB_HOST && isConnectionFailure(e)) {
-                            if (RemoteHosts.onAllHostsFailed(host)) {
-                                return@addInterceptor chain.proceed(request)
-                            }
-                        }
-                        throw e
+                proxySelector(ehProxySelector)
+            }
+        }
+
+        private fun baseOkHttpBuilder(): OkHttpClient.Builder = OkHttpClient.Builder()
+            .cookieJar(EhCookieStore)
+            .dns(EhDns)
+            .applyProxyAndTls()
+
+        private fun OkHttpClient.Builder.addRemoteHostsRetryInterceptor(): OkHttpClient.Builder = addInterceptor { chain ->
+            val request = chain.request()
+            try {
+                chain.proceed(request)
+            } catch (e: IOException) {
+                val host = request.url.host
+                if (Settings.builtInHosts && EhDns.isBuiltInHost(host) && isConnectionFailure(e)) {
+                    if (RemoteHosts.onAllHostsFailed(host)) {
+                        return@addInterceptor chain.proceed(request)
                     }
                 }
-            }.build()
+                throw e
+            }
+        }
+
+        val nonCacheOkHttpClient by lazy {
+            baseOkHttpBuilder()
+                .addInterceptor(CloudflareInterceptor(application))
+                .addRemoteHostsRetryInterceptor()
+                .build()
+        }
+
+        val webViewOkHttpClient by lazy {
+            baseOkHttpBuilder()
+                .addRemoteHostsRetryInterceptor()
+                .build()
         }
         val noRedirectOkHttpClient by lazy {
             nonCacheOkHttpClient.newBuilder()

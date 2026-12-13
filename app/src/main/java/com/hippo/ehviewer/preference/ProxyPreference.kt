@@ -96,7 +96,7 @@ class ProxyPreference(
             MathUtils.clamp(
                 type,
                 0,
-                mArray.size,
+                mArray.size - 1,
             ),
         )
         mIp!!.setText(Settings.proxyIp)

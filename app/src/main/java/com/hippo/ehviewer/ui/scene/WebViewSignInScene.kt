@@ -32,7 +32,6 @@ import com.hippo.ehviewer.util.EhWebViewClientHelper
 import com.hippo.ehviewer.util.SniBypassInterface
 import com.hippo.ehviewer.util.setDefaultSettings
 import com.hippo.ehviewer.widget.DialogWebChromeClient
-import com.hippo.okhttp.UAPresets
 import com.hippo.util.launchIO
 import com.hippo.util.withUIContext
 import okhttp3.Cookie
@@ -58,21 +57,22 @@ class WebViewSignInScene : SolidScene() {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
-        // http://stackoverflow.com/questions/32284642/how-to-handle-an-uncatched-exception
-        CookieManager.getInstance().apply {
-            flush()
-            removeAllCookies(null)
-            removeSessionCookies(null)
-        }
         return WebView(requireContext()).apply {
             setBackgroundColor(theme.resolveColor(android.R.attr.colorBackground))
-            setDefaultSettings(UAPresets.WEBVIEW_ANDROID)
+            setDefaultSettings()
             settings.displayZoomControls = true
             webViewClient = LoginWebViewClient()
             webChromeClient = DialogWebChromeClient(context)
-            loadUrl(EhUrl.URL_SIGN_IN)
             mWebView = this
             addJavascriptInterface(SniBypassInterface(this), "SniBridge")
+            CookieManager.getInstance().apply {
+                flush()
+                removeAllCookies {
+                    if (isAdded) {
+                        mWebView?.loadUrl(EhUrl.URL_SIGN_IN)
+                    }
+                }
+            }
         }
     }
 

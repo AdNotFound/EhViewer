@@ -26,6 +26,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.preference.DialogPreference
 import com.hippo.yorozuya.ViewUtils
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 class DoHPreference(
     context: Context,
@@ -71,13 +72,18 @@ class DoHPreference(
         val dialog = dialog ?: return
         val url = mUrl?.text?.toString()?.trim() ?: ""
 
-        if (url.isNotEmpty() && !android.util.Patterns.WEB_URL.matcher(url).matches()) {
-            mUrlInputLayout?.error = context.getString(R.string.doh_invalid_url)
-            return
+        if (url.isNotEmpty()) {
+            val parsed = url.toHttpUrlOrNull()
+            if (parsed == null || parsed.scheme != "https") {
+                mUrlInputLayout?.error = context.getString(R.string.doh_invalid_url)
+                return
+            }
         }
         mUrlInputLayout?.error = null
 
-        Settings.putDoHServer(if (url.isEmpty()) null else url)
+        // Store empty string explicitly so clearing disables DoH instead of removing the key
+        // and reverting to DEFAULT_DOH_SERVER.
+        Settings.putDoHServer(url)
         updateSummary(Settings.doHServer)
         dialog.dismiss()
     }

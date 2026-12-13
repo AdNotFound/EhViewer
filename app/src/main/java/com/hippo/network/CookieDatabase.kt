@@ -98,22 +98,26 @@ internal class CookieDatabase(context: Context, name: String) {
     private val db = Room.databaseBuilder(context, CookiesDatabase::class.java, name).build()
 
     val allCookies by lazy {
-        hashMapOf<String, CookieSet>().also { map ->
-            cookiesList.map { it.toOkHttp3Cookie() }.forEach {
-                val set = map[it.domain] ?: CookieSet().apply { map[it.domain] = this }
-                set.add(it)
+        synchronized(this) {
+            hashMapOf<String, CookieSet>().also { map ->
+                cookiesList.map { it.toOkHttp3Cookie() }.forEach {
+                    val set = map[it.domain] ?: CookieSet().apply { map[it.domain] = this }
+                    set.add(it)
+                }
             }
         }
     }
 
     private fun findCookieWithOkHttpCookies(cookie: OkHttpCookie): Cookie? = cookiesList.find { it.name == cookie.name && it.domain == cookie.domain && it.value == cookie.value }
 
+    @Synchronized
     fun add(cookie: OkHttpCookie) {
         val c = cookie.toCookie()
         c.id = db.cookiesDao().insert(c)
         cookiesList.add(c)
     }
 
+    @Synchronized
     fun update(from: OkHttpCookie, to: OkHttpCookie) {
         val origin = findCookieWithOkHttpCookies(from) ?: return
         val new = to.toCookie(origin.id)
@@ -122,12 +126,14 @@ internal class CookieDatabase(context: Context, name: String) {
         db.cookiesDao().update(new)
     }
 
+    @Synchronized
     fun remove(cookie: OkHttpCookie) {
         val origin = findCookieWithOkHttpCookies(cookie) ?: return
         db.cookiesDao().delete(origin)
         cookiesList.remove(origin)
     }
 
+    @Synchronized
     fun clear() {
         db.clearAllTables()
         cookiesList.clear()

@@ -50,7 +50,7 @@ val String.thumbUrl
         .removePrefix(URL_PREFIX_V1_THUMB_EX_OLD)
         .removePrefix(URL_PREFIX_V1_THUMB_EX)
         .removePrefix(URL_PREFIX_THUMB_EX).let {
-            if (it.startsWith("https:")) {
+            if (it.startsWith("https:") || it.startsWith("http:")) {
                 it
             } else {
                 if (EhUtils.isExHentai && !Settings.forceEhThumb) {

@@ -6,8 +6,6 @@ import coil3.network.NetworkResponse
 import coil3.network.okhttp.asNetworkClient
 import com.hippo.ehviewer.client.URL_PREFIX_THUMB_EX
 import com.hippo.ehviewer.client.URL_SIGNATURE_THUMB_NORMAL
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 class LimitConcurrencyNetworkClient(val impl: NetworkClient) : NetworkClient {
@@ -17,12 +15,12 @@ class LimitConcurrencyNetworkClient(val impl: NetworkClient) : NetworkClient {
         return when {
             // Ex thumb server may not have h2 multiplexing support
             URL_PREFIX_THUMB_EX in url -> semaphores.withLock(URL_PREFIX_THUMB_EX) {
-                withContext(NonCancellable) { impl.executeRequest(request, block) }
+                impl.executeRequest(request, block)
             }
 
             // H@H server may not have h2 multiplexing support
             URL_SIGNATURE_THUMB_NORMAL in url -> semaphores.withLock(url.substringBefore(URL_SIGNATURE_THUMB_NORMAL)) {
-                withContext(NonCancellable) { impl.executeRequest(request, block) }
+                impl.executeRequest(request, block)
             }
 
             // H2 multiplexing enabled

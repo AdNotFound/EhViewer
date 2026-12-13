@@ -51,5 +51,5 @@ object InetValidator {
         return true
     }
 
-    fun isValidInetPort(inetPort: Int): Boolean = inetPort in 0..65535
+    fun isValidInetPort(inetPort: Int): Boolean = inetPort in 1..65535
 }

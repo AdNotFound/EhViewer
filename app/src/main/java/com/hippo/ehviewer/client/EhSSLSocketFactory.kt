@@ -17,26 +17,37 @@
  */
 package com.hippo.ehviewer.client
 
+import android.os.Build
 import android.util.Log
+import com.hippo.ehviewer.EhApplication
 import java.net.InetAddress
 import java.net.Socket
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 object EhSSLSocketFactory : SSLSocketFactory() {
-    private val sslSocketFactory = getDefault() as SSLSocketFactory
+    private val sslSocketFactory: SSLSocketFactory
+        get() = EhApplication.handshakeCertificates.sslSocketFactory()
+
     override fun getDefaultCipherSuites(): Array<String> = sslSocketFactory.defaultCipherSuites
 
     override fun getSupportedCipherSuites(): Array<String> = sslSocketFactory.supportedCipherSuites
 
     override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket {
-        val address = s.inetAddress.hostAddress.takeIf { EhDns.isInHosts(host) }
+        val address = s.inetAddress?.hostAddress?.takeIf { EhDns.isInHosts(host) }
         val socket = sslSocketFactory.createSocket(s, address ?: host, port, autoClose) as SSLSocket
-        val sslSession = socket.session
-        Log.d(
-            "EhSSLSocketFactory",
-            "Host: " + host + " Address: " + address + " Protocol:" + sslSession.protocol + " CipherSuite:" + sslSession.cipherSuite,
-        )
+        // On API 23, OkHttp's AndroidSocketAdapter calls setHostname(host) later in
+        // configureTlsExtensions; completing the handshake here prevents SNI from being re-added.
+        // On API 24+, OkHttp does not override the hostname, so deferring the handshake keeps
+        // ConnectionSpec, ALPN (HTTP/2), and ECH configuration intact.
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.M && address != null) {
+            socket.startHandshake()
+            val sslSession = socket.session
+            Log.d(
+                "EhSSLSocketFactory",
+                "Host: $host Address: $address Protocol:${sslSession.protocol} CipherSuite:${sslSession.cipherSuite}",
+            )
+        }
         return socket
     }
 

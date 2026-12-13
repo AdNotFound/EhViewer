@@ -17,17 +17,19 @@ package com.hippo.ehviewer.client
 
 import android.os.Build
 import com.hippo.ehviewer.EhApplication
-import com.hippo.ehviewer.Hosts
+import com.hippo.ehviewer.EhApplication.Companion.applyProxyAndTls
 import com.hippo.ehviewer.Settings
 import okhttp3.Cache
 import okhttp3.Dns
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.android.AndroidDns
 import okhttp3.dnsoverhttps.DnsOverHttps
 import okio.FileSystem
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 object EhDns : Dns {
     private val hosts by lazy { EhApplication.hosts }
@@ -36,6 +38,7 @@ object EhDns : Dns {
         "forums.e-hentai.org",
         "repo.e-hentai.org",
         "api.e-hentai.org",
+        "upload.e-hentai.org",
         "ehgt.org",
         "gt0.ehgt.org",
         "gt1.ehgt.org",
@@ -47,9 +50,17 @@ object EhDns : Dns {
         RemoteHosts.GITHUB_HOST,
     )
     private val appCache by lazy { Cache(FileSystem.SYSTEM, EhApplication.cacheDir / "dns_cache", 5L * 1024 * 1024) }
+    private val bootstrapDns = Dns { hostname ->
+        val normalized = hostname.lowercase(Locale.US)
+        hosts[normalized]?.takeIf { it.isNotEmpty() } ?: systemDns.lookup(normalized)
+    }
     private val bootstrapClient by lazy {
-        OkHttpClient.Builder().cache(appCache)
-            .hostnameVerifier { _, _ -> true }
+        OkHttpClient.Builder()
+            .cache(appCache)
+            .applyProxyAndTls()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
             .build()
     }
 
@@ -70,9 +81,7 @@ object EhDns : Dns {
     private fun getDoh(): DnsOverHttps? {
         if (!Settings.dOH) return null
         val currentServer = Settings.doHServer
-        if (currentServer.isNullOrEmpty() || !currentServer.startsWith("https://")) {
-            return null
-        }
+        val parsedUrl = currentServer?.toHttpUrlOrNull()?.takeIf { it.scheme == "https" } ?: return null
         if (cachedServerUrl == currentServer && cachedDoh != null) {
             return cachedDoh
         }
@@ -81,32 +90,62 @@ object EhDns : Dns {
                 return cachedDoh
             }
             return try {
-                val newDoh = DnsOverHttps.Builder().client(bootstrapClient)
-                    .url(currentServer.toHttpUrl())
+                val newDoh = DnsOverHttps.Builder()
+                    .client(bootstrapClient)
+                    .url(parsedUrl)
+                    .systemDns(bootstrapDns)
                     .build()
                 cachedServerUrl = currentServer
                 cachedDoh = newDoh
                 newDoh
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
         }
     }
 
+    private fun resolveStaticHosts(hostname: String): List<InetAddress>? {
+        val normalized = hostname.lowercase(Locale.US)
+        hosts[normalized]?.takeIf { it.isNotEmpty() }?.let { return it }
+        val useBuiltIn = Settings.builtInHosts || (normalized == RemoteHosts.GITHUB_HOST && getDoh() == null)
+        if (useBuiltIn) {
+            RemoteHosts.lookup(normalized)?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        return null
+    }
+
+    override fun newCall(request: Dns.Request): Dns.Call {
+        if (resolveStaticHosts(request.hostname) != null) {
+            return super.newCall(request)
+        }
+        val dns = getDoh() ?: systemDns
+        return dns.newCall(request)
+    }
+
     @Throws(UnknownHostException::class)
     override fun lookup(hostname: String): List<InetAddress> {
-        hosts[hostname]?.let { return it }
-        if (Settings.builtInHosts || hostname == RemoteHosts.GITHUB_HOST) {
-            val ips = RemoteHosts.lookup(hostname)
-            if (!ips.isNullOrEmpty()) {
-                return ips
-            }
-        }
+        resolveStaticHosts(hostname)?.let { return it }
         val dns = getDoh() ?: systemDns
         return dns.lookup(hostname)
     }
 
-    fun isBuiltInHost(hostname: String): Boolean = builtInHostnames.contains(hostname) || RemoteHosts.contains(hostname)
+    @Throws(UnknownHostException::class)
+    fun lookupBypassBuiltIn(hostname: String): List<InetAddress> {
+        val normalized = hostname.lowercase(Locale.US)
+        hosts[normalized]?.takeIf { it.isNotEmpty() }?.let { return it }
+        val dns = getDoh() ?: systemDns
+        return dns.lookup(normalized)
+    }
 
-    fun isInHosts(hostname: String): Boolean = hosts.contains(hostname) || isBuiltInHost(hostname)
+    fun lookupBootstrap(hostname: String): List<InetAddress> = bootstrapDns.lookup(hostname)
+
+    fun isBuiltInHost(hostname: String): Boolean {
+        val normalized = hostname.lowercase(Locale.US)
+        return builtInHostnames.contains(normalized) || RemoteHosts.contains(normalized)
+    }
+
+    fun isInHosts(hostname: String): Boolean {
+        val normalized = hostname.lowercase(Locale.US)
+        return hosts.contains(normalized) || isBuiltInHost(normalized)
+    }
 }

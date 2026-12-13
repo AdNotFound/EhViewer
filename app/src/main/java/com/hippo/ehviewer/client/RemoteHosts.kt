@@ -19,6 +19,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.EhApplication.Companion.applyProxyAndTls
 import com.hippo.ehviewer.Hosts
 import com.hippo.ehviewer.Settings
 import okhttp3.Dns
@@ -29,6 +30,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.InetAddress
 import java.net.UnknownHostException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -56,20 +58,27 @@ object RemoteHosts {
     )
 
     private val fallbackDns = Dns { hostname ->
-        val builtInIps = runCatching { lookup(hostname) }.getOrNull().orEmpty()
-        val dohIps = runCatching { EhDns.lookup(hostname) }.getOrNull().orEmpty()
-        val systemIps = runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull().orEmpty()
-        val combined = (builtInIps + dohIps + systemIps).distinct()
-        combined.ifEmpty { throw UnknownHostException(hostname) }
+        val liveIps = runCatching {
+            EhDns.lookupBypassBuiltIn(hostname)
+        }.getOrNull().orEmpty().filter(::isSafePublicAddress)
+        val systemIps = if (liveIps.isEmpty()) {
+            runCatching { Dns.SYSTEM.lookup(hostname) }.getOrNull().orEmpty().filter(::isSafePublicAddress)
+        } else {
+            emptyList()
+        }
+        val combined = (liveIps + systemIps).ifEmpty {
+            runCatching { lookup(hostname) }.getOrNull().orEmpty()
+        }
+        combined.distinct().ifEmpty { throw UnknownHostException(hostname) }
     }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(fallbackDns)
-            .proxySelector(EhApplication.ehProxySelector)
-            .connectTimeout(5, TimeUnit.SECONDS)
+            .applyProxyAndTls()
+            .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
-            .callTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(8, TimeUnit.SECONDS)
             .build()
     }
 
@@ -101,12 +110,12 @@ object RemoteHosts {
 
     fun lookup(hostname: String): List<InetAddress>? {
         ensureLoaded()
-        return current.hosts[hostname]
+        return current.hosts[hostname.lowercase(Locale.US)]
     }
 
     fun contains(hostname: String): Boolean {
         ensureLoaded()
-        return current.hosts.containsKey(hostname)
+        return current.hosts.containsKey(hostname.lowercase(Locale.US))
     }
 
     fun getMetadata(): Pair<Int?, String?> {
