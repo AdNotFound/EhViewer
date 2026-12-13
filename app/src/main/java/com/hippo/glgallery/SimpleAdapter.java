@@ -22,6 +22,8 @@ import com.hippo.glview.image.ImageTexture;
 import com.hippo.glview.image.ImageWrapper;
 import com.hippo.glview.view.GLRootView;
 
+import java.util.Set;
+
 public class SimpleAdapter extends GalleryView.Adapter implements GalleryProvider.Listener {
     private final GalleryProvider mProvider;
     private final ImageTexture.Uploader mUploader;
@@ -37,13 +39,27 @@ public class SimpleAdapter extends GalleryView.Adapter implements GalleryProvide
 
     @Override
     public void onBind(GalleryPageView view, int index) {
-        mProvider.request(index);
+        onBind(view, index, true);
+    }
+
+    @Override
+    public void onBind(GalleryPageView view, int index, boolean isVisible) {
+        mProvider.request(index, isVisible);
         view.showInfo();
         view.setImage(null);
         view.setPage(index + 1);
         view.setProgress(GalleryPageView.PROGRESS_INDETERMINATE);
         view.setError(null, null);
         view.setNetworkInfo(null);
+    }
+
+    @Override
+    public void updatePageWindow(
+            int anchorIndex,
+            @NonNull Set<Integer> visiblePages,
+            @NonNull Set<Integer> adjacentPages
+    ) {
+        mProvider.updatePageWindow(anchorIndex, visiblePages, adjacentPages);
     }
 
     @Override

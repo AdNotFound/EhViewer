@@ -26,6 +26,8 @@ import androidx.annotation.NonNull;
 
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.HashSet;
+import java.util.Set;
 
 import com.hippo.glview.anim.Animation;
 import com.hippo.glview.view.GLView;
@@ -88,6 +90,11 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
     private int mInterval;
     private int mIndex;
     private int mRequestedIndex = GalleryPageView.INVALID_INDEX;
+    private final Set<Integer> mVisiblePageSet = new HashSet<>();
+    private final Set<Integer> mAdjacentPageSet = new HashSet<>();
+    private final Set<Integer> mLastVisiblePageSet = new HashSet<>();
+    private final Set<Integer> mLastAdjacentPageSet = new HashSet<>();
+    private int mLastWindowAnchor = GalleryPageView.INVALID_INDEX;
 
     public PagerLayoutManager(Context context, @NonNull GalleryView galleryView,
             int scaleMode, int startPoint, float scaleValue, int interval) {
@@ -454,6 +461,9 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
         // Clear iterator
         GalleryView.Adapter adapter = mAdapter;
         mAdapter = null;
+        mLastWindowAnchor = GalleryPageView.INVALID_INDEX;
+        mLastVisiblePageSet.clear();
+        mLastAdjacentPageSet.clear();
 
         return adapter;
     }
@@ -911,29 +921,57 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             index = getPairStart(index);
             mIndex = index;
 
+            // Current
+            if (mCurrent == null) {
+                mCurrent = obtainPage();
+                galleryView.addComponent(mCurrent);
+                adapter.bind(mCurrent, index, true);
+            } else if (mCurrent.getIndex() != index) {
+                // Index mismatch due to spread status change - rebind
+                removePage(mCurrent);
+                mCurrent = obtainPage();
+                galleryView.addComponent(mCurrent);
+                adapter.bind(mCurrent, index, true);
+            }
+            if (getPairSize(index) > 1) {
+                if (mCurrentSecondary == null) {
+                    mCurrentSecondary = obtainPage();
+                    galleryView.addComponent(mCurrentSecondary);
+                    adapter.bind(mCurrentSecondary, index + 1, true);
+                } else if (mCurrentSecondary.getIndex() != index + 1) {
+                    removePage(mCurrentSecondary);
+                    mCurrentSecondary = obtainPage();
+                    galleryView.addComponent(mCurrentSecondary);
+                    adapter.bind(mCurrentSecondary, index + 1, true);
+                }
+            } else if (mCurrentSecondary != null) {
+                removePage(mCurrentSecondary);
+                mCurrentSecondary = null;
+            }
+
             // Previous
             if (index > 0) {
                 int previousIndex = getPairStart(index - 1);
                 if (mPrevious == null) {
                     mPrevious = obtainPage();
                     galleryView.addComponent(mPrevious);
-                    adapter.bind(mPrevious, previousIndex);
+                    adapter.bind(mPrevious, previousIndex, false);
                 } else if (mPrevious.getIndex() != previousIndex) {
                     removePage(mPrevious);
                     mPrevious = obtainPage();
                     galleryView.addComponent(mPrevious);
-                    adapter.bind(mPrevious, previousIndex);
+                    adapter.bind(mPrevious, previousIndex, false);
                 }
                 if (getPairSize(previousIndex) > 1) {
                     if (mPreviousSecondary == null) {
                         mPreviousSecondary = obtainPage();
                         galleryView.addComponent(mPreviousSecondary);
-                        adapter.bind(mPreviousSecondary, previousIndex + 1);
+                        adapter.bind(mPreviousSecondary, previousIndex + 1, false);
                     } else if (mPreviousSecondary.getIndex() != previousIndex + 1) {
                         removePage(mPreviousSecondary);
                         mPreviousSecondary = obtainPage();
                         galleryView.addComponent(mPreviousSecondary);
-                        adapter.bind(mPreviousSecondary, previousIndex + 1);
+                        adapter.bind(mPreviousSecondary, previousIndex + 1, false);
                     }
                 } else if (mPreviousSecondary != null) {
                     removePage(mPreviousSecondary);
@@ -950,57 +988,29 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
                 }
             }
 
-            // Current
-            if (mCurrent == null) {
-                mCurrent = obtainPage();
-                galleryView.addComponent(mCurrent);
-                adapter.bind(mCurrent, index);
-            } else if (mCurrent.getIndex() != index) {
-                // Index mismatch due to spread status change - rebind
-                removePage(mCurrent);
-                mCurrent = obtainPage();
-                galleryView.addComponent(mCurrent);
-                adapter.bind(mCurrent, index);
-            }
-            if (getPairSize(index) > 1) {
-                if (mCurrentSecondary == null) {
-                    mCurrentSecondary = obtainPage();
-                    galleryView.addComponent(mCurrentSecondary);
-                    adapter.bind(mCurrentSecondary, index + 1);
-                } else if (mCurrentSecondary.getIndex() != index + 1) {
-                    removePage(mCurrentSecondary);
-                    mCurrentSecondary = obtainPage();
-                    galleryView.addComponent(mCurrentSecondary);
-                    adapter.bind(mCurrentSecondary, index + 1);
-                }
-            } else if (mCurrentSecondary != null) {
-                removePage(mCurrentSecondary);
-                mCurrentSecondary = null;
-            }
-
             // Next
             int nextIndex = index + getPairSize(index);
             if (nextIndex < size) {
                 if (mNext == null) {
                     mNext = obtainPage();
                     galleryView.addComponent(mNext);
-                    adapter.bind(mNext, nextIndex);
+                    adapter.bind(mNext, nextIndex, false);
                 } else if (mNext.getIndex() != nextIndex) {
                     removePage(mNext);
                     mNext = obtainPage();
                     galleryView.addComponent(mNext);
-                    adapter.bind(mNext, nextIndex);
+                    adapter.bind(mNext, nextIndex, false);
                 }
                 if (getPairSize(nextIndex) > 1) {
                     if (mNextSecondary == null) {
                         mNextSecondary = obtainPage();
                         galleryView.addComponent(mNextSecondary);
-                        adapter.bind(mNextSecondary, nextIndex + 1);
+                        adapter.bind(mNextSecondary, nextIndex + 1, false);
                     } else if (mNextSecondary.getIndex() != nextIndex + 1) {
                         removePage(mNextSecondary);
                         mNextSecondary = obtainPage();
                         galleryView.addComponent(mNextSecondary);
-                        adapter.bind(mNextSecondary, nextIndex + 1);
+                        adapter.bind(mNextSecondary, nextIndex + 1, false);
                     }
                 } else if (mNextSecondary != null) {
                     removePage(mNextSecondary);
@@ -1095,12 +1105,12 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             if (mCurrent == null) {
                 mCurrent = obtainPage();
                 galleryView.addComponent(mCurrent);
-                adapter.bind(mCurrent, index);
+                adapter.bind(mCurrent, index, true);
             }
             if (mPrevious == null && index > 0) {
                 mPrevious = obtainPage();
                 galleryView.addComponent(mPrevious);
-                adapter.bind(mPrevious, index - 1);
+                adapter.bind(mPrevious, index - 1, false);
             } else if (mPrevious != null && index == 0) {
                 removePage(mPrevious);
                 mPrevious = null;
@@ -1108,7 +1118,7 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             if (mNext == null && index < size - 1) {
                 mNext = obtainPage();
                 galleryView.addComponent(mNext);
-                adapter.bind(mNext, index + 1);
+                adapter.bind(mNext, index + 1, false);
             } else if (mNext != null && index == size - 1) {
                 removePage(mNext);
                 mNext = null;
@@ -1208,12 +1218,12 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
                 if (prevIndex >= 0) {
                     mPrevious = obtainPage();
                     mGalleryView.addComponent(mPrevious);
-                    mAdapter.bind(mPrevious, prevIndex);
+                    mAdapter.bind(mPrevious, prevIndex, false);
 
                     if (getPairSize(prevIndex) > 1) {
                         mPreviousSecondary = obtainPage();
                         mGalleryView.addComponent(mPreviousSecondary);
-                        mAdapter.bind(mPreviousSecondary, prevIndex + 1);
+                        mAdapter.bind(mPreviousSecondary, prevIndex + 1, false);
                     }
                 }
             }
@@ -1231,7 +1241,7 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             if (mIndex > 0) {
                 mPrevious = obtainPage();
                 mGalleryView.addComponent(mPrevious);
-                mAdapter.bind(mPrevious, mIndex - 1);
+                mAdapter.bind(mPrevious, mIndex - 1, false);
             }
         }
     }
@@ -1276,12 +1286,12 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
                 int nextIndex = mIndex + getPairSize(mIndex);
                 mNext = obtainPage();
                 mGalleryView.addComponent(mNext);
-                adapter.bind(mNext, nextIndex);
+                adapter.bind(mNext, nextIndex, false);
 
                 if (nextIndex + 1 < size && getPairSize(nextIndex) > 1) {
                     mNextSecondary = obtainPage();
                     mGalleryView.addComponent(mNextSecondary);
-                    adapter.bind(mNextSecondary, nextIndex + 1);
+                    adapter.bind(mNextSecondary, nextIndex + 1, false);
                 }
             }
         } else {
@@ -1298,7 +1308,7 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             if (mIndex < size - 1) {
                 mNext = obtainPage();
                 mGalleryView.addComponent(mNext);
-                adapter.bind(mNext, mIndex + 1);
+                adapter.bind(mNext, mIndex + 1, false);
             }
         }
     }
@@ -1655,6 +1665,45 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             return mCurrent.getIndex();
         } else {
             return GalleryPageView.INVALID_INDEX;
+        }
+    }
+
+    @Override
+    public void syncPageWindow() {
+        if (mAdapter == null || mCurrent == null) {
+            return;
+        }
+        int anchor = mCurrent.getIndex();
+        if (anchor == GalleryPageView.INVALID_INDEX) {
+            return;
+        }
+        mVisiblePageSet.clear();
+        mAdjacentPageSet.clear();
+        addValidPageIndex(mVisiblePageSet, mCurrent);
+        addValidPageIndex(mVisiblePageSet, mCurrentSecondary);
+        addValidPageIndex(mAdjacentPageSet, mPrevious);
+        addValidPageIndex(mAdjacentPageSet, mPreviousSecondary);
+        addValidPageIndex(mAdjacentPageSet, mNext);
+        addValidPageIndex(mAdjacentPageSet, mNextSecondary);
+
+        if (anchor != mLastWindowAnchor ||
+                !mVisiblePageSet.equals(mLastVisiblePageSet) ||
+                !mAdjacentPageSet.equals(mLastAdjacentPageSet)) {
+            mLastWindowAnchor = anchor;
+            mLastVisiblePageSet.clear();
+            mLastVisiblePageSet.addAll(mVisiblePageSet);
+            mLastAdjacentPageSet.clear();
+            mLastAdjacentPageSet.addAll(mAdjacentPageSet);
+            mAdapter.updatePageWindow(anchor, mVisiblePageSet, mAdjacentPageSet);
+        }
+    }
+
+    private static void addValidPageIndex(Set<Integer> target, GalleryPageView page) {
+        if (page != null) {
+            int idx = page.getIndex();
+            if (idx != GalleryPageView.INVALID_INDEX) {
+                target.add(idx);
+            }
         }
     }
 

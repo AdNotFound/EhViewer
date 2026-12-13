@@ -68,26 +68,50 @@ abstract class GalleryProvider {
     abstract val size: Int
     abstract fun getImageUrl(index: Int): String?
 
-    private var lastRequestIndex = -1
+    private var lastAnchorIndex = -1
+    private var lastForward = true
+    private var lastVisiblePages: Set<Int> = emptySet()
+    private var lastAdjacentPages: Set<Int> = emptySet()
 
-    fun request(index: Int) {
+    @JvmOverloads
+    fun request(index: Int, isVisible: Boolean = true) {
         mImageCache[index]?.let {
             notifyPageSucceed(index, it)
-        } ?: onRequest(index)
+        } ?: onRequest(index, isVisible)
+    }
 
-        val preloadRange = if (index >= lastRequestIndex) {
-            index + 1..(index + mPreloads).coerceAtMost(size - 1)
-        } else {
-            index - 1 downTo (index - mPreloads).coerceAtLeast(0)
+    fun updatePageWindow(anchorIndex: Int, visiblePages: Set<Int>, adjacentPages: Set<Int>) {
+        if (anchorIndex == lastAnchorIndex &&
+            visiblePages == lastVisiblePages &&
+            adjacentPages == lastAdjacentPages
+        ) {
+            return
         }
-        val start = if (preloadRange.step > 0) preloadRange.first else preloadRange.last
-        val end = if (preloadRange.step > 0) preloadRange.last else preloadRange.first
-        preloadPages(
-            preloadRange.filter { mImageCache[it] == null },
-            start - 12 to end + 12,
-        )
+        val forward = if (lastAnchorIndex < 0) {
+            true
+        } else if (anchorIndex != lastAnchorIndex) {
+            anchorIndex > lastAnchorIndex
+        } else {
+            lastForward
+        }
+        lastAnchorIndex = anchorIndex
+        lastForward = forward
+        lastVisiblePages = visiblePages.toSet()
+        lastAdjacentPages = adjacentPages.toSet()
 
-        lastRequestIndex = index
+        val preloadRange = if (anchorIndex >= 0 && size > 0) {
+            if (forward) {
+                anchorIndex + 1..(anchorIndex + mPreloads).coerceAtMost(size - 1)
+            } else {
+                anchorIndex - 1 downTo (anchorIndex - mPreloads).coerceAtLeast(0)
+            }
+        } else {
+            IntRange.EMPTY
+        }
+        val preloadList = preloadRange.filter { mImageCache[it] == null }
+        val keepStart = (if (anchorIndex >= 0) anchorIndex - mPreloads - 12 else 0).coerceAtLeast(0)
+        val keepEnd = if (anchorIndex >= 0) anchorIndex + mPreloads + 12 else Int.MAX_VALUE
+        updateWindow(lastVisiblePages, lastAdjacentPages, preloadList, keepStart to keepEnd)
     }
 
     fun forceRequest(index: Int) {
@@ -98,7 +122,16 @@ abstract class GalleryProvider {
         mImageCache.remove(index)
     }
 
-    protected abstract fun preloadPages(pages: List<Int>, pair: Pair<Int, Int>)
+    protected open fun updateWindow(
+        visiblePages: Set<Int>,
+        adjacentPages: Set<Int>,
+        preloadPages: List<Int>,
+        keepBounds: Pair<Int, Int>,
+    ) {}
+
+    protected open fun onRequest(index: Int, isVisible: Boolean) {
+        onRequest(index)
+    }
 
     protected abstract fun onRequest(index: Int)
 

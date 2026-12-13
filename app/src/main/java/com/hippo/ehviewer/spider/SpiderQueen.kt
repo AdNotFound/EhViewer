@@ -40,6 +40,7 @@ import com.hippo.util.LowSpeedException
 import com.hippo.util.launchIO
 import com.hippo.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,9 +57,11 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.coroutines.executeAsync
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -208,6 +211,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 mFinishedPages.lazySet(0)
             }
             mWorkerScope.enterDownloadMode()
+        } else if (!intoDownloadMode && downloadMode) {
+            mWorkerScope.exitDownloadMode()
         }
         downloadMode = intoDownloadMode
     }
@@ -306,11 +311,11 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     }
 
     fun forceRequest(index: Int) {
-        request(index, true)
+        request(index, isVisible = true, force = true)
     }
 
-    fun request(index: Int) {
-        request(index, false)
+    fun request(index: Int, isVisible: Boolean = true) {
+        request(index, isVisible = isVisible, force = false)
     }
 
     private fun getPageState(index: Int): Int {
@@ -327,11 +332,16 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         mWorkerScope.cancelDecode(index)
     }
 
-    fun preloadPages(pages: List<Int>, pair: Pair<Int, Int>) {
-        mWorkerScope.updateRAList(pages, pair, preload = true)
+    fun updateWindow(
+        visiblePages: Set<Int>,
+        adjacentPages: Set<Int>,
+        preloadPages: List<Int>,
+        keepBounds: Pair<Int, Int>,
+    ) {
+        mWorkerScope.updateWindow(visiblePages, adjacentPages, preloadPages, keepBounds)
     }
 
-    private fun request(index: Int, force: Boolean) {
+    private fun request(index: Int, isVisible: Boolean, force: Boolean) {
         // Get page state
         val state = getPageState(index)
 
@@ -340,8 +350,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             // Update state to none at once
             updatePageState(index, STATE_NONE)
         }
-        mWorkerScope.cancelAllWaitingPreloads()
-        mWorkerScope.launch(index, force)
+        mWorkerScope.launch(index, isVisible, force)
     }
 
     suspend fun downloadOriginal(index: Int, dir: UniFile, filename: String): UniFile? {
@@ -434,7 +443,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 token,
                 GET_FULL_HASH,
             ).forEachIndexed { index, pToken ->
-                spiderInfo.pTokenMap[index] = pToken
+                synchronized(spiderInfo.pTokenMap) {
+                    spiderInfo.pTokenMap[index] = pToken
+                }
             }
         }.onFailure {
             it.printStackTrace()
@@ -443,7 +454,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     private suspend fun getPTokenFromMultiPageViewer(index: Int): String? {
         getPTokenFromMultiPageViewer(galleryInfo.gid, galleryInfo.token!!, mSpiderInfo)
-        return mSpiderInfo.pTokenMap[index]
+        return synchronized(mSpiderInfo.pTokenMap) { mSpiderInfo.pTokenMap[index] }
     }
 
     private suspend fun getPTokenFromInternet(index: Int): String? {
@@ -465,7 +476,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             plainTextOkHttpClient.newCall(request).executeAsync().use { response ->
                 val body = response.body.string()
                 readPreviews(body, previewIndex, mSpiderInfo)
-                mSpiderInfo.pTokenMap[index]
+                synchronized(mSpiderInfo.pTokenMap) { mSpiderInfo.pTokenMap[index] }
             }
         }.getOrElse {
             it.printStackTrace()
@@ -475,8 +486,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     suspend fun getPToken(index: Int): String? {
         if (index !in 0 until size) return null
-        return mSpiderInfo.pTokenMap[index]
-            ?: getPTokenFromMultiPageViewer(index)
+        synchronized(mSpiderInfo.pTokenMap) { mSpiderInfo.pTokenMap[index] }?.let { return it }
+        return getPTokenFromMultiPageViewer(index)
             ?: getPTokenFromInternet(index)
             // Preview size may changed, so try to get pToken twice
             ?: getPTokenFromInternet(index)
@@ -488,8 +499,10 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         if (isWebtoon) {
             mSpiderInfo.isWebtoon = true
         }
-        mSpiderDen.downloadDir?.run { createFile(SPIDER_INFO_FILENAME)?.also { mSpiderInfo.saveToUniFile(it) } }
-        mSpiderInfo.saveToCache()
+        synchronized(mSpiderInfo.pTokenMap) {
+            mSpiderDen.downloadDir?.run { createFile(SPIDER_INFO_FILENAME)?.also { mSpiderInfo.saveToUniFile(it) } }
+            mSpiderInfo.saveToCache()
+        }
     }
 
     private fun isStateDone(state: Int): Boolean = state == STATE_FINISHED || state == STATE_FAILED
@@ -540,21 +553,28 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     private val mWorkerScope = object {
         private val pTokenLock = Mutex()
+        private val delayLock = Mutex()
+        private val delayTimeLock = Any()
+
+        @Volatile
         private var showKey: String? = null
         private val showKeyLock = Mutex()
         private val mDownloadDelay = Settings.downloadDelay.milliseconds
         private val downloadTimeout = Settings.downloadTimeout.seconds
         private var lastRequestTime = TimeSource.Monotonic.markNow()
+        private var delayWakeup: CompletableDeferred<Unit>? = null
         private val isDownloadMode get() = scheduler.isDownloadMode
 
         private val scheduler = PageFetcherScheduler(
             scope = this@SpiderQueen,
             downloadThreadCount = Settings.downloadThreadCount,
             isPageFinished = { index -> mPageStateArray[index] == STATE_FINISHED },
-            onWaitDownload = {},
+            onPromoteToVisible = {
+                synchronized(delayTimeLock) { delayWakeup }?.complete(Unit)
+            },
             onFailure = { index, throwable ->
                 if (throwable is CancellationException) {
-                    if (mReadReference > 0 && throwable.message != PREEMPTED_BY_FOREGROUND) {
+                    if (mReadReference > 0) {
                         Log.d(WORKER_DEBUG_TAG, "Download image $index cancelled")
                         if (throwable.message != FORCE_RETRY) {
                             updatePageState(index, STATE_FAILED, "Cancelled")
@@ -563,63 +583,105 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 } else {
                     val errorMessage = ExceptionUtils.getReadableString(throwable)
                     if (errorMessage == "Invalid page.") {
-                        mSpiderInfo.pTokenMap.remove(index)
+                        synchronized(mSpiderInfo.pTokenMap) { mSpiderInfo.pTokenMap.remove(index) }
                     }
                     updatePageState(index, STATE_FAILED, errorMessage)
                 }
             },
-            doDownload = { index, force, skipHath -> doInJob(index, force, skipHath) },
+            doDownload = { index, force, skipHath, isVisible -> doInJob(index, force, skipHath, isVisible) },
         )
 
         fun cancelDecode(index: Int) {
             decoder.cancel(index)
         }
 
-        fun cancelAllWaitingPreloads() {
-            scheduler.cancelAllWaitingPreloads()
-        }
-
         fun enterDownloadMode() {
             scheduler.enterDownloadMode(size)
         }
 
-        fun updateRAList(list: List<Int>, cancelBounds: Pair<Int, Int> = 0 to Int.MAX_VALUE, preload: Boolean = false) {
-            scheduler.updateRAList(list, cancelBounds, preload)
+        fun exitDownloadMode() {
+            scheduler.exitDownloadMode()
+        }
+
+        fun updateWindow(
+            visiblePages: Set<Int>,
+            adjacentPages: Set<Int>,
+            preloadPages: List<Int>,
+            keepBounds: Pair<Int, Int>,
+        ) {
+            scheduler.updateWindow(visiblePages, adjacentPages, preloadPages, keepBounds)
         }
 
         fun clearRAList() {
             scheduler.clearRAList()
         }
 
-        fun launch(index: Int, force: Boolean = false) {
+        fun launch(index: Int, isVisible: Boolean = true, force: Boolean = false) {
             check(index in 0 until size)
-            scheduler.launchForeground(index, force)
+            val priority = if (isVisible) FetchPriority.VISIBLE else FetchPriority.ADJACENT
+            if (force || getPageState(index) != STATE_FINISHED) {
+                scheduler.launchForeground(index, priority, force)
+            }
             if (force) decoder.cancel(index)
-            decoder.launch(index)
+            decoder.launch(index, force)
         }
 
-        private suspend fun doInJob(index: Int, force: Boolean, skipHath: Boolean) {
-            val previousPToken: String?
-            val pToken: String
-            pTokenLock.withLock {
-                if (!force && index in mSpiderDen) {
-                    return updatePageState(index, STATE_FINISHED)
-                }
-                pToken = getPToken(index) ?: return updatePageState(index, STATE_FAILED, PTOKEN_FAILED_MESSAGE)
-                previousPToken = getPToken(index - 1)
+        private suspend fun getPTokenDedup(index: Int): String? {
+            if (index !in 0 until size) return null
+            synchronized(mSpiderInfo.pTokenMap) { mSpiderInfo.pTokenMap[index] }?.let { return it }
+            return pTokenLock.withLock {
+                getPToken(index)
+            }
+        }
 
-                mOldDownloadDir?.let { oldDir ->
-                    (mOldHashMap?.get(pToken) ?: mOldHashMap?.get(pToken.take(10)))?.let { oldIndex ->
-                        if (mSpiderDen.copyFromUniFileToDownloadDir(oldDir, oldIndex, index)) {
-                            return updatePageState(index, STATE_FINISHED)
+        private suspend fun awaitDownloadDelayIfNeeded(isVisible: () -> Boolean) {
+            if (mDownloadDelay <= Duration.ZERO || isVisible()) {
+                synchronized(delayTimeLock) {
+                    lastRequestTime = TimeSource.Monotonic.markNow()
+                }
+                return
+            }
+            delayLock.withLock {
+                if (!isVisible()) {
+                    val remaining = synchronized(delayTimeLock) {
+                        mDownloadDelay - lastRequestTime.elapsedNow()
+                    }
+                    if (remaining > Duration.ZERO) {
+                        val signal = CompletableDeferred<Unit>()
+                        synchronized(delayTimeLock) { delayWakeup = signal }
+                        try {
+                            if (!isVisible()) {
+                                withTimeoutOrNull(remaining) { signal.await() }
+                            }
+                        } finally {
+                            synchronized(delayTimeLock) {
+                                if (delayWakeup === signal) delayWakeup = null
+                            }
                         }
                     }
                 }
-
-                // The lock for delay should be acquired before anything else to maintain FIFO order
-                delay(mDownloadDelay - lastRequestTime.elapsedNow())
-                lastRequestTime = TimeSource.Monotonic.markNow()
+                synchronized(delayTimeLock) {
+                    lastRequestTime = TimeSource.Monotonic.markNow()
+                }
             }
+        }
+
+        private suspend fun doInJob(index: Int, force: Boolean, skipHath: Boolean, isVisible: () -> Boolean) {
+            if (!force && index in mSpiderDen) {
+                return updatePageState(index, STATE_FINISHED)
+            }
+            val pToken = getPTokenDedup(index) ?: return updatePageState(index, STATE_FAILED, PTOKEN_FAILED_MESSAGE)
+            val previousPToken = getPTokenDedup(index - 1)
+
+            mOldDownloadDir?.let { oldDir ->
+                (mOldHashMap?.get(pToken) ?: mOldHashMap?.get(pToken.take(10)))?.let { oldIndex ->
+                    if (mSpiderDen.copyFromUniFileToDownloadDir(oldDir, oldIndex, index)) {
+                        return updatePageState(index, STATE_FINISHED)
+                    }
+                }
+            }
+
+            awaitDownloadDelayIfNeeded(isVisible)
             updatePageState(index, STATE_DOWNLOADING)
 
             var errorMessage: String? = null
@@ -648,14 +710,18 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             runSuspendCatching {
                 repeat(3) { retries ->
                     var imageUrl: String? = null
-                    var localShowKey: String?
-
-                    showKeyLock.withLock {
-                        localShowKey = showKey
-                        if (localShowKey == null || forceHtml) {
-                            imageUrl = fetchPageViaHtml()
+                    var localShowKey = showKey
+                    if (localShowKey == null) {
+                        showKeyLock.withLock {
                             localShowKey = showKey
+                            if (localShowKey == null) {
+                                imageUrl = fetchPageViaHtml()
+                                localShowKey = showKey
+                            }
                         }
+                    } else if (forceHtml) {
+                        imageUrl = fetchPageViaHtml()
+                        localShowKey = showKey
                     }
 
                     if (imageUrl == null) {
@@ -676,9 +742,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                             errorMessage = ExceptionUtils.getReadableString(it)
                             forceHtml = true
                             runSuspendCatching {
-                                showKeyLock.withLock {
-                                    imageUrl = fetchPageViaHtml()
-                                }
+                                imageUrl = fetchPageViaHtml()
                             }.onFailure { htmlError ->
                                 if (htmlError is QuotaExceededException || retries >= 2) {
                                     throw htmlError
@@ -790,7 +854,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 }
             }.onFailure {
                 if (it is CancellationException) {
-                    if (mReadReference > 0 && it.message != PREEMPTED_BY_FOREGROUND) {
+                    if (mReadReference > 0) {
                         Log.d(WORKER_DEBUG_TAG, "Download image $index cancelled")
                         if (it.message != FORCE_RETRY) {
                             updatePageState(index, STATE_FAILED, "Cancelled")
@@ -800,7 +864,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 }
                 errorMessage = ExceptionUtils.getReadableString(it)
                 if (errorMessage == "Invalid page.") {
-                    mSpiderInfo.pTokenMap.remove(index)
+                    synchronized(mSpiderInfo.pTokenMap) { mSpiderInfo.pTokenMap.remove(index) }
                 }
                 if (it is QuotaExceededException) notifyGet509(index)
             }
@@ -817,20 +881,48 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 }
             }
 
-            fun launch(index: Int) {
+            fun launch(index: Int, force: Boolean = false) {
                 synchronized(mDecodeJobMap) {
                     val currentJob = mDecodeJobMap[index]
                     if (currentJob?.isActive != true) {
                         mDecodeJobMap[index] = launch {
-                            doInJob(index)
+                            doInJob(index, force)
                         }
                     }
                 }
             }
 
-            private suspend fun doInJob(index: Int) {
+            private suspend fun decodeAndNotify(index: Int, src: com.hippo.image.UniFileSource) {
+                src.use {
+                    val image = mSemaphore.withPermit { Image.decode(it) }
+                    try {
+                        currentCoroutineContext().ensureActive()
+                    } catch (e: CancellationException) {
+                        image?.recycle()
+                        throw e
+                    }
+                    if (image == null) {
+                        notifyGetImageFailure(index, DECODE_ERROR)
+                    } else {
+                        notifyGetImageSuccess(index, image)
+                    }
+                }
+            }
+
+            private suspend fun doInJob(index: Int, force: Boolean) {
                 runCatching {
-                    scheduler.activeJob(index)?.takeIf { it.isActive }?.join()
+                    if (!force && getPageState(index) != STATE_DOWNLOADING) {
+                        val cachedSrc = mSpiderDen.getImageSource(index)
+                        if (cachedSrc != null) {
+                            scheduler.cancelSilently(index)
+                            if (getPageState(index) != STATE_FINISHED) {
+                                updatePageState(index, STATE_FINISHED)
+                            }
+                            decodeAndNotify(index, cachedSrc)
+                            return
+                        }
+                    }
+                    scheduler.awaitPage(index)
                     val src = mSpiderDen.getImageSource(index)
                     if (src == null) {
                         if (getPageState(index) == STATE_FINISHED) {
@@ -839,20 +931,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         }
                         return
                     }
-                    src.use {
-                        val image = mSemaphore.withPermit { Image.decode(it) }
-                        try {
-                            currentCoroutineContext().ensureActive()
-                        } catch (e: CancellationException) {
-                            image?.recycle()
-                            throw e
-                        }
-                        if (image == null) {
-                            notifyGetImageFailure(index, DECODE_ERROR)
-                        } else {
-                            notifyGetImageSuccess(index, image)
-                        }
-                    }
+                    decodeAndNotify(index, src)
                 }.onFailure {
                     if (it is CancellationException) throw it
                     notifyGetImageFailure(index, ExceptionUtils.getReadableString(it))
@@ -876,7 +955,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private val DECODE_ERROR = GetText.getString(R.string.error_decoding_failed)
         private val URL_509_PATTERN = Regex("\\.org/.+/509s?\\.gif")
         private const val FORCE_RETRY = PageFetcherScheduler.FORCE_RETRY
-        private const val PREEMPTED_BY_FOREGROUND = PageFetcherScheduler.PREEMPTED_BY_FOREGROUND
         private const val WORKER_DEBUG_TAG = "SpiderQueenWorker"
 
         fun reset(gid: Long) {
@@ -917,12 +995,14 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                     spiderInfo.previewPerPage = previewSet.getPosition(0) / index
                 }
             }
-            for (i in 0 until previewSet.size()) {
-                if (GET_FULL_HASH) {
-                    spiderInfo.pTokenMap[previewSet.getPosition(i)] = previewSet.getSha1At(i)
-                } else {
-                    GalleryPageUrlParser.parse(previewSet.getPageUrlAt(i))?.let {
-                        spiderInfo.pTokenMap[it.page] = it.pToken
+            synchronized(spiderInfo.pTokenMap) {
+                for (i in 0 until previewSet.size()) {
+                    if (GET_FULL_HASH) {
+                        spiderInfo.pTokenMap[previewSet.getPosition(i)] = previewSet.getSha1At(i)
+                    } else {
+                        GalleryPageUrlParser.parse(previewSet.getPageUrlAt(i))?.let {
+                            spiderInfo.pTokenMap[it.page] = it.pToken
+                        }
                     }
                 }
             }
