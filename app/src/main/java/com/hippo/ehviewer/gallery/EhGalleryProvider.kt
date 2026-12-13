@@ -95,12 +95,16 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
     override fun getImageUrl(index: Int): String? = mSpiderQueen.getImageUrl(index)
 
     override fun onRequest(index: Int) {
+        onRequest(index, true)
+    }
+
+    override fun onRequest(index: Int, isVisible: Boolean) {
         if (mSpiderQueen.isAdBlocked(index)) {
             notifyPageFailed(index, GetText.getString(R.string.error_ad_detected))
             return
         }
         notifyPageWait(index)
-        mSpiderQueen.request(index)
+        mSpiderQueen.request(index, isVisible)
     }
 
     override fun onForceRequest(index: Int) {
@@ -212,8 +216,13 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
         notifyPageFailed(index, error)
     }
 
-    override fun preloadPages(pages: List<Int>, pair: Pair<Int, Int>) {
-        mSpiderQueen.preloadPages(pages, pair)
+    override fun updateWindow(
+        visiblePages: Set<Int>,
+        adjacentPages: Set<Int>,
+        preloadPages: List<Int>,
+        keepBounds: Pair<Int, Int>,
+    ) {
+        mSpiderQueen.updateWindow(visiblePages, adjacentPages, preloadPages, keepBounds)
     }
 
     private class ReleaseTask(private var mSpiderQueen: SpiderQueen?) : Runnable {

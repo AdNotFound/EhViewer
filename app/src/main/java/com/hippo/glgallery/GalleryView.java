@@ -49,6 +49,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class GalleryView extends GLView implements GestureRecognizer.Listener {
@@ -983,6 +984,9 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
 
         fill();
+        if (mLayoutManager != null) {
+            mLayoutManager.syncPageWindow();
+        }
         if (mDebugHud != null && getComponentCount() > 1
                 && getComponent(getComponentCount() - 1) != mDebugHud) {
             bringComponentToFront(mDebugHud);
@@ -1363,7 +1367,11 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
 
         public void bind(GalleryPageView view, int index) {
-            onBind(view, index);
+            bind(view, index, true);
+        }
+
+        public void bind(GalleryPageView view, int index, boolean isVisible) {
+            onBind(view, index, isVisible);
             view.setIndex(index);
         }
 
@@ -1374,9 +1382,23 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
 
         public abstract void onBind(GalleryPageView view, int index);
 
+        public void onBind(GalleryPageView view, int index, boolean isVisible) {
+            onBind(view, index);
+        }
+
+        public void updatePageWindow(
+                int anchorIndex,
+                @NonNull Set<Integer> visiblePages,
+                @NonNull Set<Integer> adjacentPages
+        ) {
+        }
+
         public abstract void onUnbind(GalleryPageView view, int index);
 
         public abstract int size();
+
+        public void onContextCreated() {
+        }
     }
 
     public static abstract class LayoutManager {
@@ -1432,6 +1454,12 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
 
         abstract int getInternalCurrentIndex();
+
+        public void onContextCreated() {
+        }
+
+        public void syncPageWindow() {
+        }
 
         protected void placeCenter(GLView view) {
             int spec = GLView.MeasureSpec.makeMeasureSpec(GLView.LayoutParams.WRAP_CONTENT,

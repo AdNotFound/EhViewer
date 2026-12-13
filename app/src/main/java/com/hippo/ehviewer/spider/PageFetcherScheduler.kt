@@ -1,131 +1,409 @@
 package com.hippo.ehviewer.spider
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
+import java.util.TreeSet
+
+internal enum class FetchPriority(val rank: Int) {
+    VISIBLE(0),
+    ADJACENT(1),
+    PRELOAD(2),
+    DOWNLOAD(3),
+}
 
 /**
- * Coordinates foreground page requests and background preloads under a bounded
- * download concurrency semaphore without letting preload cancellations drop
- * active foreground requests.
+ * Coordinates visible foreground requests, adjacent page bindings, background preloads,
+ * and download-mode tasks in a single lightweight priority queue without spinning up
+ * waiting coroutines or cancelling in-flight background transfers.
  */
 internal class PageFetcherScheduler(
     private val scope: CoroutineScope,
     downloadThreadCount: Int,
     private val isPageFinished: (Int) -> Boolean,
-    private val onWaitDownload: (Int) -> Unit,
+    private val onPromoteToVisible: () -> Unit = {},
     private val onFailure: (index: Int, throwable: Throwable) -> Unit,
-    private val doDownload: suspend (index: Int, force: Boolean, skipHath: Boolean) -> Unit,
+    private val doDownload: suspend (index: Int, force: Boolean, skipHath: Boolean, isVisible: () -> Boolean) -> Unit,
 ) {
-    private val mFetcherJobMap = hashMapOf<Int, Job>()
-    private val mSemaphore = Semaphore(downloadThreadCount.coerceAtLeast(1))
-    private val mPendingPreloads = mutableSetOf<Job>()
+    private val lock = Any()
+    private val maxNormalPermits = downloadThreadCount.coerceAtLeast(1)
+    private val maxFastLanePermits = 2
+
+    private val pendingMap = hashMapOf<Int, PendingTask>()
+    private val pendingTree = TreeSet<PendingTask>(
+        compareBy<PendingTask>({ it.priority.rank }, { it.sequence }, { it.index }),
+    )
+    private val activeMap = hashMapOf<Int, ActiveTask>()
+    private val pageWaiters = hashMapOf<Int, CompletableDeferred<Unit>>()
+
+    private var activeNormalCount = 0
+    private var activeFastLaneCount = 0
+    private var nextSequence = 0L
+    private var lastWindowPages: Set<Int> = emptySet()
 
     @Volatile
     var isDownloadMode = false
         private set
 
-    fun cancelAllWaitingPreloads() {
-        val jobs = synchronized(mPendingPreloads) { mPendingPreloads.toList() }
-        jobs.forEach { it.cancel(CancellationException(PREEMPTED_BY_FOREGROUND)) }
-    }
-
-    @Synchronized
     fun enterDownloadMode(totalPages: Int) {
-        if (isDownloadMode) return
-        updateRAList((0 until totalPages).toList())
-        isDownloadMode = true
-    }
-
-    fun updateRAList(list: List<Int>, cancelBounds: Pair<Int, Int> = 0 to Int.MAX_VALUE, preload: Boolean = false) {
-        if (isDownloadMode) return
-        synchronized(mFetcherJobMap) {
-            mFetcherJobMap.forEach { (i, job) ->
-                if (i < cancelBounds.first || i > cancelBounds.second) {
-                    job.cancel()
+        val toStart: List<Job>
+        synchronized(lock) {
+            if (isDownloadMode) return
+            isDownloadMode = true
+            for (index in 0 until totalPages) {
+                if (isPageFinished(index)) continue
+                if (index !in pendingMap && index !in activeMap) {
+                    insertPendingLocked(
+                        PendingTask(
+                            index = index,
+                            priority = FetchPriority.DOWNLOAD,
+                            force = false,
+                            skipHath = false,
+                            sequence = nextSequence++,
+                        ),
+                    )
                 }
             }
-            list.forEach {
-                if (mFetcherJobMap[it]?.isActive != true) {
-                    doLaunchDownloadJob(it, false, preload)
+            toStart = dispatchLocked()
+        }
+        toStart.forEach { it.start() }
+    }
+
+    fun exitDownloadMode() {
+        val toStart: List<Job>
+        synchronized(lock) {
+            if (!isDownloadMode) return
+            isDownloadMode = false
+            lastWindowPages = emptySet()
+            val downloadTasks = pendingMap.values.filter { it.priority == FetchPriority.DOWNLOAD }
+            for (task in downloadTasks) {
+                removePendingLocked(task.index)
+            }
+            toStart = dispatchLocked()
+        }
+        toStart.forEach { it.start() }
+    }
+
+    fun launchForeground(
+        index: Int,
+        priority: FetchPriority = FetchPriority.VISIBLE,
+        force: Boolean = false,
+    ) {
+        var promotedToVisible = false
+        var toStart: List<Job> = emptyList()
+        synchronized(lock) {
+            if (!force && isPageFinished(index)) return
+            val active = activeMap[index]
+            if (force) {
+                active?.job?.cancel(CancellationException(FORCE_RETRY))
+                val existing = pendingMap[index]
+                val newPriority = existing?.let { minPriority(it.priority, priority) } ?: priority
+                if (newPriority == FetchPriority.VISIBLE) promotedToVisible = true
+                upsertPendingLocked(
+                    index = index,
+                    priority = newPriority,
+                    force = true,
+                    skipHath = existing?.skipHath == true || active != null,
+                )
+                if (isDownloadMode && newPriority != FetchPriority.DOWNLOAD) {
+                    lastWindowPages = lastWindowPages + index
                 }
+                toStart = dispatchLocked()
+            } else if (active != null) {
+                val updated = minPriority(active.priority, priority)
+                if (updated != active.priority) {
+                    active.priority = updated
+                    if (updated == FetchPriority.VISIBLE) promotedToVisible = true
+                }
+            } else {
+                val existing = pendingMap[index]
+                val newPriority = existing?.let { minPriority(it.priority, priority) } ?: priority
+                if (newPriority == FetchPriority.VISIBLE) promotedToVisible = true
+                upsertPendingLocked(
+                    index = index,
+                    priority = newPriority,
+                    force = existing?.force == true,
+                    skipHath = existing?.skipHath == true,
+                )
+                if (isDownloadMode && newPriority != FetchPriority.DOWNLOAD) {
+                    lastWindowPages = lastWindowPages + index
+                }
+                toStart = dispatchLocked()
             }
         }
+        if (promotedToVisible) {
+            onPromoteToVisible()
+        }
+        toStart.forEach { it.start() }
+    }
+
+    fun updateWindow(
+        visiblePages: Set<Int>,
+        adjacentPages: Set<Int>,
+        preloadPages: List<Int>,
+        keepBounds: Pair<Int, Int>,
+    ) {
+        var promotedToVisible = false
+        val toStart: List<Job>
+        synchronized(lock) {
+            val preloadSet = preloadPages.toHashSet()
+            val fallbackPriority = if (isDownloadMode) FetchPriority.DOWNLOAD else FetchPriority.PRELOAD
+
+            for (active in activeMap.values) {
+                val target = when (active.index) {
+                    in visiblePages -> FetchPriority.VISIBLE
+                    in adjacentPages -> FetchPriority.ADJACENT
+                    in preloadSet -> FetchPriority.PRELOAD
+                    else -> fallbackPriority
+                }
+                if (target != active.priority) {
+                    active.priority = target
+                    if (target == FetchPriority.VISIBLE) {
+                        promotedToVisible = true
+                    }
+                }
+            }
+
+            val existingPending = if (isDownloadMode) {
+                (lastWindowPages + visiblePages + adjacentPages + preloadSet).mapNotNull { pendingMap[it] }
+            } else {
+                pendingMap.values.toList()
+            }
+            for (task in existingPending) {
+                val idx = task.index
+                when (idx) {
+                    in visiblePages -> {
+                        if (task.priority != FetchPriority.VISIBLE) {
+                            updatePendingPriorityLocked(task, FetchPriority.VISIBLE)
+                            promotedToVisible = true
+                        }
+                    }
+                    in adjacentPages -> {
+                        if (task.priority != FetchPriority.ADJACENT) {
+                            updatePendingPriorityLocked(task, FetchPriority.ADJACENT)
+                        }
+                    }
+                    in preloadSet -> {
+                        if (task.priority != FetchPriority.PRELOAD) {
+                            updatePendingPriorityLocked(task, FetchPriority.PRELOAD)
+                        }
+                    }
+                    else -> {
+                        if (isDownloadMode) {
+                            if (task.priority != FetchPriority.DOWNLOAD) {
+                                updatePendingPriorityLocked(task, FetchPriority.DOWNLOAD)
+                            }
+                        } else if (idx < keepBounds.first || idx > keepBounds.second) {
+                            removePendingLocked(idx)
+                        } else if (task.priority != FetchPriority.PRELOAD) {
+                            updatePendingPriorityLocked(task, FetchPriority.PRELOAD)
+                        }
+                    }
+                }
+            }
+
+            for (idx in preloadPages) {
+                if (isPageFinished(idx) || idx in activeMap || idx in pendingMap) continue
+                val target = when (idx) {
+                    in visiblePages -> FetchPriority.VISIBLE
+                    in adjacentPages -> FetchPriority.ADJACENT
+                    else -> FetchPriority.PRELOAD
+                }
+                if (target == FetchPriority.VISIBLE) promotedToVisible = true
+                insertPendingLocked(
+                    PendingTask(
+                        index = idx,
+                        priority = target,
+                        force = false,
+                        skipHath = false,
+                        sequence = nextSequence++,
+                    ),
+                )
+            }
+
+            lastWindowPages = visiblePages + adjacentPages + preloadSet
+            toStart = dispatchLocked()
+        }
+        if (promotedToVisible) {
+            onPromoteToVisible()
+        }
+        toStart.forEach { it.start() }
+    }
+
+    fun cancelSilently(index: Int) {
+        synchronized(lock) {
+            removePendingLocked(index)
+        }
+    }
+
+    suspend fun awaitPage(index: Int) {
+        val waiter = synchronized(lock) {
+            if (index !in pendingMap && index !in activeMap) return
+            pageWaiters.getOrPut(index) { CompletableDeferred() }
+        }
+        waiter.await()
     }
 
     fun clearRAList() {
-        synchronized(mFetcherJobMap) {
-            mFetcherJobMap.forEach { (_, job) ->
-                job.cancel()
+        val toCancel: List<Job>
+        val toComplete: List<CompletableDeferred<Unit>>
+        synchronized(lock) {
+            toCancel = activeMap.values.map { it.job }
+            pendingMap.clear()
+            pendingTree.clear()
+            lastWindowPages = emptySet()
+            toComplete = pageWaiters.values.toList()
+            pageWaiters.clear()
+        }
+        toCancel.forEach { it.cancel() }
+        toComplete.forEach { it.complete(Unit) }
+    }
+
+    fun activeJob(index: Int): Job? = synchronized(lock) { activeMap[index]?.job }
+
+    private fun minPriority(a: FetchPriority, b: FetchPriority): FetchPriority =
+        if (a.rank <= b.rank) a else b
+
+    private fun insertPendingLocked(task: PendingTask) {
+        pendingMap[task.index] = task
+        pendingTree.add(task)
+    }
+
+    private fun removePendingLocked(index: Int) {
+        val removed = pendingMap.remove(index) ?: return
+        pendingTree.remove(removed)
+        if (index !in activeMap) {
+            pageWaiters.remove(index)?.complete(Unit)
+        }
+    }
+
+    private fun updatePendingPriorityLocked(task: PendingTask, newPriority: FetchPriority) {
+        if (task.priority == newPriority) return
+        pendingTree.remove(task)
+        task.priority = newPriority
+        pendingTree.add(task)
+    }
+
+    private fun upsertPendingLocked(
+        index: Int,
+        priority: FetchPriority,
+        force: Boolean,
+        skipHath: Boolean,
+    ) {
+        val existing = pendingMap[index]
+        if (existing != null) {
+            val priorityChanged = existing.priority != priority
+            if (priorityChanged) {
+                pendingTree.remove(existing)
+                existing.priority = priority
+                pendingTree.add(existing)
             }
-            mFetcherJobMap.clear()
+            existing.force = force
+            existing.skipHath = skipHath
+        } else {
+            insertPendingLocked(
+                PendingTask(
+                    index = index,
+                    priority = priority,
+                    force = force,
+                    skipHath = skipHath,
+                    sequence = nextSequence++,
+                ),
+            )
         }
     }
 
-    fun launchForeground(index: Int, force: Boolean = false) {
-        if (!isDownloadMode) {
-            synchronized(mFetcherJobMap) { doLaunchDownloadJob(index, force, preload = false) }
-        }
+    private fun hasPendingVisibleLocked(): Boolean {
+        val first = pendingTree.firstOrNull() ?: return false
+        return first.priority == FetchPriority.VISIBLE
     }
 
-    fun activeJob(index: Int): Job? = synchronized(mFetcherJobMap) { mFetcherJobMap[index] }
-
-    private fun doLaunchDownloadJob(index: Int, force: Boolean, preload: Boolean) {
-        if (!force && isPageFinished(index)) return
-        val currentJob = mFetcherJobMap[index]
-        val isWaitingPreload = currentJob != null && synchronized(mPendingPreloads) { currentJob in mPendingPreloads }
-        val skipHath = force && currentJob?.isActive == true
-        if (force) {
-            currentJob?.cancel(CancellationException(FORCE_RETRY))
-        } else if (!preload && isWaitingPreload) {
-            // Promote a waiting preload to a foreground request before it can be preempted.
-            currentJob.cancel(CancellationException(PREEMPTED_BY_FOREGROUND))
-        }
-        if (currentJob?.isActive != true || force || (!preload && isWaitingPreload)) {
-            val job = scope.launch(start = CoroutineStart.LAZY) {
-                onWaitDownload(index)
-                runCatching {
-                    if (preload) {
-                        val selfJob = coroutineContext[Job]!!
-                        try {
-                            while (!mSemaphore.tryAcquire()) {
-                                ensureActive()
-                                delay(100)
-                            }
-                        } finally {
-                            synchronized(mPendingPreloads) { mPendingPreloads.remove(selfJob) }
-                        }
-                    } else {
-                        mSemaphore.acquire()
-                    }
-                    try {
-                        doDownload(index, force, skipHath)
-                    } finally {
-                        mSemaphore.release()
-                    }
-                }.onFailure {
-                    onFailure(index, it)
-                    if (it is CancellationException) throw it
+    private fun dispatchLocked(): List<Job> {
+        if (!scope.isActive) return emptyList()
+        val started = mutableListOf<Job>()
+        while (true) {
+            val candidate = pendingTree.firstOrNull { it.index !in activeMap } ?: break
+            if (!candidate.force && isPageFinished(candidate.index)) {
+                removePendingLocked(candidate.index)
+                continue
+            }
+            if (candidate.priority == FetchPriority.VISIBLE) {
+                val useFastLane = when {
+                    activeNormalCount < maxNormalPermits -> false
+                    activeFastLaneCount < maxFastLanePermits -> true
+                    else -> break
                 }
-            }
-            if (preload) {
-                synchronized(mPendingPreloads) { mPendingPreloads.add(job) }
-                job.invokeOnCompletion {
-                    synchronized(mPendingPreloads) { mPendingPreloads.remove(job) }
+                started += createActiveJobLocked(candidate, useFastLane)
+            } else {
+                // Pause dispatching non-visible tasks while any visible task is queued or running on fast-lane.
+                if (activeFastLaneCount > 0 || hasPendingVisibleLocked()) {
+                    break
                 }
+                if (activeNormalCount >= maxNormalPermits) {
+                    break
+                }
+                started += createActiveJobLocked(candidate, useFastLane = false)
             }
-            mFetcherJobMap[index] = job
-            job.start()
         }
+        return started
     }
+
+    private fun createActiveJobLocked(task: PendingTask, useFastLane: Boolean): Job {
+        pendingMap.remove(task.index)
+        pendingTree.remove(task)
+        if (useFastLane) activeFastLaneCount++ else activeNormalCount++
+
+        lateinit var activeTask: ActiveTask
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            runCatching {
+                doDownload(task.index, task.force, task.skipHath) {
+                    activeTask.priority == FetchPriority.VISIBLE
+                }
+            }.onFailure {
+                onFailure(task.index, it)
+                if (it is CancellationException) throw it
+            }
+        }
+        activeTask = ActiveTask(task.index, job, task.priority)
+        activeMap[task.index] = activeTask
+        // Register completion handler outside the coroutine body so even LAZY jobs
+        // cancelled before start() always release permits and clean up activeMap.
+        job.invokeOnCompletion {
+            val nextJobs: List<Job>
+            synchronized(lock) {
+                if (useFastLane) activeFastLaneCount-- else activeNormalCount--
+                if (activeMap[task.index] === activeTask) {
+                    activeMap.remove(task.index)
+                }
+                if (task.index !in pendingMap && task.index !in activeMap) {
+                    pageWaiters.remove(task.index)?.complete(Unit)
+                }
+                nextJobs = dispatchLocked()
+            }
+            nextJobs.forEach { it.start() }
+        }
+        return job
+    }
+
+    private class PendingTask(
+        val index: Int,
+        var priority: FetchPriority,
+        var force: Boolean,
+        var skipHath: Boolean,
+        val sequence: Long,
+    )
+
+    private class ActiveTask(
+        val index: Int,
+        val job: Job,
+        @Volatile var priority: FetchPriority,
+    )
 
     companion object {
         const val FORCE_RETRY = "Force retry"
-        const val PREEMPTED_BY_FOREGROUND = "Preempted by foreground request"
     }
 }

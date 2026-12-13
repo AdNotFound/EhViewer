@@ -30,9 +30,11 @@ import com.hippo.yorozuya.AnimationUtils;
 import com.hippo.yorozuya.AssertUtils;
 import com.hippo.yorozuya.MathUtils;
 
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 
 class ScrollLayoutManager extends GalleryView.LayoutManager {
     private static final String TAG = ScrollLayoutManager.class.getSimpleName();
@@ -67,6 +69,11 @@ class ScrollLayoutManager extends GalleryView.LayoutManager {
 
     private int mBottomStateBottom;
     private boolean mBottomStateHasNext;
+    private final Set<Integer> mVisiblePageSet = new HashSet<>();
+    private final Set<Integer> mAdjacentPageSet = new HashSet<>();
+    private final Set<Integer> mLastVisiblePageSet = new HashSet<>();
+    private final Set<Integer> mLastAdjacentPageSet = new HashSet<>();
+    private int mLastWindowAnchor = GalleryPageView.INVALID_INDEX;
 
     public ScrollLayoutManager(Context context, @NonNull GalleryView galleryView, int interval) {
         super(galleryView);
@@ -167,6 +174,9 @@ class ScrollLayoutManager extends GalleryView.LayoutManager {
         // Clear iterator
         GalleryView.Adapter iterator = mAdapter;
         mAdapter = null;
+        mLastWindowAnchor = GalleryPageView.INVALID_INDEX;
+        mLastVisiblePageSet.clear();
+        mLastAdjacentPageSet.clear();
 
         return iterator;
     }
@@ -294,7 +304,7 @@ class ScrollLayoutManager extends GalleryView.LayoutManager {
         if (null == page) {
             page = obtainPage();
             galleryView.addComponent(page);
-            adapter.bind(page, startIndex);
+            adapter.bind(page, startIndex, true);
         }
         pages.add(page);
         page.measure(widthSpec, heightSpec);
@@ -311,7 +321,7 @@ class ScrollLayoutManager extends GalleryView.LayoutManager {
             if (null == page) {
                 page = obtainPage();
                 galleryView.addComponent(page);
-                adapter.bind(page, index);
+                adapter.bind(page, index, bottomOffset > 0);
             }
             pages.addFirst(page);
             page.measure(widthSpec, heightSpec);
@@ -338,7 +348,7 @@ class ScrollLayoutManager extends GalleryView.LayoutManager {
             if (null == page) {
                 page = obtainPage();
                 galleryView.addComponent(page);
-                adapter.bind(page, index);
+                adapter.bind(page, index, topOffset < height);
             }
             pages.addLast(page);
             page.measure(widthSpec, heightSpec);
@@ -895,6 +905,47 @@ class ScrollLayoutManager extends GalleryView.LayoutManager {
             }
         }
         return index;
+    }
+
+    @Override
+    public void syncPageWindow() {
+        if (mAdapter == null || mPages.isEmpty()) {
+            return;
+        }
+        mVisiblePageSet.clear();
+        mAdjacentPageSet.clear();
+        int firstVisible = GalleryPageView.INVALID_INDEX;
+        for (GalleryPageView page : mPages) {
+            int idx = page.getIndex();
+            if (idx == GalleryPageView.INVALID_INDEX) {
+                continue;
+            }
+            if (isInScreen(page, true)) {
+                mVisiblePageSet.add(idx);
+                if (firstVisible == GalleryPageView.INVALID_INDEX) {
+                    firstVisible = idx;
+                }
+            } else {
+                mAdjacentPageSet.add(idx);
+            }
+        }
+        int anchor = getCurrentIndex();
+        if (anchor == GalleryPageView.INVALID_INDEX) {
+            anchor = firstVisible != GalleryPageView.INVALID_INDEX ? firstVisible : mIndex;
+        }
+        if (anchor == GalleryPageView.INVALID_INDEX) {
+            return;
+        }
+        if (anchor != mLastWindowAnchor ||
+                !mVisiblePageSet.equals(mLastVisiblePageSet) ||
+                !mAdjacentPageSet.equals(mLastAdjacentPageSet)) {
+            mLastWindowAnchor = anchor;
+            mLastVisiblePageSet.clear();
+            mLastVisiblePageSet.addAll(mVisiblePageSet);
+            mLastAdjacentPageSet.clear();
+            mLastAdjacentPageSet.addAll(mAdjacentPageSet);
+            mAdapter.updatePageWindow(anchor, mVisiblePageSet, mAdjacentPageSet);
+        }
     }
 
     @Override
