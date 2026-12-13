@@ -56,22 +56,22 @@ class WebViewSignInScene : SolidScene() {
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
-    ): View {
+    ): View = WebView(requireContext()).apply {
+        setBackgroundColor(theme.resolveColor(android.R.attr.colorBackground))
+        setDefaultSettings()
+        settings.displayZoomControls = true
+        webViewClient = LoginWebViewClient()
+        webChromeClient = DialogWebChromeClient(context)
+        mWebView = this
+        addJavascriptInterface(SniBypassInterface(this), "SniBridge")
         // http://stackoverflow.com/questions/32284642/how-to-handle-an-uncatched-exception
         CookieManager.getInstance().apply {
             flush()
-            removeAllCookies(null)
-            removeSessionCookies(null)
-        }
-        return WebView(requireContext()).apply {
-            setBackgroundColor(theme.resolveColor(android.R.attr.colorBackground))
-            setDefaultSettings()
-            settings.displayZoomControls = true
-            webViewClient = LoginWebViewClient()
-            webChromeClient = DialogWebChromeClient(context)
-            loadUrl(EhUrl.URL_SIGN_IN)
-            mWebView = this
-            addJavascriptInterface(SniBypassInterface(this), "SniBridge")
+            removeAllCookies {
+                if (isAdded) {
+                    mWebView?.loadUrl(EhUrl.URL_SIGN_IN)
+                }
+            }
         }
     }
 

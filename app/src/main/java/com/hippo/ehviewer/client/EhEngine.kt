@@ -147,7 +147,12 @@ object EhEngine {
                 if (contains("bounce_login")) {
                     throw NotLoggedInException()
                 }
-            } ?: throw InsufficientFundsException()
+            } ?: run {
+                if (code >= 400) {
+                    throw StatusCodeException(code)
+                }
+                throw InsufficientFundsException()
+            }
         }
     }
 

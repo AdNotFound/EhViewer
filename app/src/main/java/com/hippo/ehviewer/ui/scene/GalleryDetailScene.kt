@@ -23,6 +23,7 @@ import android.app.DownloadManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.assist.AssistContent
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
@@ -30,8 +31,10 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.MenuItem
@@ -73,6 +76,7 @@ import com.hippo.ehviewer.AnimationConstants
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhApplication.Companion.galleryDetailCache
 import com.hippo.ehviewer.EhApplication.Companion.imageCache
+import com.hippo.ehviewer.EhApplication.Companion.nonCacheOkHttpClient
 import com.hippo.ehviewer.EhApplication.Companion.okHttpClient
 import com.hippo.ehviewer.EhApplication.Companion.thumbCache
 import com.hippo.ehviewer.EhDB
@@ -136,6 +140,7 @@ import com.hippo.util.isAtLeastQ
 import com.hippo.util.isAtLeastS
 import com.hippo.util.launchIO
 import com.hippo.util.loadHtml
+import com.hippo.util.runSuspendCatching
 import com.hippo.util.withUIContext
 import com.hippo.view.ViewTransition
 import com.hippo.widget.AutoWrapLayout
@@ -146,12 +151,16 @@ import com.hippo.yorozuya.FileUtils
 import com.hippo.yorozuya.SimpleHandler
 import com.hippo.yorozuya.ViewUtils
 import com.hippo.yorozuya.collect.IntList
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.coroutines.executeAsync
 import rikka.core.res.resolveBoolean
 import rikka.core.res.resolveColor
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -2091,6 +2100,13 @@ class GalleryDetailScene :
                             FileUtils.sanitizeFilename(name),
                         )
                         r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        r.addRequestHeader("User-Agent", Settings.userAgent)
+                        uri.toString().toHttpUrlOrNull()?.let { httpUrl ->
+                            val cookieHeader = EhCookieStore.getCookieHeader(httpUrl)
+                            if (cookieHeader.isNotEmpty()) {
+                                r.addRequestHeader("Cookie", cookieHeader)
+                            }
+                        }
                         application.getSystemService<DownloadManager>()!!.enqueue(r)
                     }
                 } catch (e: Throwable) {
@@ -2389,28 +2405,74 @@ class GalleryDetailScene :
             if (null != context && null != mTorrentList && position < mTorrentList!!.size) {
                 val url = mTorrentList!![position].url
                 val name = mTorrentList!![position].name
-                // TODO: Don't use buggy system download service
-                val r =
-                    DownloadManager.Request(url.replace("exhentai.org/torrent", "ehtracker.org/get").toUri())
-                r.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS,
-                    FileUtils.sanitizeFilename("$name.torrent"),
-                )
-                r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                r.addRequestHeader("Cookie", EhCookieStore.getCookieHeader(url.toHttpUrl()))
-                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                try {
-                    dm.enqueue(r)
-                    showTip(R.string.download_torrent_started, LENGTH_SHORT)
-                } catch (e: Throwable) {
-                    e.printStackTrace()
-                    ExceptionUtils.throwIfFatal(e)
-                    showTip(R.string.download_torrent_failure, LENGTH_SHORT)
-                }
+                downloadTorrent(context, url, name)
             }
             if (mDialog != null) {
                 mDialog!!.dismiss()
                 mDialog = null
+            }
+        }
+
+        @OptIn(DelicateCoroutinesApi::class)
+        private fun downloadTorrent(context: Context, url: String, name: String) {
+            val appContext = context.applicationContext
+            val downloadUrl = if (Settings.dF && url.contains("exhentai.org/torrent")) {
+                url
+            } else {
+                url.replace("exhentai.org/torrent", "ehtracker.org/get")
+            }
+            val fileName = FileUtils.sanitizeFilename("$name.torrent")
+            showTip(R.string.download_torrent_started, LENGTH_SHORT)
+            launchIO {
+                val ok = runSuspendCatching {
+                    val referer = if ("e-hentai.org" in downloadUrl || "exhentai.org" in downloadUrl) {
+                        EhUrl.referer
+                    } else {
+                        null
+                    }
+                    nonCacheOkHttpClient.newCall(EhRequestBuilder(downloadUrl, referer).build())
+                        .executeAsync().use { response ->
+                            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                            val body = response.body
+                            if (body.contentType()?.let { it.type == "text" && it.subtype == "html" } == true) {
+                                throw IOException("Unexpected HTML response")
+                            }
+                            saveTorrentToDownloads(appContext, fileName, body.byteStream())
+                        }
+                    true
+                }.onFailure { e ->
+                    e.printStackTrace()
+                }.getOrDefault(false)
+                if (!ok) {
+                    withUIContext {
+                        showTip(R.string.download_torrent_failure, LENGTH_SHORT)
+                    }
+                }
+            }
+        }
+
+        private fun saveTorrentToDownloads(context: Context, fileName: String, input: InputStream) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/x-bittorrent")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("Failed to create Downloads entry")
+                try {
+                    resolver.openOutputStream(uri)?.use { input.copyTo(it) }
+                        ?: throw IOException("Failed to open Downloads output stream")
+                } catch (t: Throwable) {
+                    resolver.delete(uri, null, null)
+                    throw t
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                dir.mkdirs()
+                File(dir, fileName).outputStream().use { input.copyTo(it) }
             }
         }
 

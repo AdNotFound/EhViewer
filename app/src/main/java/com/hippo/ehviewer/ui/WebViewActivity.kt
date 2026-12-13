@@ -19,11 +19,14 @@ package com.hippo.ehviewer.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.hippo.ehviewer.client.EhCookieStore
+import com.hippo.ehviewer.util.EhWebViewClientHelper
+import com.hippo.ehviewer.util.SniBypassInterface
 import com.hippo.ehviewer.util.setDefaultSettings
-import com.hippo.okhttp.UAPresets
 
 class WebViewActivity : EhActivity() {
     private var webView: WebView? = null
@@ -32,9 +35,16 @@ class WebViewActivity : EhActivity() {
         super.onCreate(savedInstanceState)
         val url = intent.extras?.getString(KEY_URL) ?: return
         webView = WebView(applicationContext).apply {
-            setDefaultSettings(UAPresets.WEBVIEW_ANDROID)
+            setDefaultSettings()
+            addJavascriptInterface(SniBypassInterface(this), "SniBridge")
             webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? = EhWebViewClientHelper.shouldInterceptRequest(view, request)
+
+                override fun onPageFinished(view: WebView, currentUrl: String) {
+                    EhWebViewClientHelper.injectJavascript(view)
                     val cloudflareBypassed = EhCookieStore.saveFromWebView(url) {
                         it.name == EhCookieStore.KEY_CLOUDFLARE
                     }
@@ -45,14 +55,19 @@ class WebViewActivity : EhActivity() {
             }
         }
         setContentView(webView)
-        EhCookieStore.loadForWebView(url) {
-            it.name != EhCookieStore.KEY_CLOUDFLARE
+        EhCookieStore.loadForWebView(
+            url,
+            filter = { it.name != EhCookieStore.KEY_CLOUDFLARE },
+        ) {
+            if (!isFinishing && !isDestroyed) {
+                webView?.loadUrl(url)
+            }
         }
-        webView!!.loadUrl(url)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        webView?.stopLoading()
         webView?.destroy()
         webView = null
     }

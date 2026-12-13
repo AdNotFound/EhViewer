@@ -15,10 +15,11 @@
  */
 package com.hippo.ehviewer
 
-import android.text.TextUtils
 import com.hippo.ehviewer.Settings.proxyIp
 import com.hippo.ehviewer.Settings.proxyPort
 import com.hippo.ehviewer.Settings.proxyType
+import com.hippo.ehviewer.client.EhDns
+import com.hippo.network.InetValidator
 import com.hippo.network.InetValidator.isValidInetPort
 import com.hippo.util.ExceptionUtils
 import java.io.IOException
@@ -48,31 +49,14 @@ class EhProxySelector internal constructor() : ProxySelector() {
     }
 
     override fun select(uri: URI): List<Proxy> {
-        val type = proxyType
-        if (type == TYPE_HTTP || type == TYPE_SOCKS) {
-            runCatching {
-                val ip = proxyIp
-                val port = proxyPort
-                if (!TextUtils.isEmpty(ip) && isValidInetPort(port)) {
-                    val inetAddress = InetAddress.getByName(ip)
-                    val socketAddress = InetSocketAddress(inetAddress, port)
-                    return listOf(
-                        Proxy(
-                            if (type == TYPE_HTTP) Proxy.Type.HTTP else Proxy.Type.SOCKS,
-                            socketAddress,
-                        ),
-                    )
-                }
-            }.onFailure {
-                ExceptionUtils.throwIfFatal(it)
-                it.printStackTrace()
-            }
+        selectConfiguredProxy(proxyType, proxyIp, proxyPort, ::resolveSocksHost)?.let {
+            return listOf(it)
         }
         return delegation?.select(uri) ?: alternative!!.select(uri)
     }
 
     override fun connectFailed(uri: URI, sa: SocketAddress, ioe: IOException) {
-        delegation?.select(uri)
+        delegation?.connectFailed(uri, sa, ioe)
     }
 
     private class NullProxySelector : ProxySelector() {
@@ -86,5 +70,38 @@ class EhProxySelector internal constructor() : ProxySelector() {
         const val TYPE_SYSTEM = 1
         const val TYPE_HTTP = 2
         const val TYPE_SOCKS = 3
+
+        internal fun selectConfiguredProxy(
+            type: Int,
+            rawIp: String?,
+            port: Int,
+            socksHostResolver: (String) -> InetAddress = ::resolveSocksHost,
+        ): Proxy? {
+            if (type != TYPE_HTTP && type != TYPE_SOCKS) return null
+            val ip = rawIp?.trim()
+            if (ip.isNullOrEmpty() || !isValidInetPort(port)) return null
+            if (type == TYPE_HTTP) {
+                return Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(ip, port))
+            }
+            val socketAddress = runCatching {
+                val address = if (InetValidator.isValidInet4Address(ip) || ip.contains(':')) {
+                    InetAddress.getByName(ip)
+                } else {
+                    socksHostResolver(ip)
+                }
+                InetSocketAddress(address, port)
+            }.getOrElse {
+                ExceptionUtils.throwIfFatal(it)
+                InetSocketAddress.createUnresolved(ip, port)
+            }
+            return Proxy(Proxy.Type.SOCKS, socketAddress)
+        }
+
+        private fun resolveSocksHost(host: String): InetAddress = runCatching {
+            EhDns.lookupBootstrap(host).firstOrNull()
+        }.getOrElse {
+            ExceptionUtils.throwIfFatal(it)
+            null
+        } ?: InetAddress.getByName(host)
     }
 }

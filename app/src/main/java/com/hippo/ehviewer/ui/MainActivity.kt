@@ -23,9 +23,6 @@ import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState
 import android.content.res.Configuration
 import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -116,28 +113,7 @@ class MainActivity :
                 }
             }
         }
-    private val mNetworkCallback =
-        object : ConnectivityManager.NetworkCallback() {
-            private val TAG = "mNetworkCallback"
-            override fun onAvailable(network: Network) {
-                Log.d(TAG, "onAvailable: $network")
-                connectivityManager.bindProcessToNetwork(network)
-                availableNetworks.add(network)
-            }
-            override fun onLost(network: Network) {
-                Log.d(TAG, "onLost: $network")
-                val activeNetwork = availableNetworks.last()
-                availableNetworks.remove(network)
-                if (network == activeNetwork) {
-                    connectivityManager.bindProcessToNetwork(
-                        availableNetworks.takeIf { it.isNotEmpty() }?.last(),
-                    )
-                }
-            }
-        }
     private lateinit var connectivityManager: ConnectivityManager
-    private var mNetworkCallbackRegistered = false
-    private val availableNetworks: MutableList<Network> = mutableListOf()
     private var mSnackBar: CoordinatorLayout? = null
     private var mDrawerLayout: DrawerLayout? = null
     private var mStageLayout: EhStageLayout? = null
@@ -259,9 +235,6 @@ class MainActivity :
 
     override fun onCreate2(savedInstanceState: Bundle?) {
         connectivityManager = getSystemService()!!
-        if (Settings.dF && Settings.bypassVpn) {
-            bypassVpn()
-        }
         setContentView(R.layout.activity_main)
         mSnackBar = ViewUtils.`$$`(this, R.id.snackbar) as CoordinatorLayout
         mStageLayout = ViewUtils.`$$`(this, R.id.fragment_container) as EhStageLayout
@@ -342,20 +315,6 @@ class MainActivity :
             }
         } else {
             onRestore(savedInstanceState)
-        }
-    }
-
-    private fun bypassVpn() {
-        val network = connectivityManager.activeNetwork
-        val capabilities = connectivityManager.getNetworkCapabilities(network)
-        capabilities?.let {
-            if (it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                val builder = NetworkRequest.Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_FOREGROUND)
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                connectivityManager.registerNetworkCallback(builder.build(), mNetworkCallback)
-                mNetworkCallbackRegistered = true
-            }
         }
     }
 
@@ -447,9 +406,6 @@ class MainActivity :
 
     override fun onDestroy() {
         super.onDestroy()
-        if (mNetworkCallbackRegistered) {
-            connectivityManager.unregisterNetworkCallback(mNetworkCallback)
-        }
         mDrawerLayout = null
         mNavView = null
         mRightDrawer = null

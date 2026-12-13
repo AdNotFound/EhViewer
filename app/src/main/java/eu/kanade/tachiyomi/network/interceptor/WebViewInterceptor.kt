@@ -30,6 +30,10 @@ abstract class WebViewInterceptor(protected val context: Context) : Interceptor 
 
     abstract fun intercept(chain: Interceptor.Chain, request: Request, response: Response): Response
 
+    protected fun ensureWebViewInitialized() {
+        initWebView
+    }
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val response = chain.proceed(request)
@@ -37,7 +41,7 @@ abstract class WebViewInterceptor(protected val context: Context) : Interceptor 
             return response
         }
 
-        initWebView
+        ensureWebViewInitialized()
 
         return intercept(chain, request, response)
     }

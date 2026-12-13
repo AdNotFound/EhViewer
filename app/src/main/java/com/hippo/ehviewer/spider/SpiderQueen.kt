@@ -626,6 +626,25 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             var skipHathKey: String? = null
             var originImageUrl: String? = null
             var forceHtml = false
+            suspend fun fetchPageViaHtml(): String {
+                var pageUrl = EhUrl.getPageUrl(mSpiderInfo.gid, index, pToken)
+                // Skipping H@H costs 50 points, only use it as last resort
+                if (skipHathKey != null) {
+                    pageUrl += if ("?" in pageUrl) {
+                        "&nl=$skipHathKey"
+                    } else {
+                        "?nl=$skipHathKey"
+                    }
+                }
+                return EhEngine.getGalleryPage(pageUrl, mSpiderInfo.gid, mSpiderInfo.token)
+                    .let { result ->
+                        check509(result.imageUrl)
+                        skipHathKey = result.skipHathKey
+                        originImageUrl = result.originImageUrl
+                        showKey = result.showKey
+                        result.imageUrl
+                    }
+            }
             runSuspendCatching {
                 repeat(3) { retries ->
                     var imageUrl: String? = null
@@ -634,24 +653,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                     showKeyLock.withLock {
                         localShowKey = showKey
                         if (localShowKey == null || forceHtml) {
-                            var pageUrl = EhUrl.getPageUrl(mSpiderInfo.gid, index, pToken)
-                            // Skipping H@H costs 50 points, only use it as last resort
-                            if (skipHathKey != null) {
-                                pageUrl += if ("?" in pageUrl) {
-                                    "&nl=$skipHathKey"
-                                } else {
-                                    "?nl=$skipHathKey"
-                                }
-                            }
-                            EhEngine.getGalleryPage(pageUrl, mSpiderInfo.gid, mSpiderInfo.token)
-                                .let { result ->
-                                    check509(result.imageUrl)
-                                    imageUrl = result.imageUrl
-                                    skipHathKey = result.skipHathKey
-                                    originImageUrl = result.originImageUrl
-                                    localShowKey = result.showKey
-                                    showKey = result.showKey
-                                }
+                            imageUrl = fetchPageViaHtml()
+                            localShowKey = showKey
                         }
                     }
 
@@ -664,14 +667,25 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                 localShowKey,
                                 previousPToken,
                             )
-                        }.getOrElse {
-                            forceHtml = true
-                            return@repeat
-                        }.let {
+                        }.onSuccess {
                             check509(it.imageUrl)
                             imageUrl = it.imageUrl
                             skipHathKey = it.skipHathKey
                             originImageUrl = it.originImageUrl
+                        }.onFailure {
+                            errorMessage = ExceptionUtils.getReadableString(it)
+                            forceHtml = true
+                            runSuspendCatching {
+                                showKeyLock.withLock {
+                                    imageUrl = fetchPageViaHtml()
+                                }
+                            }.onFailure { htmlError ->
+                                if (htmlError is QuotaExceededException || retries >= 2) {
+                                    throw htmlError
+                                }
+                                errorMessage = ExceptionUtils.getReadableString(htmlError)
+                                return@repeat
+                            }
                         }
                     }
 

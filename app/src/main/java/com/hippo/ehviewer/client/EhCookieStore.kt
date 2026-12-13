@@ -22,12 +22,13 @@ import com.hippo.network.CookieDatabase
 import com.hippo.network.CookieSet
 import com.hippo.util.launchIO
 import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Collections
 import java.util.regex.Pattern
 
@@ -35,7 +36,6 @@ import java.util.regex.Pattern
 object EhCookieStore : CookieJar {
     private val db: CookieDatabase = CookieDatabase(EhApplication.application, "okhttp3-cookie.db")
     private val map: MutableMap<String, CookieSet> = db.allCookies
-    private val updateLock = Mutex()
 
     suspend fun signOut() {
         clear()
@@ -65,22 +65,35 @@ object EhCookieStore : CookieJar {
         .expiresAt(Long.MAX_VALUE)
         .build()
 
-    fun loadForWebView(url: String, filter: (Cookie) -> Boolean) {
+    fun loadForWebView(
+        url: String,
+        filter: (Cookie) -> Boolean,
+        onComplete: () -> Unit = {},
+    ) {
+        val httpUrl = url.toHttpUrlOrNull()
+        if (httpUrl == null) {
+            onComplete()
+            return
+        }
         val cookieManager = CookieManager.getInstance()
-        cookieManager.removeAllCookies(null)
-        getCookies(url.toHttpUrl()).forEach {
-            if (filter(it)) {
-                cookieManager.setCookie(url, it.toString())
+        cookieManager.removeAllCookies {
+            getCookies(httpUrl).forEach {
+                if (filter(it)) {
+                    cookieManager.setCookie(url, it.toString())
+                }
             }
+            cookieManager.flush()
+            onComplete()
         }
     }
 
     fun saveFromWebView(url: String, filter: (Cookie) -> Boolean): Boolean {
+        val httpUrl = url.toHttpUrlOrNull() ?: return false
         val cookieManager = CookieManager.getInstance()
         val cookies = cookieManager.getCookie(url) ?: return false
         var saved = false
         cookies.split(';').forEach { header ->
-            Cookie.parse(url.toHttpUrl(), header.trim())?.let {
+            Cookie.parse(httpUrl, header.trim())?.let {
                 if (filter(it)) {
                     val persistentCookie = Cookie.Builder()
                         .name(it.name)
@@ -94,7 +107,7 @@ object EhCookieStore : CookieJar {
                             if (it.hostOnly) hostOnlyDomain(it.domain)
                         }
                         .build()
-                    launchIO { addCookie(persistentCookie) }
+                    addCookieInMemory(persistentCookie)
                     saved = true
                 }
             }
@@ -149,9 +162,19 @@ object EhCookieStore : CookieJar {
         addCookie(deletedCookie)
     }
 
-    @Synchronized
     fun addCookie(cookie: Cookie) {
-        // For cookie database
+        val (toAdd, toUpdate, toRemove) = synchronized(this) { updateMapLocked(cookie) }
+        persistCookieOp(toAdd, toUpdate, toRemove)
+    }
+
+    private fun addCookieInMemory(cookie: Cookie) {
+        val (toAdd, toUpdate, toRemove) = synchronized(this) { updateMapLocked(cookie) }
+        if (toAdd != null || toUpdate != null || toRemove != null) {
+            launchIO { persistCookieOp(toAdd, toUpdate, toRemove) }
+        }
+    }
+
+    private fun updateMapLocked(cookie: Cookie): Triple<Cookie?, Cookie?, Cookie?> {
         var toAdd: Cookie? = null
         var toUpdate: Cookie? = null
         var toRemove: Cookie? = null
@@ -178,6 +201,10 @@ object EhCookieStore : CookieJar {
                 toUpdate = null
             }
         }
+        return Triple(toAdd, toUpdate, toRemove)
+    }
+
+    private fun persistCookieOp(toAdd: Cookie?, toUpdate: Cookie?, toRemove: Cookie?) {
         if (toRemove != null) {
             db.remove(toRemove)
         }
@@ -247,8 +274,10 @@ object EhCookieStore : CookieJar {
      * Remove all cookies in this `CookieRepository`.
      */
     suspend fun clear() {
-        updateLock.withLock {
+        synchronized(this) {
             map.clear()
+        }
+        withContext(Dispatchers.IO) {
             db.clear()
         }
     }

@@ -272,25 +272,35 @@ public class Hosts {
      * Gets a InetAddress with the host.
      */
     @Nullable
-    public List<InetAddress> get(String host) {
+    public synchronized List<InetAddress> get(String host) {
         if (!isValidHost(host)) {
             return null;
         }
         try (Cursor cursor = db.rawQuery("SELECT * FROM " + TABLE_HOSTS + " WHERE " + COLUMN_HOST + " = ?;", new String[]{host})) {
             if (cursor.moveToNext()) {
-                String[] ips = SqlUtils.getString(cursor, COLUMN_IP, null).split("\\+");
+                String rawIp = SqlUtils.getString(cursor, COLUMN_IP, null);
+                if (rawIp == null || rawIp.isEmpty()) {
+                    return null;
+                }
+                String[] ips = rawIp.split("\\+");
                 List<InetAddress> addresses = new ArrayList<>();
                 for (String ip : ips) {
-                    addresses.add(toInetAddress(host, ip));
+                    InetAddress address = toInetAddress(host, ip);
+                    if (address != null) {
+                        addresses.add(address);
+                    }
                 }
-                return addresses;
+                return addresses.isEmpty() ? null : addresses;
             } else {
                 return null;
             }
         }
     }
 
-    public boolean contains(String host) {
+    public synchronized boolean contains(String host) {
+        if (!isValidHost(host)) {
+            return false;
+        }
         try (Cursor cursor = db.rawQuery("SELECT * FROM " + TABLE_HOSTS + " WHERE " + COLUMN_HOST + " = ?;", new String[]{host})) {
             return cursor.moveToNext();
         }
@@ -299,7 +309,7 @@ public class Hosts {
     /**
      * Puts the host-ip pair into this hosts.
      */
-    public boolean put(String host, String ip) {
+    public synchronized boolean put(String host, String ip) {
         if (!isValidHost(host) || !isValidIp(ip)) {
             return false;
         }
@@ -320,14 +330,14 @@ public class Hosts {
     /**
      * Puts delete the entry with the host.
      */
-    public void delete(String host) {
+    public synchronized void delete(String host) {
         db.delete(TABLE_HOSTS, COLUMN_HOST + " = ?", new String[]{host});
     }
 
     /**
      * Get all data from this host.
      */
-    public List<Pair<String, String>> getAll() {
+    public synchronized List<Pair<String, String>> getAll() {
         List<Pair<String, String>> result = new ArrayList<>();
 
         try (Cursor cursor = db.rawQuery("SELECT * FROM " + TABLE_HOSTS + ";", null)) {

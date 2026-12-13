@@ -21,17 +21,20 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.Settings
-import com.hippo.ehviewer.client.EhCookieStore
+import com.hippo.ehviewer.client.EhDns
 import com.hippo.util.launchIO
 import com.hippo.util.withUIContext
 import kotlinx.coroutines.DelicateCoroutinesApi
-import okhttp3.Cookie
 import okhttp3.FormBody
-import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
+import java.lang.ref.WeakReference
 import java.net.URLDecoder
+import java.util.Locale
 
-class SniBypassInterface(private val webView: WebView) {
+class SniBypassInterface(webView: WebView) {
+    private val webViewRef = WeakReference(webView)
+
     companion object {
         private val ALLOWED_HOSTS = setOf(
             "e-hentai.org",
@@ -46,19 +49,12 @@ class SniBypassInterface(private val webView: WebView) {
     fun postForm(url: String, formData: String) {
         launchIO {
             try {
-                val httpUrl = url.toHttpUrl()
-                if (httpUrl.host !in ALLOWED_HOSTS) return@launchIO
+                val httpUrl = url.toHttpUrlOrNull() ?: return@launchIO
+                val host = httpUrl.host.lowercase(Locale.US)
+                if (host !in ALLOWED_HOSTS && !EhDns.isInHosts(host)) return@launchIO
 
-                // Sync cookies from WebView to OkHttp
                 val cookieManager = CookieManager.getInstance()
-                val webViewCookies = cookieManager.getCookie(url)
-                if (!webViewCookies.isNullOrEmpty()) {
-                    webViewCookies.split(";").forEach {
-                        Cookie.parse(httpUrl, it.trim())?.let { cookie ->
-                            EhCookieStore.addCookie(cookie)
-                        }
-                    }
-                }
+                val cookieHeader = EhWebViewClientHelper.buildRequestCookieHeader(httpUrl, cookieManager)
 
                 val formBodyBuilder = FormBody.Builder()
                 formData.split("&").forEach { pair ->
@@ -71,27 +67,27 @@ class SniBypassInterface(private val webView: WebView) {
                 }
 
                 val request = Request.Builder()
-                    .url(url)
+                    .url(httpUrl)
                     .header("User-Agent", Settings.userAgent)
                     .header("Referer", url)
+                    .apply {
+                        if (!cookieHeader.isNullOrEmpty()) {
+                            header("Cookie", cookieHeader)
+                        }
+                    }
                     .post(formBodyBuilder.build())
                     .build()
 
-                val response = EhApplication.okHttpClient.newCall(request).execute()
-                val finalUrl = response.request.url.toString()
+                EhApplication.webViewOkHttpClient.newCall(request).execute().use { response ->
+                    val finalUrl = response.request.url.toString()
+                    EhWebViewClientHelper.syncResponseCookies(response, cookieManager)
+                    val contentType = response.body.contentType()?.let { "${it.type}/${it.subtype}" } ?: "text/html"
+                    val encoding = response.body.contentType()?.charset()?.name() ?: "UTF-8"
+                    val bodyString = response.body.string()
 
-                // Sync cookies from OkHttp CookieJar to WebView CookieManager
-                val finalHttpUrl = finalUrl.toHttpUrl()
-                val cookies = EhCookieStore.getCookies(finalHttpUrl)
-                cookies.forEach { cookie ->
-                    cookieManager.setCookie(finalUrl, cookie.toString())
-                }
-                cookieManager.flush()
-
-                val bodyString = response.body.string()
-
-                withUIContext {
-                    webView.loadDataWithBaseURL(finalUrl, bodyString, "text/html", "UTF-8", finalUrl)
+                    withUIContext {
+                        webViewRef.get()?.loadDataWithBaseURL(finalUrl, bodyString, contentType, encoding, finalUrl)
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()

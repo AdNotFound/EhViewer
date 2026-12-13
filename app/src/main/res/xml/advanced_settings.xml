@@ -105,7 +105,7 @@
         app:iconSpaceReserved="false" />
 
     <SwitchPreferenceCompat
-        android:defaultValue="true"
+        android:defaultValue="false"
         android:key="bypass_vpn"
         android:summary="@string/settings_advanced_bypass_vpn_summary"
         android:title="@string/settings_advanced_bypass_vpn_title"

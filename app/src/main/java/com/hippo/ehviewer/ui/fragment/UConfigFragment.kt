@@ -74,7 +74,11 @@ class UConfigFragment : BaseFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         progress!!.visibility = View.VISIBLE
-        webView!!.loadUrl(url)
+        EhCookieStore.loadForWebView(url, filter = { true }) {
+            if (isAdded) {
+                webView?.loadUrl(url)
+            }
+        }
         showTip(R.string.apply_tip, BaseScene.LENGTH_LONG)
         requireActivity().addMenuProvider(
             object : MenuProvider {
@@ -95,22 +99,6 @@ class UConfigFragment : BaseFragment() {
             viewLifecycleOwner,
             Lifecycle.State.RESUMED,
         )
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        // http://stackoverflow.com/questions/32284642/how-to-handle-an-uncatched-exception
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.flush()
-        cookieManager.removeAllCookies(null)
-        cookieManager.removeSessionCookies(null)
-
-        // Copy cookies from okhttp cookie store to CookieManager
-        val store = EhCookieStore
-        for (cookie in store.getCookies(url.toHttpUrl())) {
-            cookieManager.setCookie(url, cookie.toString())
-        }
     }
 
     private fun apply() {
