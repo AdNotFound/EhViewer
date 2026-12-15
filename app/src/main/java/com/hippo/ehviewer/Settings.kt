@@ -277,6 +277,8 @@ object Settings {
     private const val DEFAULT_FAV_COUNT = 0
     private const val KEY_RECENT_FAV_CAT = "recent_fav_cat"
     private const val DEFAULT_RECENT_FAV_CAT = FavListUrlBuilder.FAV_CAT_ALL
+    private const val KEY_FAV_DRAWER_QUICK_SEARCH = "fav_drawer_quick_search"
+    private const val DEFAULT_FAV_DRAWER_QUICK_SEARCH = false
 
     // -1 for local, 0 - 9 for cloud favorite, other for no default fav slot
     const val INVALID_DEFAULT_FAV_SLOT = -2
@@ -1075,6 +1077,12 @@ object Settings {
         get() = getInt(KEY_RECENT_FAV_CAT, DEFAULT_RECENT_FAV_CAT)
     fun putRecentFavCat(value: Int) {
         putInt(KEY_RECENT_FAV_CAT, value)
+    }
+
+    val favDrawerQuickSearch: Boolean
+        get() = getBoolean(KEY_FAV_DRAWER_QUICK_SEARCH, DEFAULT_FAV_DRAWER_QUICK_SEARCH)
+    fun putFavDrawerQuickSearch(value: Boolean) {
+        putBoolean(KEY_FAV_DRAWER_QUICK_SEARCH, value)
     }
 
     var savedCategory: Int

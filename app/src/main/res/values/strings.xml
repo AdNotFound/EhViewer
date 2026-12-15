@@ -812,4 +812,5 @@
     <string name="ui_last_page">Go to last page</string>
     <string name="ui_end_selection">Exit selection mode</string>
     <string name="ui_close_actions">Close actions</string>
+    <string name="favorites_quick_search_empty">No quick searches yet. Search to save frequent keywords.</string>
 </resources>

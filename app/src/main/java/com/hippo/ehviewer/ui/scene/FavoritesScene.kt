@@ -23,6 +23,8 @@ import android.content.res.Resources
 import android.net.Uri
 import android.os.Bundle
 import android.text.TextUtils
+import android.view.ContextThemeWrapper
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -30,12 +32,15 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.Toolbar
 import androidx.core.util.size
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.drawerlayout.widget.DrawerLayout
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.datepicker.CalendarConstraints
@@ -65,9 +70,13 @@ import com.hippo.ehviewer.client.parser.FavoritesParser
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.widget.GalleryInfoContentHelper
 import com.hippo.ehviewer.widget.SearchBar
+import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.scene.Announcer
 import com.hippo.util.getParcelableCompat
+import com.hippo.util.launchIO
 import com.hippo.util.toEpochMillis
+import com.hippo.util.withUIContext
+import com.hippo.view.ViewTransition
 import com.hippo.widget.ContentLayout
 import com.hippo.widget.FabLayout
 import com.hippo.widget.FabLayout.OnClickFabListener
@@ -83,6 +92,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.todayIn
 import rikka.core.res.resolveColor
+import rikka.preference.simplemenu.SimpleMenuPopupWindow
 import kotlin.time.Clock
 
 @SuppressLint("NotifyDataSetChanged", "RtlHardcoded")
@@ -108,6 +118,16 @@ class FavoritesScene :
     private var mActionFabDrawable: AddDeleteDrawable? = null
     private var mDrawerLayout: DrawerLayout? = null
     private var mDrawerAdapter: FavDrawerAdapter? = null
+    private var mQsDrawerAdapter: QsDrawerAdapter? = null
+    private var mQuickSearchList: MutableList<QuickSearch> = ArrayList()
+    private var mItemTouchHelper: ItemTouchHelper? = null
+    private var mDrawerViewTransition: ViewTransition? = null
+    private var mDrawerToolbar: Toolbar? = null
+    private var mDrawerTitleView: TextView? = null
+    private var mDrawerRecyclerView: EasyRecyclerView? = null
+    private var mDrawerQuickSearch = false
+    private var mPrevFavCat: Int? = null
+    private var mPrevKeyword: String? = null
     private var mClient: EhClient? = null
     private var mFavCatArray: Array<String>? = Settings.favCat
     private var mFavCountArray: IntArray? = Settings.favCount
@@ -161,6 +181,7 @@ class FavoritesScene :
         mUrlBuilder = FavListUrlBuilder()
         mUrlBuilder!!.favCat = Settings.recentFavCat
         mSearchMode = false
+        mDrawerQuickSearch = Settings.favDrawerQuickSearch
     }
 
     private fun onRestore(savedInstanceState: Bundle) {
@@ -171,6 +192,13 @@ class FavoritesScene :
         mSearchMode = savedInstanceState.getBoolean(KEY_SEARCH_MODE)
         mHasFirstRefresh = savedInstanceState.getBoolean(KEY_HAS_FIRST_REFRESH)
         mFavCountArray = savedInstanceState.getIntArray(KEY_FAV_COUNT_ARRAY)
+        mDrawerQuickSearch = savedInstanceState.getBoolean(KEY_DRAWER_QUICK_SEARCH, Settings.favDrawerQuickSearch)
+        mPrevFavCat = if (savedInstanceState.containsKey(KEY_PREV_FAV_CAT)) {
+            savedInstanceState.getInt(KEY_PREV_FAV_CAT)
+        } else {
+            null
+        }
+        mPrevKeyword = savedInstanceState.getString(KEY_PREV_KEYWORD)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -184,6 +212,9 @@ class FavoritesScene :
         outState.putParcelable(KEY_URL_BUILDER, mUrlBuilder)
         outState.putBoolean(KEY_SEARCH_MODE, mSearchMode)
         outState.putIntArray(KEY_FAV_COUNT_ARRAY, mFavCountArray)
+        outState.putBoolean(KEY_DRAWER_QUICK_SEARCH, mDrawerQuickSearch)
+        mPrevFavCat?.let { outState.putInt(KEY_PREV_FAV_CAT, it) }
+        outState.putString(KEY_PREV_KEYWORD, mPrevKeyword)
     }
 
     override fun onDestroy() {
@@ -353,6 +384,7 @@ class FavoritesScene :
         mOldKeyword = null
     }
 
+    @SuppressLint("RestrictedApi")
     override fun onCreateDrawerView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -361,32 +393,89 @@ class FavoritesScene :
         val view = inflater.inflate(R.layout.drawer_list_rv, container, false)
         val context = requireContext()
         val toolbar = ViewUtils.`$$`(view, R.id.toolbar) as Toolbar
-        toolbar.setTitle(R.string.collections)
-        toolbar.inflateMenu(R.menu.drawer_favorites)
-        toolbar.setOnMenuItemClickListener { item: MenuItem ->
-            val id = item.itemId
-            if (id == R.id.action_default_favorites_slot) {
-                val items = arrayOfNulls<String>(12)
-                items[0] = getString(R.string.let_me_select)
-                items[1] = getString(R.string.local_favorites)
-                val favCat = Settings.favCat
-                System.arraycopy(favCat, 0, items, 2, 10)
-                AlertDialog.Builder(context)
-                    .setTitle(R.string.default_favorites_collection)
-                    .setItems(items) { _: DialogInterface?, which: Int ->
-                        Settings.putDefaultFavSlot(
-                            which - 2,
-                        )
-                        if (which == 0) {
-                            Settings.putNeverAddFavNotes(false)
-                        }
+        mDrawerToolbar = toolbar
+        val titleView = TextView(toolbar.context).apply {
+            setTextAppearance(androidx.appcompat.R.style.TextAppearance_Widget_AppCompat_Toolbar_Title)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = LayoutUtils.dp2pix(context, 4f)
+            val dropDownDrawable = AppCompatResources.getDrawable(toolbar.context, R.drawable.v_arrow_drop_down)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, dropDownDrawable, null)
+        }
+        toolbar.addView(
+            titleView,
+            Toolbar.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL,
+            ),
+        )
+        mDrawerTitleView = titleView
+        toolbar.setOnClickListener {
+            val popupContext = ContextThemeWrapper(
+                context,
+                rikka.preference.simplemenu.R.style.ThemeOverlay_Preference_SimpleMenuPreference_PopupMenu,
+            )
+            SimpleMenuPopupWindow(popupContext).apply {
+                setEntries(
+                    arrayOf(
+                        getString(R.string.collections),
+                        getString(R.string.quick_search),
+                    ),
+                )
+                setSelectedIndex(if (mDrawerQuickSearch) 1 else 0)
+                setOnItemClickListener { which ->
+                    val quickSearch = which == 1
+                    if (quickSearch != mDrawerQuickSearch) {
+                        mDrawerQuickSearch = quickSearch
+                        Settings.putFavDrawerQuickSearch(quickSearch)
+                        updateDrawerMode()
                     }
-                    .show()
-                return@setOnMenuItemClickListener true
+                }
+                show(toolbar, toolbar.parent as View, titleView.left)
             }
-            false
+        }
+        toolbar.setOnMenuItemClickListener { item: MenuItem ->
+            when (item.itemId) {
+                R.id.action_default_favorites_slot -> {
+                    val items = arrayOfNulls<String>(12)
+                    items[0] = getString(R.string.let_me_select)
+                    items[1] = getString(R.string.local_favorites)
+                    val favCat = Settings.favCat
+                    System.arraycopy(favCat, 0, items, 2, 10)
+                    AlertDialog.Builder(context)
+                        .setTitle(R.string.default_favorites_collection)
+                        .setItems(items) { _: DialogInterface?, which: Int ->
+                            Settings.putDefaultFavSlot(
+                                which - 2,
+                            )
+                            if (which == 0) {
+                                Settings.putNeverAddFavNotes(false)
+                            }
+                        }
+                        .show()
+                    true
+                }
+
+                R.id.action_add -> {
+                    showFavoritesAddQuickSearchDialog()
+                    true
+                }
+
+                R.id.action_help -> {
+                    QuickSearchDrawerHelper.showTipDialog(context)
+                    true
+                }
+
+                else -> false
+            }
         }
         val recyclerView = view.findViewById<EasyRecyclerView>(R.id.recycler_view_drawer)
+        mDrawerRecyclerView = recyclerView
+        val tip = ViewUtils.`$$`(view, R.id.tip) as TextView
+        tip.setText(R.string.favorites_quick_search_empty)
+        mDrawerViewTransition = ViewTransition(recyclerView, tip)
         recyclerView.layoutManager = LinearLayoutManager(context)
         val decoration = LinearDividerItemDecoration(
             LinearDividerItemDecoration.VERTICAL,
@@ -396,13 +485,113 @@ class FavoritesScene :
         decoration.setShowLastDivider(true)
         recyclerView.addItemDecoration(decoration)
         mDrawerAdapter = FavDrawerAdapter(inflater)
-        recyclerView.adapter = mDrawerAdapter
+        mQsDrawerAdapter = QsDrawerAdapter(inflater).apply {
+            setHasStableIds(true)
+        }
+        mItemTouchHelper = ItemTouchHelper(
+            QuickSearchItemTouchHelperCallback(
+                lifecycleScope = lifecycleScope,
+                quickSearchList = { mQuickSearchList },
+                adapter = mQsDrawerAdapter!!,
+            ),
+        )
+        updateDrawerMode()
+        lifecycleScope.launchIO {
+            mQuickSearchList = EhDB.allQuickSearch.toMutableList()
+            withUIContext {
+                if (mDrawerQuickSearch) {
+                    mQsDrawerAdapter?.notifyDataSetChanged()
+                    updateDrawerEmptyState(false)
+                }
+            }
+        }
         return view
+    }
+
+    private fun updateDrawerMode() {
+        val toolbar = mDrawerToolbar ?: return
+        val recyclerView = mDrawerRecyclerView ?: return
+        mDrawerTitleView?.setText(
+            if (mDrawerQuickSearch) R.string.quick_search else R.string.collections,
+        )
+        toolbar.menu.clear()
+        toolbar.inflateMenu(
+            if (mDrawerQuickSearch) R.menu.drawer_gallery_list else R.menu.drawer_favorites,
+        )
+        if (mDrawerQuickSearch) {
+            recyclerView.adapter = mQsDrawerAdapter
+            mItemTouchHelper?.attachToRecyclerView(recyclerView)
+        } else {
+            mItemTouchHelper?.attachToRecyclerView(null)
+            recyclerView.adapter = mDrawerAdapter
+        }
+        updateDrawerEmptyState(false)
+    }
+
+    private fun updateDrawerEmptyState(animation: Boolean) {
+        val showEmpty = mDrawerQuickSearch && mQuickSearchList.isEmpty()
+        mDrawerViewTransition?.showView(if (showEmpty) 1 else 0, animation)
+    }
+
+    private fun showFavoritesAddQuickSearchDialog() {
+        val context = context ?: return
+        val urlBuilder = mUrlBuilder ?: return
+        val keyword = urlBuilder.keyword
+        val gi = mHelper?.getDataAtEx(0)
+        val next = if (gi != null) "@" + (gi.gid + 1) else null
+        for (q in mQuickSearchList) {
+            if (q.keyword == keyword && !keyword.isNullOrEmpty()) {
+                val i = q.name!!.lastIndexOf("@")
+                if (i != -1 && q.name!!.substring(i) == next) {
+                    showTip(getString(R.string.duplicate_quick_search, q.name), LENGTH_LONG)
+                    return
+                }
+            }
+        }
+        QuickSearchDrawerHelper.showAddDialog(
+            context = context,
+            lifecycleScope = lifecycleScope,
+            quickSearchList = mQuickSearchList,
+            initialName = keyword ?: "",
+            nextSuffix = next,
+            createQuickSearch = { name ->
+                QuickSearch().apply {
+                    this.name = name
+                    this.keyword = keyword ?: name.substringBefore("@")
+                }
+            },
+            onAdded = { index ->
+                mQsDrawerAdapter?.notifyItemInserted(index)
+                updateDrawerEmptyState(true)
+            },
+        )
+    }
+
+    private fun executeQuickSearch(quickSearch: QuickSearch) {
+        if (mUrlBuilder == null || mHelper == null) {
+            return
+        }
+        if (mPrevFavCat == null) {
+            mPrevFavCat = mUrlBuilder!!.favCat
+            mPrevKeyword = mUrlBuilder!!.keyword
+        }
+        exitSearchMode()
+        mUrlBuilder!!.keyword = quickSearch.keyword
+        updateSearchBar()
+        updateJumpFab()
+        mHelper!!.refresh()
+        closeDrawer(GravityCompat.END)
     }
 
     override fun onDestroyDrawerView() {
         super.onDestroyDrawerView()
         mDrawerAdapter = null
+        mQsDrawerAdapter = null
+        mItemTouchHelper = null
+        mDrawerViewTransition = null
+        mDrawerToolbar = null
+        mDrawerTitleView = null
+        mDrawerRecyclerView = null
     }
 
     override fun onBackPressed() {
@@ -412,6 +601,14 @@ class FavoritesScene :
             mFabLayout!!.toggle()
         } else if (mSearchMode) {
             exitSearchMode()
+        } else if (mPrevFavCat != null && mUrlBuilder != null && mHelper != null) {
+            mUrlBuilder!!.favCat = mPrevFavCat!!
+            mUrlBuilder!!.keyword = mPrevKeyword
+            mPrevFavCat = null
+            mPrevKeyword = null
+            updateSearchBar()
+            updateJumpFab()
+            mHelper!!.refresh()
         } else {
             finish()
         }
@@ -448,6 +645,8 @@ class FavoritesScene :
                 return true
             }
             exitSearchMode()
+            mPrevFavCat = null
+            mPrevKeyword = null
             mUrlBuilder!!.keyword = null
             mUrlBuilder!!.favCat = newFavCat
             updateSearchBar()
@@ -549,6 +748,8 @@ class FavoritesScene :
             return
         }
         exitSearchMode()
+        mPrevFavCat = null
+        mPrevKeyword = null
         mUrlBuilder!!.keyword = query
         updateSearchBar()
         mHelper!!.refresh()
@@ -1169,11 +1370,69 @@ class FavoritesScene :
         }
     }
 
+    private inner class QsDrawerAdapter(
+        private val mInflater: LayoutInflater,
+    ) : RecyclerView.Adapter<QuickSearchDrawerHolder>() {
+        override fun onCreateViewHolder(
+            parent: ViewGroup,
+            viewType: Int,
+        ): QuickSearchDrawerHolder {
+            val holder = QuickSearchDrawerHolder(
+                mInflater.inflate(R.layout.item_drawer_list, parent, false),
+            ) { mItemTouchHelper }
+            holder.itemView.setOnClickListener {
+                val position = holder.bindingAdapterPosition
+                if (position == RecyclerView.NO_POSITION) {
+                    return@setOnClickListener
+                }
+                executeQuickSearch(mQuickSearchList[position])
+            }
+            holder.itemView.setOnLongClickListener {
+                val index = holder.bindingAdapterPosition
+                if (index == RecyclerView.NO_POSITION) {
+                    return@setOnLongClickListener true
+                }
+                val quickSearch = mQuickSearchList[index]
+                val popupMenu = PopupMenu(requireContext(), holder.option)
+                popupMenu.inflate(R.menu.quicksearch_option)
+                popupMenu.setOnMenuItemClickListener { item ->
+                    if (item.itemId == R.id.menu_qs_remove) {
+                        QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
+                            mQuickSearchList.removeAt(index)
+                            notifyItemRemoved(index)
+                            updateDrawerEmptyState(true)
+                            lifecycleScope.launchIO {
+                                EhDB.deleteQuickSearch(quickSearch)
+                            }
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+                popupMenu.show()
+                true
+            }
+            return holder
+        }
+
+        override fun onBindViewHolder(holder: QuickSearchDrawerHolder, position: Int) {
+            holder.key.text = mQuickSearchList[position].name
+        }
+
+        override fun getItemId(position: Int): Long = mQuickSearchList[position].id ?: position.toLong()
+
+        override fun getItemCount(): Int = mQuickSearchList.size
+    }
+
     companion object {
         private const val ANIMATE_TIME = 300L
         private const val KEY_URL_BUILDER = "url_builder"
         private const val KEY_SEARCH_MODE = "search_mode"
         private const val KEY_HAS_FIRST_REFRESH = "has_first_refresh"
         private const val KEY_FAV_COUNT_ARRAY = "fav_count_array"
+        private const val KEY_DRAWER_QUICK_SEARCH = "drawer_quick_search"
+        private const val KEY_PREV_FAV_CAT = "prev_fav_cat"
+        private const val KEY_PREV_KEYWORD = "prev_keyword"
     }
 }

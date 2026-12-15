@@ -736,4 +736,5 @@
     <string name="ui_last_page">前往最后一页</string>
     <string name="ui_end_selection">退出多选</string>
     <string name="ui_close_actions">收起操作菜单</string>
+    <string name="favorites_quick_search_empty">暂无快速搜索，搜索后可保存常用关键词</string>
 </resources>

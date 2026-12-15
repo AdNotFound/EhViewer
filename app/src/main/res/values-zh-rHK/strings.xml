@@ -709,4 +709,5 @@
     <string name="ui_last_page">前往最後一頁</string>
     <string name="ui_end_selection">結束多選</string>
     <string name="ui_close_actions">收合操作選單</string>
+    <string name="favorites_quick_search_empty">暫無快速搜尋，搜尋後可儲存常用關鍵字</string>
 </resources>
