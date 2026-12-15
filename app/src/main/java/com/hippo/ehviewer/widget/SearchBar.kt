@@ -539,7 +539,7 @@ class SearchBar @JvmOverloads constructor(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        if (mListContainer.isVisible && (!mInAnimation || mHeight == 0)) {
+        if (mListContainer.isVisible) {
             mWidth = right - left
             mHeight = bottom - top
         }
