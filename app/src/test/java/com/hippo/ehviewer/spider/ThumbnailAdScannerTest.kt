@@ -309,4 +309,58 @@ class ThumbnailAdScannerTest {
         )
         assertFalse(ThumbnailAdScanner.canClip(outOfBoundsPreview, spriteWidth, spriteHeight))
     }
+
+    @Test
+    fun testInferInitialPreviewPerPageRespectsCachedFirstPageCount() {
+        val emptyMap = emptyMap<Int, GalleryPreview>()
+        assertEquals(40, ThumbnailAdScanner.inferInitialPreviewPerPage(0, emptyMap))
+        assertEquals(20, ThumbnailAdScanner.inferInitialPreviewPerPage(20, emptyMap))
+
+        val cached20 = (0 until 20).associateWith { GalleryPreview(position = it) }
+        assertEquals(20, ThumbnailAdScanner.inferInitialPreviewPerPage(40, cached20))
+
+        val cached40 = (0 until 40).associateWith { GalleryPreview(position = it) }
+        assertEquals(40, ThumbnailAdScanner.inferInitialPreviewPerPage(40, cached40))
+    }
+
+    @Test
+    fun testShouldUpdatePreviewPerPageIgnoresPartialLastPage() {
+        // Non-last page with size 20 updates assumed ppp=40 to 20.
+        assertTrue(
+            ThumbnailAdScanner.shouldUpdatePreviewPerPage(
+                previewPage = 0,
+                totalPreviewPages = 3,
+                actualSize = 20,
+                currentPpp = 40,
+            ),
+        )
+
+        // Partial last page (e.g. 5 items out of 45) must NOT corrupt ppp=40 to 5.
+        assertFalse(
+            ThumbnailAdScanner.shouldUpdatePreviewPerPage(
+                previewPage = 1,
+                totalPreviewPages = 2,
+                actualSize = 5,
+                currentPpp = 40,
+            ),
+        )
+
+        // Matching size or empty page does not trigger an update.
+        assertFalse(
+            ThumbnailAdScanner.shouldUpdatePreviewPerPage(
+                previewPage = 0,
+                totalPreviewPages = 3,
+                actualSize = 40,
+                currentPpp = 40,
+            ),
+        )
+        assertFalse(
+            ThumbnailAdScanner.shouldUpdatePreviewPerPage(
+                previewPage = 0,
+                totalPreviewPages = 3,
+                actualSize = 0,
+                currentPpp = 40,
+            ),
+        )
+    }
 }

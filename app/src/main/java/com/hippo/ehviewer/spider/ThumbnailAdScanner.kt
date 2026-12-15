@@ -106,47 +106,96 @@ object ThumbnailAdScanner {
         Log.d("AdBlockDebug", "scanGalleryPreviews: gid=$gid, targetIndices=$targetIndices, totalPages=$totalPages")
         if (targetIndices.isEmpty()) return@withContext
 
-        val cachedPreviews = if (token.isNotEmpty()) loadReaderPreviewCache(gid, token) else null
-        val previewMap = cachedPreviews?.toMutableMap() ?: mutableMapOf()
+        val previewMap = ensureTailPreviews(
+            gid = gid,
+            token = token,
+            targetIndices = targetIndices,
+            initialPreviewPerPage = previewPerPage,
+        )
+
+        scanTailPreviews(
+            context = context,
+            gid = gid,
+            token = token,
+            totalPages = totalPages,
+            targetIndices = targetIndices,
+            initialBlocked = initialState.blockedPages,
+            initialBypassed = effectiveBypassed,
+            previewMap = previewMap,
+            bypassPages = bypassPages,
+        )
+
+        deepCheckPrecedingCandidates(
+            context = context,
+            gid = gid,
+            token = token,
+            totalPages = totalPages,
+            previewMap = previewMap,
+            bypassPages = bypassPages,
+        )
+    }
+
+    private suspend fun ensureTailPreviews(
+        gid: Long,
+        token: String,
+        targetIndices: List<Int>,
+        initialPreviewPerPage: Int,
+    ): Map<Int, GalleryPreview> {
+        val previewMap = if (token.isNotEmpty()) {
+            loadReaderPreviewCache(gid, token)?.toMutableMap() ?: mutableMapOf()
+        } else {
+            mutableMapOf()
+        }
+        if (token.isEmpty()) return previewMap
 
         val missingIndices = targetIndices.filter { it !in previewMap }
-        if (missingIndices.isNotEmpty() && token.isNotEmpty()) {
-            var ppp = previewPerPage.takeIf { it > 0 } ?: 40
-            if (previewMap.isNotEmpty()) {
-                val page0Max = previewMap.keys.filter { it < 50 }.maxOrNull()
-                if (page0Max != null && page0Max in 19..20) {
-                    ppp = 20
-                }
-            }
-            val neededPreviewPages = missingIndices.map { it / ppp }.distinct().toMutableList()
-            var i = 0
-            while (i < neededPreviewPages.size) {
-                val previewPage = neededPreviewPages[i++]
-                runSuspendCatching {
-                    val previewSet = EhEngine.getPreviewSet(
-                        EhUrl.getGalleryDetailUrl(gid, token, previewPage, false),
-                    ).first
-                    val actualSize = previewSet.size()
-                    if (actualSize > 0 && actualSize != ppp) {
-                        ppp = actualSize
-                        val remainingMissing = targetIndices.filter { it !in previewMap }
-                        val newNeeded = remainingMissing.map { it / ppp }.distinct().filter { it !in neededPreviewPages }
-                        neededPreviewPages.addAll(newNeeded)
-                    }
-                    for (j in 0 until previewSet.size()) {
-                        val p = previewSet.getGalleryPreview(gid, j)
-                        previewMap[p.position] = p
-                    }
-                }.onFailure { it.printStackTrace() }
-            }
-            saveReaderPreviewCache(gid, token, previewMap)
-        }
+        if (missingIndices.isEmpty()) return previewMap
 
+        var ppp = inferInitialPreviewPerPage(initialPreviewPerPage, previewMap)
+        val neededPreviewPages = missingIndices.map { it / ppp }.distinct().toMutableList()
+        val fetchedPreviewPages = hashSetOf<Int>()
+        var i = 0
+        while (i < neededPreviewPages.size) {
+            val previewPage = neededPreviewPages[i++]
+            if (!fetchedPreviewPages.add(previewPage)) continue
+            runSuspendCatching {
+                val (previewSet, totalPreviewPages) = EhEngine.getPreviewSet(
+                    EhUrl.getGalleryDetailUrl(gid, token, previewPage, false),
+                )
+                for (j in 0 until previewSet.size()) {
+                    val preview = previewSet.getGalleryPreview(gid, j)
+                    previewMap[preview.position] = preview
+                }
+                val actualSize = previewSet.size()
+                if (shouldUpdatePreviewPerPage(previewPage, totalPreviewPages, actualSize, ppp)) {
+                    ppp = actualSize
+                    val remainingMissing = targetIndices.filter { it !in previewMap }
+                    for (page in remainingMissing.map { it / ppp }.distinct()) {
+                        if (page !in fetchedPreviewPages && page !in neededPreviewPages) {
+                            neededPreviewPages.add(page)
+                        }
+                    }
+                }
+            }.onFailure { it.printStackTrace() }
+        }
+        saveReaderPreviewCache(gid, token, previewMap)
+        return previewMap
+    }
+
+    private suspend fun scanTailPreviews(
+        context: Context,
+        gid: Long,
+        token: String,
+        totalPages: Int,
+        targetIndices: List<Int>,
+        initialBlocked: Set<Int>,
+        initialBypassed: Set<Int>,
+        previewMap: Map<Int, GalleryPreview>,
+        bypassPages: Set<Int>,
+    ) {
         for (index in targetIndices) {
             currentCoroutineContext().ensureActive()
-            val currentState = AdPageStateStore.loadSnapshot(gid)
-            val currentBypassed = currentState.bypassedPages + bypassPages
-            if (index in currentBypassed || index in currentState.blockedPages) continue
+            if (index in initialBypassed || index in initialBlocked) continue
             val preview = previewMap[index]
             if (preview == null) {
                 Log.d("AdBlockDebug", "scanGalleryPreviews: preview is null for page $index")
@@ -171,39 +220,45 @@ object ThumbnailAdScanner {
                 break
             }
         }
+    }
 
-        // Deep check candidates preceding tail ad clusters
+    private suspend fun deepCheckPrecedingCandidates(
+        context: Context,
+        gid: Long,
+        token: String,
+        totalPages: Int,
+        previewMap: Map<Int, GalleryPreview>,
+        bypassPages: Set<Int>,
+    ) {
+        if (token.isEmpty()) return
         val postScanState = AdPageStateStore.loadSnapshot(gid)
         val blockedNow = postScanState.blockedPages.toMutableSet()
         val bypassedNow = postScanState.bypassedPages + bypassPages
-        if (blockedNow.isNotEmpty() && token.isNotEmpty()) {
-            val minBlocked = blockedNow.filter { it >= maxOf(0, totalPages - 10) }.minOrNull()
-            if (minBlocked != null && minBlocked > 0) {
-                val candidates = ((minBlocked - 2).coerceAtLeast(0) until minBlocked)
-                    .filter { it !in blockedNow && it !in bypassedNow }
-                    .reversed()
-                for (candIndex in candidates) {
-                    currentCoroutineContext().ensureActive()
-                    if (candIndex in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) continue
-                    val p = previewMap[candIndex] ?: continue
-                    val isFullAd = verifyWithFullImage(context, gid, token, p)
-                    if (candIndex in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) continue
-                    if (isFullAd) {
-                        val blocked = blockTailAdsFrom(
-                            gid = gid,
-                            token = token,
-                            totalPages = totalPages,
-                            startAdIndex = candIndex,
-                            bypassPages = bypassPages,
-                        )
-                        if (blocked.isNotEmpty()) {
-                            Log.d("AdBlockDebug", "verifyWithFullImage: candidate page $candIndex confirmed as ad!")
-                            blockedNow.addAll(blocked)
-                        }
-                    } else {
-                        break
-                    }
-                }
+        if (blockedNow.isEmpty()) return
+
+        val minBlocked = blockedNow.filter { it >= maxOf(0, totalPages - 10) }.minOrNull() ?: return
+        if (minBlocked <= 0) return
+
+        val candidates = ((minBlocked - 2).coerceAtLeast(0) until minBlocked)
+            .filter { it !in blockedNow && it !in bypassedNow }
+            .reversed()
+        for (candIndex in candidates) {
+            currentCoroutineContext().ensureActive()
+            val preview = previewMap[candIndex] ?: continue
+            val isFullAd = verifyWithFullImage(context, gid, token, preview)
+            if (candIndex in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) continue
+            if (!isFullAd) break
+
+            val blocked = blockTailAdsFrom(
+                gid = gid,
+                token = token,
+                totalPages = totalPages,
+                startAdIndex = candIndex,
+                bypassPages = bypassPages,
+            )
+            if (blocked.isNotEmpty()) {
+                Log.d("AdBlockDebug", "verifyWithFullImage: candidate page $candIndex confirmed as ad!")
+                blockedNow.addAll(blocked)
             }
         }
     }
@@ -224,8 +279,6 @@ object ThumbnailAdScanner {
         }.sortedBy { it.position }
         for (preview in candidates) {
             currentCoroutineContext().ensureActive()
-            val latestBypassed = AdPageStateStore.loadBypassedPages(gid)
-            if (preview.position in latestBypassed) continue
             val isAd = runSuspendCatching {
                 scanPreview(context, preview)
             }.getOrDefault(false)
@@ -239,6 +292,27 @@ object ThumbnailAdScanner {
             }
         }
         emptyList()
+    }
+
+    internal fun inferInitialPreviewPerPage(
+        previewPerPage: Int,
+        cachedPreviews: Map<Int, GalleryPreview>,
+    ): Int {
+        val fallback = previewPerPage.takeIf { it > 0 } ?: 40
+        if (cachedPreviews.isEmpty()) return fallback
+        val page0Max = cachedPreviews.keys.filter { it < 50 }.maxOrNull()
+        return if (page0Max != null && page0Max in 19..20) 20 else fallback
+    }
+
+    internal fun shouldUpdatePreviewPerPage(
+        previewPage: Int,
+        totalPreviewPages: Int,
+        actualSize: Int,
+        currentPpp: Int,
+    ): Boolean {
+        if (actualSize <= 0 || actualSize == currentPpp) return false
+        // The final preview page may be partially filled and does not reflect items per full page.
+        return totalPreviewPages <= 0 || previewPage < totalPreviewPages - 1
     }
 
     internal fun tailScanIndices(
@@ -342,26 +416,27 @@ object ThumbnailAdScanner {
         }
 
         try {
-            val hash = getDHash(targetBitmap)
-            val isHashBlocked = hash != 0L && AdBlockManager.isBlocked(hash)
-            val hasQr = if (isHashBlocked) false else hasQrCode(targetBitmap)
-            Log.d("AdBlockDebug", "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip, hash=$hash, isHashBlocked=$isHashBlocked, hasQr=$hasQr")
-            if (isHashBlocked) {
-                return@withContext true
-            }
-
-            if (hasQr) {
-                if (hash != 0L) {
-                    AdBlockManager.addHash(hash)
-                }
-                return@withContext true
-            }
-            false
+            classifyBitmapAsAd(targetBitmap, "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip")
         } finally {
             if (targetBitmap !== originalBitmap) {
                 targetBitmap.recycle()
             }
         }
+    }
+
+    private fun classifyBitmapAsAd(bitmap: Bitmap, debugLabel: String): Boolean {
+        val hash = getDHash(bitmap)
+        val isHashBlocked = hash != 0L && AdBlockManager.isBlocked(hash)
+        val hasQr = if (isHashBlocked) false else hasQrCode(bitmap)
+        Log.d("AdBlockDebug", "$debugLabel, hash=$hash, isHashBlocked=$isHashBlocked, hasQr=$hasQr")
+        if (isHashBlocked) return true
+        if (hasQr) {
+            if (hash != 0L) {
+                AdBlockManager.addHash(hash)
+            }
+            return true
+        }
+        return false
     }
 
     private suspend fun verifyWithFullImage(
@@ -389,17 +464,6 @@ object ThumbnailAdScanner {
             ?: return@withContext false
 
         if (bitmap.isRecycled) return@withContext false
-        val hash = getDHash(bitmap)
-        if (hash != 0L && AdBlockManager.isBlocked(hash)) {
-            return@withContext true
-        }
-        val hasQr = hasQrCode(bitmap)
-        if (hasQr) {
-            if (hash != 0L) {
-                AdBlockManager.addHash(hash)
-            }
-            return@withContext true
-        }
-        false
+        classifyBitmapAsAd(bitmap, "verifyWithFullImage page ${preview.position}")
     }
 }
