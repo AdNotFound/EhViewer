@@ -120,6 +120,7 @@ class GalleryCommentsScene :
     private var mPencilDrawable: Drawable? = null
     private var mCommentId: Long = 0
     private var mInAnimation = false
+    private var mRevealAnimator: Animator? = null
     private var mShowAllComments = false
     private var mRefreshingComments = false
 
@@ -369,6 +370,16 @@ class GalleryCommentsScene :
     }
 
     override fun onDestroyView() {
+        // Stop edit-panel animations so their end callbacks do not touch
+        // views that are being destroyed. Remove listeners first: cancel()
+        // fires onAnimationEnd synchronously, and the chained end callbacks
+        // would otherwise start the next animation stage right here.
+        val reveal = mRevealAnimator
+        mRevealAnimator = null
+        reveal?.removeAllListeners()
+        reveal?.cancel()
+        (mFab as? View)?.animate()?.setListener(null)?.cancel()
+        mInAnimation = false
         super.onDestroyView()
         if (null != mRecyclerView) {
             mRecyclerView!!.stopScroll()
@@ -684,8 +695,12 @@ class GalleryCommentsScene :
                     animator.addListener(object : SimpleAnimatorListener() {
                         override fun onAnimationEnd(a: Animator) {
                             mInAnimation = false
+                            if (mRevealAnimator === a) {
+                                mRevealAnimator = null
+                            }
                         }
                     })
+                    mRevealAnimator = animator
                     animator.start()
                 }
             }).start()
@@ -711,6 +726,9 @@ class GalleryCommentsScene :
         ).setDuration(AnimationConstants.CIRCULAR_REVEAL_DURATION)
         animator.addListener(object : SimpleAnimatorListener() {
             override fun onAnimationEnd(a: Animator) {
+                if (mRevealAnimator === a) {
+                    mRevealAnimator = null
+                }
                 if (null == mFab || null == mEditPanel) {
                     return
                 }
@@ -739,6 +757,7 @@ class GalleryCommentsScene :
                     }).start()
             }
         })
+        mRevealAnimator = animator
         animator.start()
     }
 

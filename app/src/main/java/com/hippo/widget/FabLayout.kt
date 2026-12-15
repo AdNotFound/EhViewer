@@ -273,9 +273,13 @@ class FabLayout @JvmOverloads constructor(
             endScale = 0.0f
             interpolator = AnimationUtils.SLOW_FAST_INTERPOLATOR
         }
-        child.scaleX = startScale
-        child.scaleY = startScale
-        child.rotation = startRotation
+        if (child.visibility != VISIBLE) {
+            // Fresh show starts from the reset values; interrupting a running
+            // animation continues from the current scale/rotation.
+            child.scaleX = startScale
+            child.scaleY = startScale
+            child.rotation = startRotation
+        }
         child.animate()
             .scaleX(endScale)
             .scaleY(endScale)
@@ -317,8 +321,10 @@ class FabLayout @JvmOverloads constructor(
             endAlpha = 0f
             interpolator = AnimationUtils.SLOW_FAST_INTERPOLATOR
         }
-        child.alpha = startAlpha
-        child.translationY = startTranslationY
+        if (child.visibility != VISIBLE) {
+            child.alpha = startAlpha
+            child.translationY = startTranslationY
+        }
         child.animate()
             .alpha(endAlpha)
             .translationY(endTranslationY)
