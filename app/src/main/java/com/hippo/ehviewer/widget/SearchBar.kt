@@ -469,7 +469,7 @@ class SearchBar @JvmOverloads constructor(
         updateSuggestions()
         // Show suggestions list
         if (animation) {
-            val oa = ObjectAnimator.ofFloat(this, "progress", 1f)
+            val oa = ObjectAnimator.ofFloat(this, "progress", mProgress, 1f)
             oa.duration = ANIMATE_TIME
             oa.interpolator = AnimationUtils.FAST_SLOW_INTERPOLATOR
             oa.addListener(object : SimpleAnimatorListener() {
@@ -511,7 +511,7 @@ class SearchBar @JvmOverloads constructor(
         imm.hideSoftInputFromWindow(windowToken, 0)
         // Hide suggestions list
         if (animation) {
-            val oa = ObjectAnimator.ofFloat(this, "progress", 0f)
+            val oa = ObjectAnimator.ofFloat(this, "progress", mProgress, 0f)
             oa.duration = ANIMATE_TIME
             oa.interpolator = AnimationUtils.SLOW_FAST_INTERPOLATOR
             oa.addListener(object : SimpleAnimatorListener() {
@@ -545,6 +545,7 @@ class SearchBar @JvmOverloads constructor(
         }
     }
 
+    @Keep
     override fun getProgress(): Float = mProgress
 
     @Keep
