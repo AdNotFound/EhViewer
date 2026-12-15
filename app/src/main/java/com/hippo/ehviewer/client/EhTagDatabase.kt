@@ -50,6 +50,9 @@ object EhTagDatabase {
     const val TYPE_START = 1
     const val TYPE_CONTAIN = 2
     private lateinit var tagGroups: TagGroups
+
+    @Volatile
+    private var tagIndex: EhTagIndex = EhTagIndex.EMPTY
     private val dir = AppConfig.getFilesDir("tag-translations")
     private val urls = getMetadata(EhApplication.application)
     private val sha1Name = urls?.get(0)!!
@@ -66,7 +69,9 @@ object EhTagDatabase {
 
     private fun updateData(source: BufferedSource) {
         try {
-            tagGroups = JSONObject(source.readString(StandardCharsets.UTF_8)).toTagGroups()
+            val parsed = JSONObject(source.readString(StandardCharsets.UTF_8)).toTagGroups()
+            tagGroups = parsed
+            tagIndex = EhTagIndex.fromTagGroups(parsed)
         } catch (e: JSONException) {
             e.printStackTrace()
         }
@@ -74,71 +79,14 @@ object EhTagDatabase {
 
     fun getTranslation(prefix: String? = NAMESPACE_PREFIX, tag: String?): String? = tagGroups[prefix]?.get(tag)?.trim()?.takeIf { it.isNotEmpty() }
 
-    private fun internalSuggestFlow(
-        tags: Map<String, String>,
+    fun suggestTags(
         keyword: String,
         translate: Boolean,
-        type: Int,
-    ): Flow<Pair<String?, String>> = flow {
-        when (type) {
-            TYPE_EQUAL -> {
-                if (translate) {
-                    tags.forEach { (tag, hint) ->
-                        if (tag.equalsIgnoreSpace(keyword) || hint.equalsIgnoreSpace(keyword)) {
-                            emit(Pair(hint, tag))
-                        }
-                    }
-                } else {
-                    tags[keyword]?.let {
-                        emit(Pair(null, keyword))
-                    }
-                }
-            }
+        limit: Int = 40,
+        contiguousOnly: Boolean = false,
+    ): List<TagSuggestionResult> = tagIndex.suggest(keyword, translate, limit, contiguousOnly)
 
-            TYPE_START -> {
-                if (translate) {
-                    tags.forEach { (tag, hint) ->
-                        if (!tag.equalsIgnoreSpace(keyword) &&
-                            !hint.equalsIgnoreSpace(keyword) &&
-                            (tag.startsWithIgnoreSpace(keyword) || hint.startsWithIgnoreSpace(keyword))
-                        ) {
-                            emit(Pair(hint, tag))
-                        }
-                    }
-                } else {
-                    tags.keys.forEach { tag ->
-                        if (!tag.equalsIgnoreSpace(keyword) && tag.startsWithIgnoreSpace(keyword)) {
-                            emit(Pair(null, tag))
-                        }
-                    }
-                }
-            }
-
-            TYPE_CONTAIN -> {
-                if (translate) {
-                    tags.forEach { (tag, hint) ->
-                        if (!tag.equalsIgnoreSpace(keyword) &&
-                            !hint.equalsIgnoreSpace(keyword) &&
-                            !tag.startsWithIgnoreSpace(keyword) &&
-                            !hint.startsWithIgnoreSpace(keyword) &&
-                            (tag.containsIgnoreSpace(keyword) || hint.containsIgnoreSpace(keyword))
-                        ) {
-                            emit(Pair(hint, tag))
-                        }
-                    }
-                } else {
-                    tags.keys.forEach { tag ->
-                        if (!tag.equalsIgnoreSpace(keyword) &&
-                            !tag.startsWithIgnoreSpace(keyword) &&
-                            tag.containsIgnoreSpace(keyword)
-                        ) {
-                            emit(Pair(null, tag))
-                        }
-                    }
-                }
-            }
-        }
-    }
+    fun getNamespaceLabel(prefix: String, translate: Boolean): String? = tagIndex.getNamespaceLabel(prefix, translate)
 
     /* Construct a cold flow for tag database suggestions */
     fun suggestFlow(
@@ -146,45 +94,16 @@ object EhTagDatabase {
         translate: Boolean,
         type: Int,
     ): Flow<Pair<String?, String>> = flow {
-        val keywordPrefix = keyword.substringBefore(':')
-        val keywordTag = keyword.drop(keywordPrefix.length + 1)
-        val prefix = namespaceToPrefix(keywordPrefix) ?: keywordPrefix
-        val tags = tagGroups[prefix.takeIf { keywordTag.isNotEmpty() && it != NAMESPACE_PREFIX }]
-        tags?.let {
-            internalSuggestFlow(it, keywordTag, translate, type).collect { (hint, tag) ->
-                emit(Pair(hint, "$prefix:$tag"))
-            }
-        } ?: tagGroups.forEach { (prefix, tags) ->
-            internalSuggestFlow(tags, keyword, translate, type).collect { (hint, tag) ->
-                emit(Pair(hint, if (prefix == NAMESPACE_PREFIX) "$tag:" else "$prefix:$tag"))
+        if (type == TYPE_EQUAL) {
+            tagIndex.suggest(keyword, translate).forEach { result ->
+                if (!result.isNamespace) {
+                    emit(Pair(result.translation, result.fullKeyword))
+                }
             }
         }
     }
 
-    private fun String.removeSpace(): String = replace(" ", "")
-
-    private fun String.containsIgnoreSpace(other: String, ignoreCase: Boolean = true): Boolean = removeSpace().contains(other.removeSpace(), ignoreCase)
-
-    private fun String.equalsIgnoreSpace(other: String, ignoreCase: Boolean = true): Boolean = removeSpace().equals(other.removeSpace(), ignoreCase)
-
-    private fun String.startsWithIgnoreSpace(other: String, ignoreCase: Boolean = true): Boolean = removeSpace().startsWith(other.removeSpace(), ignoreCase)
-
-    private val NAMESPACE_TO_PREFIX = HashMap<String, String>().also {
-        it["artist"] = "a"
-        it["character"] = "c"
-        it["cosplayer"] = "cos"
-        it["female"] = "f"
-        it["group"] = "g"
-        it["language"] = "l"
-        it["location"] = "loc"
-        it["male"] = "m"
-        it["mixed"] = "x"
-        it["other"] = "o"
-        it["parody"] = "p"
-        it["reclass"] = "r"
-    }
-
-    fun namespaceToPrefix(namespace: String): String? = NAMESPACE_TO_PREFIX[namespace]
+    fun namespaceToPrefix(namespace: String): String? = EhTagIndex.namespaceToPrefix(namespace)
 
     private fun getMetadata(context: Context): Array<String>? = context.resources.getStringArray(R.array.tag_translation_metadata)
         .takeIf { it.size == 4 }
