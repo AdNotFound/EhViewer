@@ -42,20 +42,8 @@ object ThumbnailAdScanner {
     private val _adBlockEvents = MutableSharedFlow<AdBlockEvent>(extraBufferCapacity = 64)
     val adBlockEvents = _adBlockEvents.asSharedFlow()
 
-    fun notifyAdBlocked(gid: Long, pageIndex: Int, isBlocked: Boolean = true, token: String? = null) {
+    fun notifyAdBlocked(gid: Long, pageIndex: Int, isBlocked: Boolean = true) {
         _adBlockEvents.tryEmit(AdBlockEvent(gid, pageIndex, isBlocked))
-        if (!token.isNullOrEmpty()) {
-            CoroutineScope(Dispatchers.IO).launch {
-                loadReaderPreviewCache(gid, token)?.let { cache ->
-                    cache[pageIndex]?.let { p ->
-                        if (p.isAdBlocked != isBlocked) {
-                            p.isAdBlocked = isBlocked
-                            saveReaderPreviewCache(gid, token, cache)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     private val activeScans = ConcurrentHashMap<Long, Job>()
@@ -108,15 +96,12 @@ object ThumbnailAdScanner {
         bypassPages: Set<Int> = emptySet(),
     ) = withContext(Dispatchers.IO) {
         if (!Settings.stripExtraneousAds || totalPages <= 0) return@withContext
-        val cachedSpiderInfo = readFromCache(gid)
-        val alreadyBlocked = cachedSpiderInfo?.blockedAdPagesSnapshot().orEmpty()
-        val bypassedAtStart = cachedSpiderInfo?.bypassedAdPagesSnapshot().orEmpty()
-        fun isBypassed(index: Int): Boolean = index in bypassPages ||
-            readFromCache(gid)?.isBypassedAdPage(index) == true
+        val initialState = AdPageStateStore.loadSnapshot(gid)
+        val effectiveBypassed = initialState.bypassedPages + bypassPages
         val targetIndices = tailScanIndices(
             totalPages = totalPages,
-            blockedPages = alreadyBlocked,
-            bypassedPages = bypassedAtStart + bypassPages,
+            blockedPages = initialState.blockedPages,
+            bypassedPages = effectiveBypassed,
         )
         Log.d("AdBlockDebug", "scanGalleryPreviews: gid=$gid, targetIndices=$targetIndices, totalPages=$totalPages")
         if (targetIndices.isEmpty()) return@withContext
@@ -159,10 +144,9 @@ object ThumbnailAdScanner {
 
         for (index in targetIndices) {
             currentCoroutineContext().ensureActive()
-            val currentInfo = readFromCache(gid)
-            if (index in bypassPages || currentInfo?.isBypassedAdPage(index) == true) continue
-            val blockedPages = currentInfo?.blockedAdPagesSnapshot().orEmpty()
-            if (index in blockedPages) continue
+            val currentState = AdPageStateStore.loadSnapshot(gid)
+            val currentBypassed = currentState.bypassedPages + bypassPages
+            if (index in currentBypassed || index in currentState.blockedPages) continue
             val preview = previewMap[index]
             if (preview == null) {
                 Log.d("AdBlockDebug", "scanGalleryPreviews: preview is null for page $index")
@@ -175,13 +159,12 @@ object ThumbnailAdScanner {
             }.getOrDefault(false)
 
             Log.d("AdBlockDebug", "scanGalleryPreviews: page $index isAd=$isAd")
-            if (isAd && !isBypassed(index)) {
+            if (isAd && index !in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) {
                 blockTailAdsFrom(
                     gid = gid,
                     token = token,
                     totalPages = totalPages,
                     startAdIndex = index,
-                    previewMap = previewMap,
                     bypassPages = bypassPages,
                 )
                 Log.d("AdBlockDebug", "scanGalleryPreviews: ad detected for page $index, blocked tail and skipped remaining scans")
@@ -190,26 +173,27 @@ object ThumbnailAdScanner {
         }
 
         // Deep check candidates preceding tail ad clusters
-        val blockedNow = (readFromCache(gid)?.blockedAdPagesSnapshot() ?: emptySet()).toMutableSet()
+        val postScanState = AdPageStateStore.loadSnapshot(gid)
+        val blockedNow = postScanState.blockedPages.toMutableSet()
+        val bypassedNow = postScanState.bypassedPages + bypassPages
         if (blockedNow.isNotEmpty() && token.isNotEmpty()) {
             val minBlocked = blockedNow.filter { it >= maxOf(0, totalPages - 10) }.minOrNull()
             if (minBlocked != null && minBlocked > 0) {
                 val candidates = ((minBlocked - 2).coerceAtLeast(0) until minBlocked)
-                    .filter { it !in blockedNow && !isBypassed(it) }
+                    .filter { it !in blockedNow && it !in bypassedNow }
                     .reversed()
                 for (candIndex in candidates) {
                     currentCoroutineContext().ensureActive()
-                    if (isBypassed(candIndex)) continue
+                    if (candIndex in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) continue
                     val p = previewMap[candIndex] ?: continue
                     val isFullAd = verifyWithFullImage(context, gid, token, p)
-                    if (isBypassed(candIndex)) continue
+                    if (candIndex in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) continue
                     if (isFullAd) {
                         val blocked = blockTailAdsFrom(
                             gid = gid,
                             token = token,
                             totalPages = totalPages,
                             startAdIndex = candIndex,
-                            previewMap = previewMap,
                             bypassPages = bypassPages,
                         )
                         if (blocked.isNotEmpty()) {
@@ -222,6 +206,39 @@ object ThumbnailAdScanner {
                 }
             }
         }
+    }
+
+    suspend fun scanLoadedTailPreviews(
+        context: Context,
+        gid: Long,
+        token: String,
+        totalPages: Int,
+        previews: List<GalleryPreview>,
+    ): List<Int> = withContext(Dispatchers.IO) {
+        if (!Settings.stripExtraneousAds || totalPages <= 0) return@withContext emptyList()
+        val state = AdPageStateStore.loadSnapshot(gid)
+        val candidates = previews.filter {
+            it.position >= totalPages - 10 &&
+                it.position !in state.blockedPages &&
+                it.position !in state.bypassedPages
+        }.sortedBy { it.position }
+        for (preview in candidates) {
+            currentCoroutineContext().ensureActive()
+            val latestBypassed = AdPageStateStore.loadBypassedPages(gid)
+            if (preview.position in latestBypassed) continue
+            val isAd = runSuspendCatching {
+                scanPreview(context, preview)
+            }.getOrDefault(false)
+            if (isAd && preview.position !in AdPageStateStore.loadBypassedPages(gid)) {
+                return@withContext blockTailAdsFrom(
+                    gid = gid,
+                    token = token,
+                    totalPages = totalPages,
+                    startAdIndex = preview.position,
+                )
+            }
+        }
+        emptyList()
     }
 
     internal fun tailScanIndices(
@@ -249,72 +266,28 @@ object ThumbnailAdScanner {
         return endRange.filter { it !in bypassedPages }
     }
 
-    internal suspend fun markReaderPreviewCacheBlocked(
-        gid: Long,
-        token: String,
-        pages: Collection<Int>,
-    ) = withContext(Dispatchers.IO) {
-        if (token.isEmpty() || pages.isEmpty()) return@withContext
-        val cache = loadReaderPreviewCache(gid, token)?.toMutableMap() ?: return@withContext
-        var changed = false
-        for (page in pages) {
-            cache[page]?.let { preview ->
-                if (!preview.isAdBlocked) {
-                    preview.isAdBlocked = true
-                    changed = true
-                }
-            }
-        }
-        if (changed) {
-            saveReaderPreviewCache(gid, token, cache)
-        }
-    }
-
     internal suspend fun blockTailAdsFrom(
         gid: Long,
         token: String,
         totalPages: Int,
         startAdIndex: Int,
-        previewMap: MutableMap<Int, GalleryPreview>? = null,
         bypassPages: Set<Int> = emptySet(),
     ): List<Int> = withContext(Dispatchers.IO) {
-        val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
-            hasAds = true
-        }
-        val effectivePreviews = previewMap
-            ?: if (token.isNotEmpty()) loadReaderPreviewCache(gid, token)?.toMutableMap() else null
         val pages = tailPagesToBlockFrom(
             startAdIndex = startAdIndex,
             totalPages = totalPages,
             bypassedPages = bypassPages,
         )
-        val blockedNow = mutableListOf<Int>()
-        var infoChanged = false
-        var previewChanged = false
-        for (page in pages) {
-            if (info.isBypassedAdPage(page)) continue
-            val added = info.addBlockedAdPage(page)
-            if (added) infoChanged = true
-            val preview = effectivePreviews?.get(page)
-            val previewMarked = preview != null && !preview.isAdBlocked
-            if (previewMarked) {
-                preview.isAdBlocked = true
-                previewChanged = true
-            }
-            if (added || previewMarked) {
-                blockedNow.add(page)
-            }
-        }
-        if (infoChanged) {
-            info.saveToCache()
-        }
-        if (previewChanged && effectivePreviews != null && token.isNotEmpty()) {
-            saveReaderPreviewCache(gid, token, effectivePreviews)
-        }
-        for (page in blockedNow) {
+        val newlyBlocked = AdPageStateStore.persistBlockedPages(
+            gid = gid,
+            token = token,
+            totalPages = totalPages,
+            pages = pages,
+        )
+        for (page in newlyBlocked) {
             _adBlockEvents.tryEmit(AdBlockEvent(gid, page, true))
         }
-        blockedNow
+        newlyBlocked
     }
 
     internal fun canClip(preview: GalleryPreview, bitmapWidth: Int, bitmapHeight: Int): Boolean = preview.hasClipAspect() &&

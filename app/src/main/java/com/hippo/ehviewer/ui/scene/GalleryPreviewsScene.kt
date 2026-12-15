@@ -48,12 +48,10 @@ import com.hippo.ehviewer.client.data.hasAds
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
+import com.hippo.ehviewer.spider.AdPageStateStore
 import com.hippo.ehviewer.spider.ThumbnailAdScanner
-import com.hippo.ehviewer.spider.readFromCache
-import com.hippo.ehviewer.spider.saveToCache
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.util.getParcelableCompat
-import com.hippo.util.runSuspendCatching
 import com.hippo.widget.ContentLayout
 import com.hippo.widget.ContentLayout.ContentHelper
 import com.hippo.widget.LoadImageView
@@ -77,31 +75,16 @@ class GalleryPreviewsScene : ToolbarScene() {
     private val mBlockedPages = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
     private suspend fun refreshBlockedPages() {
-        if (!Settings.stripExtraneousAds) {
-            mBlockedPages.clear()
-            mHelper?.data?.forEach { it.isAdBlocked = false }
-            mAdapter?.notifyDataSetChanged()
-            return
-        }
-        val info = mGalleryInfo ?: return
-        val blocked = withContext(Dispatchers.IO) {
-            val blocked = mutableSetOf<Int>()
-            val spiderInfo = readFromCache(info.gid)
-            val bypassed = spiderInfo?.bypassedAdPagesSnapshot().orEmpty()
-            spiderInfo?.blockedAdPagesSnapshot()?.let { blocked.addAll(it) }
-            info.token?.let { token ->
-                loadReaderPreviewCache(info.gid, token)?.values?.filter { it.isAdBlocked }?.map { it.position }?.let {
-                    blocked.addAll(it)
-                }
+        val info = mGalleryInfo
+        val blocked = if (Settings.stripExtraneousAds && info != null) {
+            withContext(Dispatchers.IO) {
+                AdPageStateStore.loadEffectiveBlockedPages(info.gid)
             }
-            blocked.removeAll(bypassed)
-            blocked
+        } else {
+            emptySet()
         }
         mBlockedPages.clear()
         mBlockedPages.addAll(blocked)
-        mHelper?.data?.forEach {
-            it.isAdBlocked = it.position in blocked
-        }
         mAdapter?.notifyDataSetChanged()
     }
 
@@ -250,7 +233,6 @@ class GalleryPreviewsScene : ToolbarScene() {
                         }
                         val pos = mHelper?.data?.indexOfFirst { it.position == event.pageIndex } ?: -1
                         if (pos >= 0) {
-                            mHelper?.data?.getOrNull(pos)?.isAdBlocked = isBlocked
                             mAdapter?.notifyItemChanged(pos)
                         }
                     }
@@ -341,11 +323,7 @@ class GalleryPreviewsScene : ToolbarScene() {
             val size = previewSet.size()
             val list = ArrayList<GalleryPreview>(size)
             for (i in 0 until size) {
-                val p = previewSet.getGalleryPreview(mGalleryInfo!!.gid, i)
-                if (mBlockedPages.contains(p.position)) {
-                    p.isAdBlocked = true
-                }
-                list.add(p)
+                list.add(previewSet.getGalleryPreview(mGalleryInfo!!.gid, i))
             }
             mHelper!!.onGetPageData(
                 taskId,
@@ -374,44 +352,24 @@ class GalleryPreviewsScene : ToolbarScene() {
 
             if (Settings.stripExtraneousAds && info.hasAds) {
                 val totalPages = info.pages.takeIf { it > 0 } ?: (mHelper?.size() ?: 0)
-                val targetCandidates = list.filter {
-                    it.position >= totalPages - 10 && !it.isAdBlocked && !mBlockedPages.contains(it.position)
-                }.sortedBy { it.position }
-                if (targetCandidates.isNotEmpty()) {
-                    val appContext = requireContext().applicationContext
-                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                        for (p in targetCandidates) {
-                            if (mBlockedPages.contains(p.position) ||
-                                readFromCache(info.gid)?.isBypassedAdPage(p.position) == true
-                            ) {
-                                continue
-                            }
-                            val isAd = runSuspendCatching {
-                                ThumbnailAdScanner.scanPreview(appContext, p)
-                            }.getOrDefault(false)
-                            if (isAd && readFromCache(info.gid)?.isBypassedAdPage(p.position) != true) {
-                                val newlyBlocked = ThumbnailAdScanner.blockTailAdsFrom(
-                                    gid = info.gid,
-                                    token = token.orEmpty(),
-                                    totalPages = totalPages,
-                                    startAdIndex = p.position,
-                                )
-                                if (newlyBlocked.isNotEmpty()) {
-                                    withContext(Dispatchers.Main) {
-                                        mBlockedPages.addAll(newlyBlocked)
-                                        val data = mHelper?.data
-                                        if (data != null) {
-                                            for (pageIdx in newlyBlocked) {
-                                                val pos = data.indexOfFirst { it.position == pageIdx }
-                                                if (pos >= 0) {
-                                                    data[pos].isAdBlocked = true
-                                                    mAdapter?.notifyItemChanged(pos)
-                                                }
-                                            }
-                                        }
-                                    }
+                val appContext = requireContext().applicationContext
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val newlyBlocked = ThumbnailAdScanner.scanLoadedTailPreviews(
+                        context = appContext,
+                        gid = info.gid,
+                        token = token.orEmpty(),
+                        totalPages = totalPages,
+                        previews = list,
+                    )
+                    if (newlyBlocked.isNotEmpty()) {
+                        mBlockedPages.addAll(newlyBlocked)
+                        val data = mHelper?.data
+                        if (data != null) {
+                            for (pageIdx in newlyBlocked) {
+                                val pos = data.indexOfFirst { it.position == pageIdx }
+                                if (pos >= 0) {
+                                    mAdapter?.notifyItemChanged(pos)
                                 }
-                                break
                             }
                         }
                     }
@@ -469,13 +427,8 @@ class GalleryPreviewsScene : ToolbarScene() {
             if (null != mHelper) {
                 val preview = mHelper!!.getDataAtEx(position)
                 if (preview != null) {
-                    val isBlocked = if (Settings.stripExtraneousAds) {
-                        preview.isAdBlocked || mBlockedPages.contains(preview.position)
-                    } else {
-                        false
-                    }
+                    val isBlocked = Settings.stripExtraneousAds && mBlockedPages.contains(preview.position)
                     if (isBlocked) {
-                        preview.isAdBlocked = true
                         holder.image.loadAdBlocked()
                     } else {
                         preview.load(holder.image)

@@ -551,7 +551,6 @@ class GalleryActivity :
                     override val isDoublePageMode: Boolean get() = this@GalleryActivity.isDoublePageMode
                     override val isRTL: Boolean get() = mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT
                     override fun isAdBlocked(index: Int): Boolean = mGalleryProvider?.isAdBlocked(index) == true
-                    override fun isAdBypassed(index: Int): Boolean = mGalleryProvider?.isAdBypassed(index) == true
                 },
             )
             mReaderSidebarRecyclerView!!.layoutManager = LinearLayoutManager(this)
@@ -1423,10 +1422,6 @@ class GalleryActivity :
         var spreadChanged = false
         for (i in 0 until previewSet.size()) {
             val preview = previewSet.getGalleryPreview(galleryInfo.gid, i)
-            val existing = mReaderSidebarPreviewMap[preview.position]
-            if (existing != null && existing.isAdBlocked) {
-                preview.isAdBlocked = true
-            }
             mReaderSidebarPreviewMap[preview.position] = preview
             if (updateSpreadPage(preview)) {
                 spreadChanged = true
@@ -2238,7 +2233,6 @@ class GalleryActivity :
                 getString(R.string.restore_ad_blocking) -> {
                     if (provider is EhGalleryProvider) {
                         provider.restoreAdBlocking(page)
-                        mReaderSidebarPreviewMap[page]?.isAdBlocked = provider.isAdBlocked(page)
                     }
                     mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
                 }
@@ -2246,13 +2240,11 @@ class GalleryActivity :
                 getString(R.string.mark_as_ad) -> {
                     if (provider is EhGalleryProvider) {
                         provider.markAsAd(page) { undo ->
-                            mReaderSidebarPreviewMap[page]?.isAdBlocked = provider.isAdBlocked(page)
                             mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
                             val anchor = mGLRootView ?: findViewById<View>(android.R.id.content)
                             Snackbar.make(anchor, R.string.ad_page_marked, Snackbar.LENGTH_LONG)
                                 .setAction(R.string.ui_undo) {
                                     provider.undoMarkAsAd(undo) {
-                                        mReaderSidebarPreviewMap[page]?.isAdBlocked = provider.isAdBlocked(page)
                                         mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
                                     }
                                 }

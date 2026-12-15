@@ -112,11 +112,11 @@ import com.hippo.ehviewer.client.parser.HomeParser
 import com.hippo.ehviewer.client.parser.RateGalleryParser
 import com.hippo.ehviewer.client.parser.TorrentParser
 import com.hippo.ehviewer.client.thumbUrl
-import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.dao.Filter
 import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
 import com.hippo.ehviewer.download.DownloadService
+import com.hippo.ehviewer.spider.AdPageStateStore
 import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderInfo
 import com.hippo.ehviewer.spider.SpiderQueen
@@ -124,7 +124,6 @@ import com.hippo.ehviewer.spider.SpiderQueen.Companion.GET_FULL_HASH
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.MODE_READ
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.SPIDER_INFO_FILENAME
 import com.hippo.ehviewer.spider.ThumbnailAdScanner
-import com.hippo.ehviewer.spider.readFromCache
 import com.hippo.ehviewer.spider.saveToUniFile
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
@@ -1268,17 +1267,7 @@ class GalleryDetailScene :
         return if (remainder == 0) minPreviews else minPreviews + (spanCount - remainder)
     }
 
-    private fun computeBlockedPages(gd: GalleryDetail): Set<Int> = if (Settings.stripExtraneousAds) {
-        val spiderInfo = readFromCache(gd.gid)
-        val bypassed = spiderInfo?.bypassedAdPagesSnapshot().orEmpty()
-        val fromInfo = spiderInfo?.blockedAdPagesSnapshot().orEmpty()
-        val fromPreviews = gd.token?.let { token ->
-            loadReaderPreviewCache(gd.gid, token)?.values?.filter { it.isAdBlocked }?.map { it.position }
-        } ?: emptyList()
-        (fromInfo + fromPreviews).toSet() - bypassed
-    } else {
-        emptySet()
-    }
+    private fun computeBlockedPages(gd: GalleryDetail): Set<Int> = AdPageStateStore.loadEffectiveBlockedPages(gd.gid)
 
     private fun bindPreviews(gd: GalleryDetail) {
         val inflater = layoutInflater

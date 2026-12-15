@@ -55,7 +55,6 @@ class ReaderSidebarAdapter(
         val isDoublePageMode: Boolean
         val isRTL: Boolean
         fun isAdBlocked(index: Int): Boolean = false
-        fun isAdBypassed(index: Int): Boolean = false
     }
 
     override fun getItemId(position: Int): Long = pageStarts[position].toLong()
@@ -307,10 +306,7 @@ class ReaderSidebarAdapter(
         preview: GalleryPreview?,
         loadingView: ProgressBar? = null,
     ) {
-        val isBlocked = Settings.stripExtraneousAds &&
-            !callbacks.isAdBypassed(pageIndex) &&
-            (callbacks.isAdBlocked(pageIndex) || preview?.isAdBlocked == true)
-        if (isBlocked) {
+        if (Settings.stripExtraneousAds && callbacks.isAdBlocked(pageIndex)) {
             val blockedTag = -pageIndex - 1
             if (view.tag == blockedTag && view.drawable != null) return
             bindSidebarPreview(view, pageIndex, preview, loadingView)
@@ -330,10 +326,7 @@ class ReaderSidebarAdapter(
         preview: GalleryPreview?,
         loadingView: ProgressBar? = null,
     ) {
-        val isBlocked = Settings.stripExtraneousAds &&
-            !callbacks.isAdBypassed(pageIndex) &&
-            (callbacks.isAdBlocked(pageIndex) || preview?.isAdBlocked == true)
-        if (isBlocked) {
+        if (Settings.stripExtraneousAds && callbacks.isAdBlocked(pageIndex)) {
             val blockedTag = -pageIndex - 1
             if (view.tag == blockedTag && view.drawable != null) return
             view.tag = blockedTag

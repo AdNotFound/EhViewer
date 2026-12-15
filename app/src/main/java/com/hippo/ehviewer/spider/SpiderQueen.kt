@@ -26,9 +26,9 @@ import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
-import com.hippo.ehviewer.adblock.AdPageInteraction
 import com.hippo.ehviewer.adblock.AdPageMarkUndo
 import com.hippo.ehviewer.adblock.AdPageMode
+import com.hippo.ehviewer.adblock.GalleryAdPageState
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhRequestBuilder
 import com.hippo.ehviewer.client.EhUrl
@@ -40,8 +40,6 @@ import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
-import com.hippo.ehviewer.coil.loadReaderPreviewCache
-import com.hippo.ehviewer.coil.saveReaderPreviewCache
 import com.hippo.ehviewer.jni.getDHash
 import com.hippo.ehviewer.jni.hasQrCode
 import com.hippo.image.AdDetectedException
@@ -97,9 +95,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private var mOldHashMap: MutableMap<String, Int>? = null
     private var mReadReference = 0
     private var mDownloadReference = 0
-    private val mBypassQrCheckPages = java.util.Collections.synchronizedSet(HashSet<Int>())
-    private val mShowOnceAdPages = java.util.Collections.synchronizedSet(HashSet<Int>())
-    private val mBlockedAdPages = java.util.Collections.synchronizedSet(HashSet<Int>())
+    private val mAdState = GalleryAdPageState()
     private var mThumbnailScanJob: Job? = null
     private var mAdBlockJob: Job? = null
 
@@ -110,7 +106,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         get() = galleryInfo.isWebtoon || (::mSpiderInfo.isInitialized && mSpiderInfo.isWebtoon)
 
     fun addBypassQrCheckPage(index: Int) {
-        mBypassQrCheckPages.add(index)
+        mAdState.alwaysShow(index)
         if (::mSpiderInfo.isInitialized) {
             mSpiderInfo.addBypassedAdPage(index)
             launchIO { mSpiderInfo.saveToCache() }
@@ -118,7 +114,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     }
 
     fun removeBypassQrCheckPage(index: Int) {
-        mBypassQrCheckPages.remove(index)
+        mAdState.restoreBlocking(index, Settings.stripExtraneousAds)
         if (::mSpiderInfo.isInitialized) {
             mSpiderInfo.removeBypassedAdPage(index)
             launchIO { mSpiderInfo.saveToCache() }
@@ -126,47 +122,52 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     }
 
     fun showAdPageOnce(index: Int) {
-        mShowOnceAdPages.add(index)
+        mAdState.showOnce(index)
     }
 
     fun keepAdPageVisible(index: Int) {
-        mShowOnceAdPages.remove(index)
         addBypassQrCheckPage(index)
     }
 
     fun restoreAdBlocking(index: Int) {
-        mShowOnceAdPages.remove(index)
         removeBypassQrCheckPage(index)
     }
 
     fun endReaderSession() {
-        mShowOnceAdPages.clear()
+        mAdState.endSession()
     }
 
-    fun adPageMode(index: Int): AdPageMode = AdPageInteraction.modeFor(
-        isBlocked = isAdBlocked(index),
-        shownOnce = index in mShowOnceAdPages,
-        alwaysShown = index in mBypassQrCheckPages,
-    )
+    fun adPageMode(index: Int): AdPageMode = mAdState.modeFor(index, Settings.stripExtraneousAds)
 
-    fun isAdBypassed(index: Int): Boolean =
-        index in mBypassQrCheckPages || index in mShowOnceAdPages
+    fun isAdBypassed(index: Int): Boolean = mAdState.isBypassed(index)
+
+    private fun recordBlockedPageState(index: Int, blocked: Boolean) {
+        if (blocked) {
+            mAdState.markManuallyBlocked(index)
+            if (::mSpiderInfo.isInitialized) {
+                mSpiderInfo.removeBypassedAdPage(index)
+                mSpiderInfo.addBlockedAdPage(index)
+                launchIO { mSpiderInfo.saveToCache() }
+            }
+        } else {
+            mAdState.unmarkBlocked(index)
+            if (::mSpiderInfo.isInitialized) {
+                mSpiderInfo.removeBlockedAdPage(index)
+                launchIO { mSpiderInfo.saveToCache() }
+            }
+        }
+        ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, blocked)
+    }
 
     suspend fun markAsAd(index: Int): AdPageMarkUndo? {
         if (!hasAds) return null
-        mShowOnceAdPages.remove(index)
-        removeBypassQrCheckPage(index)
+        mAdState.restoreBlocking(index, Settings.stripExtraneousAds)
         val src = mSpiderDen.getImageSource(index) ?: return null
         val image = try {
             Image.decode(src, analyzeFeatures = true, blockOnQr = false)
         } catch (e: AdDetectedException) {
             // src already closed by Image.decode's onFailure
-            mBlockedAdPages.add(index)
-            if (::mSpiderInfo.isInitialized) {
-                mSpiderInfo.addBlockedAdPage(index)
-                launchIO { mSpiderInfo.saveToCache() }
-            }
-            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true, galleryInfo.token)
+            recordBlockedPageState(index, blocked = true)
             return AdPageMarkUndo(index, null, false)
         }
         // null: src already closed by Image.decode's onFailure
@@ -179,12 +180,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 hash = bitmap?.let { b -> getDHash(b) } ?: 0L
             }
             val hashAdded = hash != 0L && AdBlockManager.addHash(hash)
-            mBlockedAdPages.add(index)
-            if (::mSpiderInfo.isInitialized) {
-                mSpiderInfo.addBlockedAdPage(index)
-                launchIO { mSpiderInfo.saveToCache() }
-            }
-            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, true, galleryInfo.token)
+            recordBlockedPageState(index, blocked = true)
             it.recycle()
             AdPageMarkUndo(index, hash.takeIf { value -> value != 0L }, hashAdded)
         }
@@ -198,17 +194,21 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     }
 
     private fun markTailAdsFrom(startIndex: Int, downloadMode: Boolean = false) {
-        val pages = ThumbnailAdScanner.tailPagesToBlockFrom(
+        val candidatePages = ThumbnailAdScanner.tailPagesToBlockFrom(
             startAdIndex = startIndex,
             totalPages = mPageStateArray.size,
-            bypassedPages = mBypassQrCheckPages,
+            bypassedPages = mAdState.alwaysShownSnapshot(),
         )
+        val filteredPages = if (::mSpiderInfo.isInitialized) {
+            candidatePages.filter { !mSpiderInfo.isBypassedAdPage(it) }
+        } else {
+            candidatePages
+        }
+        val addedInState = mAdState.markBlockedRespectingBypass(filteredPages)
         val newlyBlocked = mutableListOf<Int>()
-        for (page in pages) {
-            if (::mSpiderInfo.isInitialized && mSpiderInfo.isBypassedAdPage(page)) continue
-            mBlockedAdPages.add(page)
-            val added = if (::mSpiderInfo.isInitialized) mSpiderInfo.addBlockedAdPage(page) else true
-            if (added || page == startIndex) {
+        for (page in filteredPages) {
+            val addedInInfo = if (::mSpiderInfo.isInitialized) mSpiderInfo.addBlockedAdPage(page) else false
+            if (page in addedInState || addedInInfo || page == startIndex) {
                 newlyBlocked.add(page)
             }
         }
@@ -225,27 +225,14 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 notifyGetImageFailure(page, AD_DETECTED_ERROR)
             }
         }
-        val token = galleryInfo.token.orEmpty()
-        if (token.isNotEmpty()) {
-            launchIO {
-                ThumbnailAdScanner.markReaderPreviewCacheBlocked(galleryInfo.gid, token, newlyBlocked)
-            }
-        }
     }
 
     fun isAdBlocked(index: Int): Boolean = isAdBlocked(index, allowShowOnce = true)
 
-    private fun isAdBlocked(index: Int, allowShowOnce: Boolean): Boolean =
-        Settings.stripExtraneousAds && index !in mBypassQrCheckPages &&
-            (!allowShowOnce || index !in mShowOnceAdPages) && mBlockedAdPages.contains(index)
+    private fun isAdBlocked(index: Int, allowShowOnce: Boolean): Boolean = mAdState.isEffectiveBlocked(index, Settings.stripExtraneousAds, allowShowOnce)
 
     fun removeBlockedAdPage(index: Int) {
-        mBlockedAdPages.remove(index)
-        if (::mSpiderInfo.isInitialized) {
-            mSpiderInfo.removeBlockedAdPage(index)
-            launchIO { mSpiderInfo.saveToCache() }
-        }
-        ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, false, galleryInfo.token)
+        recordBlockedPageState(index, blocked = false)
     }
 
     suspend fun unmarkAsAd(index: Int) {
@@ -255,12 +242,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             Image.decode(src, analyzeFeatures = true, blockOnQr = false)
         } catch (e: AdDetectedException) {
             // src already closed by Image.decode's onFailure
-            mBlockedAdPages.remove(index)
-            if (::mSpiderInfo.isInitialized) {
-                mSpiderInfo.removeBlockedAdPage(index)
-                launchIO { mSpiderInfo.saveToCache() }
-            }
-            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, false, galleryInfo.token)
+            recordBlockedPageState(index, blocked = false)
             return
         }
         // null: src already closed by Image.decode's onFailure
@@ -270,12 +252,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             if (hash != 0L) {
                 AdBlockManager.unblock(hash)
             }
-            mBlockedAdPages.remove(index)
-            if (::mSpiderInfo.isInitialized) {
-                mSpiderInfo.removeBlockedAdPage(index)
-                launchIO { mSpiderInfo.saveToCache() }
-            }
-            ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, false, galleryInfo.token)
+            recordBlockedPageState(index, blocked = false)
             it.recycle()
         }
     }
@@ -461,41 +438,19 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         if (spiderInfoUpdated) {
             launchIO { mSpiderInfo.saveToCache() }
         }
-        mBypassQrCheckPages.addAll(mSpiderInfo.bypassedAdPagesSnapshot())
-        mBlockedAdPages.addAll(mSpiderInfo.storedBlockedAdPagesSnapshot())
-        val token = galleryInfo.token.orEmpty()
-        loadReaderPreviewCache(galleryInfo.gid, token)?.let { cachedPreviews ->
-            var clearedBypassed = false
-            cachedPreviews.forEach { (index, preview) ->
-                if (preview.isAdBlocked) {
-                    if (index in mBypassQrCheckPages) {
-                        preview.isAdBlocked = false
-                        clearedBypassed = true
-                    } else {
-                        mBlockedAdPages.add(index)
-                    }
-                }
-            }
-            if (clearedBypassed && token.isNotEmpty()) {
-                launchIO { saveReaderPreviewCache(galleryInfo.gid, token, cachedPreviews) }
-            }
-        }
+        mAdState.loadPersisted(
+            blocked = mSpiderInfo.storedBlockedAdPagesSnapshot(),
+            alwaysShown = mSpiderInfo.bypassedAdPagesSnapshot(),
+        )
         mPageStateArray = IntArray(mSpiderInfo.pages)
         prepareUpgrade()
         mAdBlockJob?.cancel()
         mAdBlockJob = launchIO {
             ThumbnailAdScanner.adBlockEvents.collect { event ->
-                if (event.gid == galleryInfo.gid) {
-                    if (event.isBlocked) {
-                        if (event.pageIndex !in mBypassQrCheckPages) {
-                            mBlockedAdPages.add(event.pageIndex)
-                        }
-                        if (event.pageIndex !in mBypassQrCheckPages && event.pageIndex !in mShowOnceAdPages) {
-                            notifyGetImageFailure(event.pageIndex, AD_DETECTED_ERROR)
-                        }
-                    } else {
-                        mBlockedAdPages.remove(event.pageIndex)
-                    }
+                if (event.gid == galleryInfo.gid &&
+                    mAdState.applyExternalEvent(event.pageIndex, event.isBlocked, Settings.stripExtraneousAds)
+                ) {
+                    notifyGetImageFailure(event.pageIndex, AD_DETECTED_ERROR)
                 }
             }
         }
@@ -534,7 +489,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             token = galleryInfo.token.orEmpty(),
             totalPages = size,
             previewPerPage = mSpiderInfo.previewPerPage.takeIf { it > 0 } ?: 40,
-            bypassPages = mBypassQrCheckPages,
+            bypassPages = mAdState.alwaysShownSnapshot(),
         )
     }
 
@@ -767,9 +722,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     @Synchronized
     private fun writeSpiderInfoToLocal() {
         if (!isReady) return
-        synchronized(mBlockedAdPages) {
-            mSpiderInfo.replaceBlockedAdPages(mBlockedAdPages)
-        }
+        mSpiderInfo.replaceBlockedAdPages(mAdState.blockedSnapshot())
         if (hasAds) {
             mSpiderInfo.hasAds = true
         }
@@ -1135,7 +1088,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         val totalPages = mPageStateArray.size
                         val mayBeAd = index >= totalPages - 10
                         // Reading checks ads during display decoding; downloads need a separate check.
-                        if (isDownloadMode && Settings.stripExtraneousAds && mayBeAd && hasAds && index !in mBypassQrCheckPages) {
+                        if (isDownloadMode && mayBeAd && hasAds &&
+                            mAdState.shouldAnalyzeFeatures(index, Settings.stripExtraneousAds)
+                        ) {
                             val src = mSpiderDen.getImageSource(index)
                             if (src != null) {
                                 val isAd = try {
@@ -1224,8 +1179,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                     val totalPages = mPageStateArray.size
                     val mayBeAd = index >= totalPages - 10
                     val hasAdsTag = hasAds
-                    val analyzeFeatures = Settings.stripExtraneousAds && mayBeAd && hasAdsTag &&
-                        index !in mBypassQrCheckPages && index !in mShowOnceAdPages
+                    val analyzeFeatures = mayBeAd && hasAdsTag &&
+                        mAdState.shouldAnalyzeFeatures(index, Settings.stripExtraneousAds)
                     val image = try {
                         val blockOnQr = analyzeFeatures && hasAdsTag
                         mSemaphore.withPermit { Image.decode(it, analyzeFeatures = analyzeFeatures, blockOnQr = blockOnQr) }
