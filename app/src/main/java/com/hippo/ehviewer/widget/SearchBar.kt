@@ -19,6 +19,7 @@ import android.animation.Animator
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
@@ -36,6 +37,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.annotation.DrawableRes
 import androidx.annotation.Keep
 import androidx.core.graphics.withSave
 import androidx.core.view.isVisible
@@ -48,6 +50,7 @@ import com.hippo.ehviewer.EhApplication.Companion.searchDatabase
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhTagDatabase
+import com.hippo.ehviewer.client.TagSuggestionResult
 import com.hippo.util.getParcelableCompat
 import com.hippo.util.launchIO
 import com.hippo.util.withUIContext
@@ -84,6 +87,8 @@ class SearchBar @JvmOverloads constructor(
     private var mListContainer: View
     private var mListView: EasyRecyclerView
     private var mListHeader: View
+    private var mSyntaxMode = SearchSyntaxMode.NONE
+    private var mSyntaxExpanded = false
     private var mViewTransition: ViewTransition
     private var mSuggestionAdapter: SuggestionAdapter
     private var mSuggestionList = listOf<Suggestion>()
@@ -190,19 +195,158 @@ class SearchBar @JvmOverloads constructor(
 
     private fun mergedSuggestionFlow(text: String): Flow<Suggestion> = flow {
         mSuggestionProvider?.run { providerSuggestions(text)?.forEach { emit(it) } }
-        searchDatabase.getSuggestions(text, 128).forEach { emit(KeywordSuggestion(it)) }
+        if (text.isEmpty()) {
+            if (mSyntaxMode != SearchSyntaxMode.NONE) {
+                emit(SyntaxToggleSuggestion(mSyntaxExpanded))
+                if (mSyntaxExpanded) {
+                    SearchSyntaxHelper.qualifiersForMode(mSyntaxMode)
+                        .filter { it.behavior != InsertBehavior.SUFFIX_ON_WORD }
+                        .forEach { emit(QualifierSuggestion(it)) }
+                }
+            }
+            searchDatabase.getSuggestions("", MAX_EMPTY_HISTORY_SUGGESTIONS).forEach {
+                emit(KeywordSuggestion(it))
+            }
+            return@flow
+        }
+
+        val activeToken = SearchSyntaxHelper.extractActiveToken(text)
+        if (mSyntaxMode != SearchSyntaxMode.NONE && activeToken.rawToken.isNotEmpty()) {
+            SearchSyntaxHelper.exactPrefixHint(mSyntaxMode, activeToken.rawToken)?.let {
+                emit(SyntaxHintSuggestion(it))
+            }
+            SearchSyntaxHelper.matchQualifiers(mSyntaxMode, activeToken.rawToken).forEach {
+                emit(QualifierSuggestion(it))
+            }
+        }
+        searchDatabase.getSuggestions(text, MAX_TYPING_HISTORY_SUGGESTIONS).forEach {
+            emit(KeywordSuggestion(it))
+        }
         EhTagDatabase.takeIf { it.isInitialized() }?.run {
-            if (text.isNotEmpty() && !text.endsWith(" ")) {
-                val keyword = text.substringAfterLast(" ")
-                val translate =
-                    Settings.showTagTranslations && isTranslatable(context)
-                arrayOf(TYPE_EQUAL, TYPE_START, TYPE_CONTAIN).forEach { type ->
-                    suggestFlow(keyword, translate, type).collect {
-                        emit(TagSuggestion(it.first, it.second))
+            if (activeToken.rawToken.isNotEmpty()) {
+                val translate = Settings.showTagTranslations && isTranslatable(context)
+                var replaceStart = activeToken.start
+                var (operatorPrefix, bareToken) = SearchSyntaxHelper.splitTagSearchPrefix(activeToken.rawToken)
+                var results: List<TagSuggestionResult> = emptyList()
+
+                val unclosedNsToken = SearchSyntaxHelper.extractUnclosedNamespaceToken(text)
+                if (unclosedNsToken != null) {
+                    val (nsOp, nsBare) = SearchSyntaxHelper.splitTagSearchPrefix(unclosedNsToken.rawToken)
+                    if (nsBare.isNotEmpty() && !SearchSyntaxHelper.isNonTagQualifierToken(nsBare)) {
+                        val nsHits = suggestTags(nsBare, translate, MAX_TAG_SUGGESTIONS, contiguousOnly = true)
+                        if (nsHits.isNotEmpty()) {
+                            replaceStart = unclosedNsToken.start
+                            operatorPrefix = nsOp
+                            results = nsHits
+                        }
                     }
+                }
+
+                if (results.isEmpty()) {
+                    val phraseMatch = findPhraseTagSuggestions(text, translate)
+                    if (phraseMatch != null) {
+                        replaceStart = phraseMatch.first
+                        operatorPrefix = phraseMatch.second
+                        results = phraseMatch.third
+                    } else if (bareToken.isNotEmpty() && !SearchSyntaxHelper.isNonTagQualifierToken(bareToken)) {
+                        results = suggestTags(bareToken, translate, MAX_TAG_SUGGESTIONS)
+                    }
+                }
+
+                results.forEach { result ->
+                    emit(TagSuggestion(result, operatorPrefix, translate, replaceStart))
                 }
             }
         }
+    }
+
+    private fun EhTagDatabase.findPhraseTagSuggestions(
+        text: String,
+        translate: Boolean,
+    ): Triple<Int, String, List<TagSuggestionResult>>? {
+        for (candidate in SearchSyntaxHelper.extractTrailingPhraseCandidates(text)) {
+            val (op, bare) = SearchSyntaxHelper.splitTagSearchPrefix(candidate.rawToken)
+            if (bare.isEmpty() || SearchSyntaxHelper.isNonTagQualifierToken(bare)) continue
+            val hits = suggestTags(bare, translate, MAX_TAG_SUGGESTIONS, contiguousOnly = true)
+            if (hits.any { !it.isNamespace }) {
+                return Triple(candidate.start, op, hits)
+            }
+        }
+        return null
+    }
+
+    fun setSyntaxMode(mode: SearchSyntaxMode) {
+        if (mSyntaxMode != mode) {
+            mSyntaxMode = mode
+            mSyntaxExpanded = false
+        }
+    }
+
+    private fun insertSyntaxToken(qualifier: SearchQualifier, replacePartialToken: Boolean) {
+        val editable = mEditText.text ?: return
+        val rawStart = mEditText.selectionStart
+        val rawEnd = mEditText.selectionEnd
+        val selStart = (if (rawStart >= 0) rawStart else editable.length).coerceIn(0, editable.length)
+        val selEnd = (if (rawEnd >= 0) rawEnd else selStart).coerceIn(selStart, editable.length)
+        val beforeCursor = editable.substring(0, selStart)
+        val afterCursor = editable.substring(selEnd)
+
+        when (qualifier.behavior) {
+            InsertBehavior.SUFFIX_ON_WORD -> {
+                if (beforeCursor.isEmpty() || beforeCursor.endsWith(" ") || beforeCursor.endsWith("$")) {
+                    return
+                }
+                val suffix = if (afterCursor.isEmpty() || afterCursor.startsWith(" ")) "$ " else "$"
+                editable.replace(selStart, selEnd, suffix)
+                mEditText.setSelection((selStart + suffix.length).coerceAtMost(editable.length))
+            }
+
+            InsertBehavior.SURROUND_QUOTES -> {
+                if (selStart != selEnd) {
+                    val selected = editable.substring(selStart, selEnd)
+                    val trailing = if (afterCursor.isEmpty() || !afterCursor.startsWith(" ")) " " else ""
+                    val wrapped = "\"$selected\"$trailing"
+                    editable.replace(selStart, selEnd, wrapped)
+                    mEditText.setSelection((selStart + wrapped.length).coerceAtMost(editable.length))
+                } else {
+                    val needLeadingSpace = beforeCursor.isNotEmpty() &&
+                        !beforeCursor.endsWith(" ") &&
+                        !beforeCursor.endsWith(":") &&
+                        !beforeCursor.endsWith("-") &&
+                        !beforeCursor.endsWith("~")
+                    val needTrailingSpace = afterCursor.isNotEmpty() && !afterCursor.startsWith(" ")
+                    val insert = buildString {
+                        if (needLeadingSpace) append(' ')
+                        append("\"\"")
+                        if (needTrailingSpace) append(' ')
+                    }
+                    val cursorOffset = (if (needLeadingSpace) 1 else 0) + 1
+                    editable.replace(selStart, selEnd, insert)
+                    mEditText.setSelection((selStart + cursorOffset).coerceAtMost(editable.length))
+                }
+            }
+
+            InsertBehavior.PREFIX -> {
+                if (replacePartialToken) {
+                    val lastSpaceIdx = beforeCursor.lastIndexOf(' ')
+                    val tokenStart = if (lastSpaceIdx >= 0) lastSpaceIdx + 1 else 0
+                    val currentToken = beforeCursor.substring(tokenStart)
+                    val (opPrefix, _) = SearchSyntaxHelper.splitOperatorPrefix(currentToken)
+                    val inserted = opPrefix + qualifier.token
+                    editable.replace(tokenStart, selEnd, inserted)
+                    mEditText.setSelection((tokenStart + inserted.length).coerceAtMost(editable.length))
+                } else {
+                    val afterOperator = beforeCursor.endsWith("-") || beforeCursor.endsWith("~")
+                    val needLeadingSpace = beforeCursor.isNotEmpty() &&
+                        !beforeCursor.endsWith(" ") &&
+                        !(afterOperator && qualifier.token.endsWith(":"))
+                    val inserted = if (needLeadingSpace) " ${qualifier.token}" else qualifier.token
+                    editable.replace(selStart, selEnd, inserted)
+                    mEditText.setSelection((selStart + inserted.length).coerceAtMost(editable.length))
+                }
+            }
+        }
+        mEditText.requestFocus()
     }
 
     fun setAllowEmptySearch(allowEmptySearch: Boolean) {
@@ -344,6 +488,7 @@ class SearchBar @JvmOverloads constructor(
     }
 
     private fun hideImeAndSuggestionsList(animation: Boolean) {
+        mSyntaxExpanded = false
         // Hide ime
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(windowToken, 0)
@@ -412,8 +557,15 @@ class SearchBar @JvmOverloads constructor(
     }
 
     override fun afterTextChanged(s: Editable) {
+        if (s.isNotEmpty()) {
+            mSyntaxExpanded = false
+        }
         updateActionDescriptions()
         updateSuggestions()
+    }
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        // Empty
     }
 
     override fun onClick() {
@@ -442,15 +594,8 @@ class SearchBar @JvmOverloads constructor(
         }
     }
 
-    private fun wrapTagKeyword(keyword: String): String = if (keyword.endsWith(':')) {
-        keyword
-    } else if (keyword.contains(" ")) {
-        val tag = keyword.substringAfter(':')
-        val prefix = keyword.dropLast(tag.length)
-        "$prefix\"$tag$\" "
-    } else {
-        "$keyword$ "
-    }
+    private fun wrapTagKeyword(keyword: String): String =
+        SearchSyntaxHelper.wrapTagKeyword(keyword)
 
     interface Helper {
         fun onClickTitle()
@@ -474,20 +619,63 @@ class SearchBar @JvmOverloads constructor(
         abstract fun getText(textView: TextView): CharSequence?
         abstract fun onClick()
         open fun onLongClick(): Boolean = false
+        open fun getBadgeText(): CharSequence? = null
+        open fun getBadgeColor(): Int? = null
+
+        @DrawableRes
+        open fun getIconRes(): Int? = null
+
+        @DrawableRes
+        open fun getTrailingIconRes(): Int? = null
+        open fun getTrailingIconRotation(): Float = 0f
     }
 
     private class SuggestionHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val icon: ImageView = itemView.findViewById(R.id.suggestion_icon)
+        val badge: TextView = itemView.findViewById(R.id.suggestion_badge)
         val text1: TextView = itemView.findViewById(android.R.id.text1)
         val text2: TextView = itemView.findViewById(android.R.id.text2)
+        val trailingIcon: ImageView = itemView.findViewById(R.id.suggestion_trailing_icon)
     }
 
     private inner class SuggestionAdapter(
         private val mInflater: LayoutInflater,
     ) : RecyclerView.Adapter<SuggestionHolder>() {
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SuggestionHolder = SuggestionHolder(mInflater.inflate(R.layout.item_simple_list_2, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SuggestionHolder =
+            SuggestionHolder(mInflater.inflate(R.layout.item_search_suggestion, parent, false))
 
         override fun onBindViewHolder(holder: SuggestionHolder, position: Int) {
             val suggestion = mSuggestionList[position]
+            val iconRes = suggestion.getIconRes()
+            if (iconRes != null) {
+                holder.icon.setImageResource(iconRes)
+                holder.icon.visibility = VISIBLE
+            } else {
+                holder.icon.setImageDrawable(null)
+                holder.icon.visibility = GONE
+            }
+
+            val trailingRes = suggestion.getTrailingIconRes()
+            if (trailingRes != null) {
+                holder.trailingIcon.setImageResource(trailingRes)
+                holder.trailingIcon.rotation = suggestion.getTrailingIconRotation()
+                holder.trailingIcon.visibility = VISIBLE
+            } else {
+                holder.trailingIcon.setImageDrawable(null)
+                holder.trailingIcon.visibility = GONE
+            }
+
+            val badgeText = suggestion.getBadgeText()
+            if (badgeText != null) {
+                holder.badge.text = badgeText
+                val badgeColor = suggestion.getBadgeColor() ?: DEFAULT_BADGE_COLOR
+                holder.badge.backgroundTintList = ColorStateList.valueOf(badgeColor)
+                holder.badge.visibility = VISIBLE
+            } else {
+                holder.badge.text = ""
+                holder.badge.visibility = GONE
+            }
+
             val text1 = suggestion.getText(holder.text1)
             val text2 = suggestion.getText(holder.text2)
             holder.text1.text = text1
@@ -500,19 +688,17 @@ class SearchBar @JvmOverloads constructor(
             }
 
             holder.itemView.setOnClickListener {
-                mSuggestionList.run {
-                    if (position < size) {
-                        this[position].onClick()
-                    }
+                val pos = holder.bindingAdapterPosition
+                if (pos in mSuggestionList.indices) {
+                    mSuggestionList[pos].onClick()
                 }
             }
             holder.itemView.setOnLongClickListener {
-                mSuggestionList.run {
-                    if (position < size) {
-                        return@setOnLongClickListener this[position].onLongClick()
-                    }
+                val pos = holder.bindingAdapterPosition
+                if (pos in mSuggestionList.indices) {
+                    return@setOnLongClickListener mSuggestionList[pos].onLongClick()
                 }
-                return@setOnLongClickListener false
+                false
             }
         }
 
@@ -521,29 +707,138 @@ class SearchBar @JvmOverloads constructor(
         override fun getItemCount(): Int = mSuggestionList.size
     }
 
-    inner class TagSuggestion(
-        private var mHint: String?,
-        private var mKeyword: String,
+    inner class SyntaxToggleSuggestion(
+        private val expanded: Boolean,
     ) : Suggestion() {
+        override fun getIconRes(): Int = R.drawable.v_filter_dark_x24
+
+        override fun getTrailingIconRes(): Int = R.drawable.v_arrow_drop_down
+
+        override fun getTrailingIconRotation(): Float = if (expanded) 180f else 0f
+
         override fun getText(textView: TextView): CharSequence? = if (textView.id == android.R.id.text1) {
-            mKeyword
+            context.getString(
+                if (expanded) R.string.search_syntax_toggle_collapse else R.string.search_syntax_toggle_expand,
+            )
+        } else if (expanded) {
+            null
         } else {
-            mHint
+            context.getString(
+                if (mSyntaxMode == SearchSyntaxMode.FAVORITES) {
+                    R.string.search_syntax_toggle_summary_favorites
+                } else {
+                    R.string.search_syntax_toggle_summary_gallery
+                },
+            )
+        }
+
+        override fun onClick() {
+            mSyntaxExpanded = !mSyntaxExpanded
+            updateSuggestions(scrollToTop = true)
+        }
+    }
+
+    inner class QualifierSuggestion(
+        private val qualifier: SearchQualifier,
+    ) : Suggestion() {
+        override fun getBadgeText(): CharSequence = qualifier.token
+
+        override fun getBadgeColor(): Int = FILTER_BADGE_COLOR
+
+        override fun getText(textView: TextView): CharSequence? = if (textView.id == android.R.id.text1) {
+            context.getString(qualifier.chipLabelRes)
+        } else {
+            context.getString(qualifier.descriptionRes)
+        }
+
+        override fun onClick() {
+            insertSyntaxToken(qualifier, replacePartialToken = mEditText.text?.isNotEmpty() == true)
+        }
+    }
+
+    inner class SyntaxHintSuggestion(
+        private val qualifier: SearchQualifier,
+    ) : Suggestion() {
+        override fun getBadgeText(): CharSequence = context.getString(R.string.search_syntax_badge_hint)
+
+        override fun getBadgeColor(): Int = HINT_BADGE_COLOR
+
+        override fun getText(textView: TextView): CharSequence? = if (textView.id == android.R.id.text1) {
+            if (qualifier.quoteValue) "${qualifier.token}\"\"" else qualifier.token
+        } else {
+            qualifier.valueHintRes?.let { context.getString(it) }
+        }
+
+        override fun onClick() {
+            val text = mEditText.text?.toString().orEmpty()
+            if (qualifier.quoteValue && text.endsWith(":")) {
+                insertSyntaxToken(
+                    qualifier.copy(token = "\"\"", behavior = InsertBehavior.SURROUND_QUOTES),
+                    replacePartialToken = false,
+                )
+            }
+        }
+    }
+
+    inner class TagSuggestion(
+        private val result: TagSuggestionResult,
+        private val operatorPrefix: String,
+        private val translate: Boolean,
+        private val replaceStart: Int,
+    ) : Suggestion() {
+        override fun getBadgeText(): CharSequence? =
+            EhTagDatabase.getNamespaceLabel(result.prefix, translate) ?: result.prefix
+
+        override fun getBadgeColor(): Int = NAMESPACE_BADGE_COLORS[result.prefix] ?: DEFAULT_BADGE_COLOR
+
+        override fun getText(textView: TextView): CharSequence? = if (textView.id == android.R.id.text1) {
+            when {
+                result.isNamespace -> result.fullKeyword
+                result.translation != null -> result.translation
+                else -> "$operatorPrefix${result.fullKeyword}"
+            }
+        } else {
+            val opLabel = formatOperatorLabel(operatorPrefix)
+            when {
+                result.isNamespace -> context.getString(R.string.search_syntax_namespace_desc, result.fullKeyword)
+                result.translation != null -> {
+                    val syntax = "$operatorPrefix${result.fullKeyword}"
+                    if (opLabel != null) "$syntax · $opLabel" else syntax
+                }
+                else -> opLabel
+            }
         }
 
         override fun onClick() {
             val editable = mEditText.text as Editable
-            val keywords = editable.toString().substringBeforeLast(" ", "")
-            val keyword = wrapTagKeyword(mKeyword)
-            val newKeywords = if (keywords.isNotEmpty()) "$keywords $keyword" else keyword
+            val current = editable.toString()
+            val keyword = wrapTagKeyword("$operatorPrefix${result.fullKeyword}")
+            val safeStart = replaceStart.coerceIn(0, current.length)
+            val newKeywords = current.substring(0, safeStart) + keyword
             mEditText.setText(newKeywords)
             mEditText.setSelection(newKeywords.length)
         }
     }
 
+    private fun formatOperatorLabel(operatorPrefix: String): String? {
+        if (operatorPrefix.isEmpty()) return null
+        val parts = mutableListOf<String>()
+        if (operatorPrefix.startsWith("-")) {
+            parts.add(context.getString(R.string.search_syntax_op_exclude))
+        } else if (operatorPrefix.startsWith("~")) {
+            parts.add(context.getString(R.string.search_syntax_op_or))
+        }
+        if (operatorPrefix.endsWith("weak:", ignoreCase = true)) {
+            parts.add(context.getString(R.string.search_syntax_op_weak))
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
     inner class KeywordSuggestion(
         private val mKeyword: String,
     ) : Suggestion() {
+        override fun getIconRes(): Int = R.drawable.v_history_black_x24
+
         override fun getText(textView: TextView): CharSequence? = if (textView.id == android.R.id.text1) {
             mKeyword
         } else {
@@ -569,5 +864,25 @@ class SearchBar @JvmOverloads constructor(
         private const val STATE_KEY_SUPER = "super"
         private const val STATE_KEY_STATE = "state"
         private const val ANIMATE_TIME = 300L
+        private const val MAX_EMPTY_HISTORY_SUGGESTIONS = 128
+        private const val MAX_TYPING_HISTORY_SUGGESTIONS = 3
+        private const val MAX_TAG_SUGGESTIONS = 40
+        private const val DEFAULT_BADGE_COLOR = 0xFF546E7A.toInt()
+        private const val FILTER_BADGE_COLOR = 0xFF455A64.toInt()
+        private const val HINT_BADGE_COLOR = 0xFF5E35B1.toInt()
+        private val NAMESPACE_BADGE_COLORS = mapOf(
+            "f" to 0xFFD81B60.toInt(),
+            "m" to 0xFF1E88E5.toInt(),
+            "p" to 0xFFEF6C00.toInt(),
+            "c" to 0xFF2E7D32.toInt(),
+            "a" to 0xFF8E24AA.toInt(),
+            "g" to 0xFF5E35B1.toInt(),
+            "l" to 0xFF00897B.toInt(),
+            "x" to 0xFF6D4C41.toInt(),
+            "cos" to 0xFF00838F.toInt(),
+            "loc" to 0xFF558B2F.toInt(),
+            "o" to 0xFF546E7A.toInt(),
+            "r" to 0xFFE64A19.toInt(),
+        )
     }
 }

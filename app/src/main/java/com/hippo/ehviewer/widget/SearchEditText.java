@@ -109,11 +109,22 @@ public class SearchEditText extends AppCompatEditText {
         return super.onReceiveContent(payload);
     }
 
+    @Override
+    protected void onSelectionChanged(int selStart, int selEnd) {
+        super.onSelectionChanged(selStart, selEnd);
+        if (mListener != null) {
+            mListener.onSelectionChanged(selStart, selEnd);
+        }
+    }
+
     public interface SearchEditTextListener {
         void onClick();
 
         void onBackPressed();
 
         void onReceiveContent(Uri uri);
+
+        default void onSelectionChanged(int selStart, int selEnd) {
+        }
     }
 }

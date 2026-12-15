@@ -69,8 +69,9 @@ import com.hippo.ehviewer.client.exception.AddFavoritesRangeException
 import com.hippo.ehviewer.client.parser.FavoritesParser
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.widget.GalleryInfoContentHelper
-import com.hippo.ehviewer.widget.SearchBar
 import com.hippo.ehviewer.dao.QuickSearch
+import com.hippo.ehviewer.widget.SearchBar
+import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.scene.Announcer
 import com.hippo.util.getParcelableCompat
 import com.hippo.util.launchIO
@@ -271,6 +272,7 @@ class FavoritesScene :
         mSearchBar!!.setRightDrawable(AppCompatResources.getDrawable(context, R.drawable.v_magnify_x24)!!)
         mSearchBar!!.setHelper(this)
         mSearchBar!!.setAllowEmptySearch(false)
+        mSearchBar!!.setSyntaxMode(SearchSyntaxMode.FAVORITES)
         updateSearchBar()
         updateJumpFab()
         mSearchBarMover = SearchBarMover(this, mSearchBar, mRecyclerView)

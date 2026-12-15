@@ -96,6 +96,7 @@ import com.hippo.ehviewer.widget.SearchBar
 import com.hippo.ehviewer.widget.SearchBar.OnStateChangeListener
 import com.hippo.ehviewer.widget.SearchBar.Suggestion
 import com.hippo.ehviewer.widget.SearchBar.SuggestionProvider
+import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.ehviewer.widget.SearchLayout
 import com.hippo.scene.Announcer
 import com.hippo.scene.SceneFragment
@@ -464,6 +465,7 @@ class GalleryListScene :
         mSearchBar!!.setOnStateChangeListener(this)
         setSearchBarHint(mSearchBar!!)
         setSearchBarSuggestionProvider(mSearchBar!!)
+        mSearchBar!!.setSyntaxMode(SearchSyntaxMode.GALLERY)
         mSearchLayout!!.setHelper(this)
         mSearchLayout!!.setPadding(
             mSearchLayout!!.paddingLeft,
