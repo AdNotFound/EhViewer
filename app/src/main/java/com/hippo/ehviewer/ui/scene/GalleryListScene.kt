@@ -30,7 +30,6 @@ import android.text.TextUtils
 import android.text.style.ImageSpan
 import android.view.LayoutInflater
 import android.view.MenuItem
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -60,7 +59,6 @@ import com.google.android.material.datepicker.DateValidatorPointBackward
 import com.google.android.material.datepicker.DateValidatorPointForward
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.hippo.app.EditTextCheckBoxDialogBuilder
 import com.hippo.app.EditTextDialogBuilder
 import com.hippo.drawable.AddDeleteDrawable
 import com.hippo.drawable.DrawerArrowDrawable
@@ -545,11 +543,7 @@ class GalleryListScene :
 
     private fun showQuickSearchTipDialog() {
         val context = context ?: return
-        AlertDialog.Builder(context)
-            .setTitle(R.string.readme)
-            .setMessage(R.string.add_quick_search_tip)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
+        QuickSearchDrawerHelper.showTipDialog(context)
     }
 
     private fun showAddQuickSearchDialog(adapter: QsDrawerAdapter) {
@@ -579,59 +573,20 @@ class GalleryListScene :
             }
         }
 
-        val builder = EditTextCheckBoxDialogBuilder(
-            context,
-            getSuitableTitleForUrlBuilder(context.resources, mUrlBuilder, false),
-            getString(R.string.quick_search),
-            getString(R.string.save_progress),
-            Settings.qSSaveProgress,
+        QuickSearchDrawerHelper.showAddDialog(
+            context = context,
+            lifecycleScope = lifecycleScope,
+            quickSearchList = mQuickSearchList,
+            initialName = getSuitableTitleForUrlBuilder(context.resources, mUrlBuilder, false),
+            nextSuffix = next,
+            createQuickSearch = { name ->
+                mUrlBuilder.toQuickSearch().apply { this.name = name }
+            },
+            onAdded = { index ->
+                adapter.notifyItemInserted(index)
+                updateDrawerView(true)
+            },
         )
-        builder.setTitle(R.string.add_quick_search_dialog_title)
-        builder.setPositiveButton(android.R.string.ok, null)
-        val dialog = builder.show()
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            lifecycleScope.launchIO {
-                var text = builder.text.trim { it <= ' ' }
-
-                // Check name empty
-                if (TextUtils.isEmpty(text)) {
-                    withUIContext {
-                        builder.setError(getString(R.string.name_is_empty))
-                    }
-                    return@launchIO
-                }
-
-                // Add gid
-                val checked = builder.isChecked
-                Settings.putQSSaveProgress(checked)
-                if (checked && next != null) {
-                    text += next
-                }
-
-                // Check name duplicate
-                for ((_, name) in mQuickSearchList) {
-                    if (text == name) {
-                        withUIContext {
-                            builder.setError(getString(R.string.duplicate_name))
-                        }
-                        return@launchIO
-                    }
-                }
-                withUIContext {
-                    builder.setError(null)
-                }
-                dialog.dismiss()
-                val quickSearch = mUrlBuilder.toQuickSearch()
-                quickSearch.name = text
-                mQuickSearchList.add(quickSearch)
-                // DB Actions
-                EhDB.insertQuickSearch(quickSearch)
-                withUIContext {
-                    adapter.notifyItemInserted(mQuickSearchList.size - 1)
-                    updateDrawerView(true)
-                }
-            }
-        }
     }
 
     override fun onCreateDrawerView(
@@ -654,7 +609,14 @@ class GalleryListScene :
         recyclerView.addItemDecoration(decoration)
         val qsDrawerAdapter = QsDrawerAdapter(inflater)
         qsDrawerAdapter.setHasStableIds(true)
-        mItemTouchHelper = ItemTouchHelper(GalleryListQSItemTouchHelperCallback(qsDrawerAdapter))
+        mItemTouchHelper = ItemTouchHelper(
+            QuickSearchItemTouchHelperCallback(
+                lifecycleScope = lifecycleScope,
+                quickSearchList = { mQuickSearchList },
+                adapter = qsDrawerAdapter,
+                onDisabled = { mIsTopList },
+            ),
+        )
         mItemTouchHelper!!.attachToRecyclerView(recyclerView)
         lifecycleScope.launchIO {
             // DB Actions
@@ -1457,26 +1419,6 @@ class GalleryListScene :
         override fun onCancel() {}
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private inner class QsDrawerHolder(
-        itemView: View,
-    ) : RecyclerView.ViewHolder(itemView),
-        View.OnTouchListener {
-        val key: TextView = ViewUtils.`$$`(itemView, R.id.tv_key) as TextView
-        val option: ImageView = ViewUtils.`$$`(itemView, R.id.iv_option) as ImageView
-
-        init {
-            option.setOnTouchListener(this)
-        }
-
-        override fun onTouch(v: View, event: MotionEvent): Boolean {
-            if (mItemTouchHelper != null && event.action == MotionEvent.ACTION_DOWN) {
-                mItemTouchHelper!!.startDrag(this)
-            }
-            return false
-        }
-    }
-
     private inner class MoveDialogHelper(
         private val mLabels: Array<String>,
         private val mGi: GalleryInfo,
@@ -1492,9 +1434,9 @@ class GalleryListScene :
         }
     }
 
-    private inner class QsDrawerAdapter(private val mInflater: LayoutInflater) : RecyclerView.Adapter<QsDrawerHolder>() {
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QsDrawerHolder {
-            val holder = QsDrawerHolder(mInflater.inflate(R.layout.item_drawer_list, parent, false))
+    private inner class QsDrawerAdapter(private val mInflater: LayoutInflater) : RecyclerView.Adapter<QuickSearchDrawerHolder>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): QuickSearchDrawerHolder {
+            val holder = QuickSearchDrawerHolder(mInflater.inflate(R.layout.item_drawer_list, parent, false)) { mItemTouchHelper }
             if (!mIsTopList) {
                 holder.itemView.setOnClickListener {
                     if (null == mHelper) {
@@ -1518,20 +1460,14 @@ class GalleryListScene :
                         object : PopupMenu.OnMenuItemClickListener {
                             override fun onMenuItemClick(item: MenuItem): Boolean {
                                 if (item.itemId == R.id.menu_qs_remove) {
-                                    AlertDialog.Builder(requireContext())
-                                        .setTitle(R.string.delete_quick_search_title)
-                                        .setMessage(getString(R.string.delete_quick_search_message, quickSearch.name))
-                                        .setPositiveButton(R.string.delete) { _: DialogInterface?, _: Int ->
-                                            mQuickSearchList.removeAt(index)
-                                            notifyItemRemoved(index)
-                                            updateDrawerView(true)
-                                            lifecycleScope.launchIO {
-                                                // DB Actions
-                                                EhDB.deleteQuickSearch(quickSearch)
-                                            }
+                                    QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
+                                        mQuickSearchList.removeAt(index)
+                                        notifyItemRemoved(index)
+                                        updateDrawerView(true)
+                                        lifecycleScope.launchIO {
+                                            EhDB.deleteQuickSearch(quickSearch)
                                         }
-                                        .setNegativeButton(android.R.string.cancel, null)
-                                        .show()
+                                    }
                                     return true
                                 }
                                 return false
@@ -1558,7 +1494,7 @@ class GalleryListScene :
             return holder
         }
 
-        override fun onBindViewHolder(holder: QsDrawerHolder, position: Int) {
+        override fun onBindViewHolder(holder: QuickSearchDrawerHolder, position: Int) {
             if (!mIsTopList) {
                 holder.key.text = mQuickSearchList[position].name
             } else {
@@ -1704,40 +1640,6 @@ class GalleryListScene :
                 showActionFab()
             }
         }
-    }
-
-    private inner class GalleryListQSItemTouchHelperCallback(private val mAdapter: QsDrawerAdapter) : ItemTouchHelper.Callback() {
-        override fun getMovementFlags(
-            recyclerView: RecyclerView,
-            viewHolder: RecyclerView.ViewHolder,
-        ): Int = makeMovementFlags(
-            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
-            0,
-        )
-
-        override fun isLongPressDragEnabled(): Boolean = false
-
-        override fun onMove(
-            recyclerView: RecyclerView,
-            viewHolder: RecyclerView.ViewHolder,
-            target: RecyclerView.ViewHolder,
-        ): Boolean {
-            val fromPosition = viewHolder.bindingAdapterPosition
-            val toPosition = target.bindingAdapterPosition
-            if (fromPosition == toPosition) {
-                return false
-            }
-            val item = mQuickSearchList.removeAt(fromPosition)
-            mQuickSearchList.add(toPosition, item)
-            mAdapter.notifyItemMoved(fromPosition, toPosition)
-            lifecycleScope.launchIO {
-                // DB Actions
-                EhDB.moveQuickSearch(fromPosition, toPosition)
-            }
-            return true
-        }
-
-        override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
     }
 
     companion object {
