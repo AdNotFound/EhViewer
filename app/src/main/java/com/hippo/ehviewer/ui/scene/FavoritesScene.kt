@@ -537,7 +537,7 @@ class FavoritesScene :
         val context = context ?: return
         val urlBuilder = mUrlBuilder ?: return
         val keyword = urlBuilder.keyword
-        val gi = mHelper?.getDataAtEx(0)
+        val gi = mHelper?.firstVisibleItem
         val next = if (gi != null) "@" + (gi.gid + 1) else null
         for (q in mQuickSearchList) {
             if (q.keyword == keyword && !keyword.isNullOrEmpty()) {
@@ -579,7 +579,8 @@ class FavoritesScene :
         mUrlBuilder!!.keyword = quickSearch.keyword
         updateSearchBar()
         updateJumpFab()
-        mHelper!!.refresh()
+        val i = quickSearch.name?.lastIndexOf("@") ?: -1
+        mHelper!!.goTo(if (i != -1) quickSearch.name!!.substring(i + 1) else null, true)
         closeDrawer(GravityCompat.END)
     }
 
