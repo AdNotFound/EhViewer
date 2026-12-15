@@ -39,10 +39,14 @@ public class BringOutTransition extends ViewTransition {
             }
         }).start();
 
-        shownView.setAlpha(0);
-        shownView.setScaleX(0.7f);
-        shownView.setScaleY(0.7f);
-        shownView.setVisibility(View.VISIBLE);
+        if (shownView.getVisibility() != View.VISIBLE) {
+            // Fresh show starts shrunk/transparent; a mid-animation reversal
+            // keeps current alpha/scale instead of snapping back.
+            shownView.setAlpha(0);
+            shownView.setScaleX(0.7f);
+            shownView.setScaleY(0.7f);
+            shownView.setVisibility(View.VISIBLE);
+        }
         mAnimator2 = shownView.animate().alpha(1f).scaleX(1).scaleY(1);
         mAnimator2.setDuration(ANIMATE_TIME).setListener(new AnimatorListenerAdapter() {
             @Override

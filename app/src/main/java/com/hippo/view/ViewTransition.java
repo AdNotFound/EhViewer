@@ -111,8 +111,12 @@ public class ViewTransition {
             }
         }).start();
 
-        shownView.setAlpha(0);
-        shownView.setVisibility(View.VISIBLE);
+        if (shownView.getVisibility() != View.VISIBLE) {
+            // Fresh show starts transparent; a mid-animation reversal keeps
+            // the current alpha instead of snapping back to 0.
+            shownView.setAlpha(0);
+            shownView.setVisibility(View.VISIBLE);
+        }
         mAnimator2 = shownView.animate().alpha(1);
         mAnimator2.setDuration(ANIMATE_TIME).setListener(new AnimatorListenerAdapter() {
             @Override

@@ -1854,8 +1854,12 @@ class GalleryActivity :
             mSeekBarPanelAnimator!!.cancel()
             mSeekBarPanelAnimator = null
         }
-        sliderPanel.translationY = sliderPanel.height.toFloat()
-        sliderPanel.visibility = View.VISIBLE
+        if (sliderPanel.visibility != View.VISIBLE) {
+            // Fresh show starts below; interrupting the hide animation
+            // continues from the current translation instead of jumping down.
+            sliderPanel.translationY = sliderPanel.height.toFloat()
+            sliderPanel.visibility = View.VISIBLE
+        }
         mSeekBarPanelAnimator = ObjectAnimator.ofFloat(sliderPanel, "translationY", 0.0f)
         mSeekBarPanelAnimator!!.duration = AnimationConstants.SLIDER_ANIM_DURATION
         mSeekBarPanelAnimator!!.interpolator = AnimationUtils.FAST_SLOW_INTERPOLATOR

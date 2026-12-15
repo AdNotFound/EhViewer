@@ -97,6 +97,7 @@ class SearchBar @JvmOverloads constructor(
     private var rightActionClearsText = true
     private var mAllowEmptySearch = true
     private var mInAnimation = false
+    private var mProgressAnimator: ObjectAnimator? = null
     private var mHelper: Helper? = null
     private var mSuggestionProvider: SuggestionProvider? = null
     private var mOnStateChangeListener: OnStateChangeListener? = null
@@ -479,14 +480,28 @@ class SearchBar @JvmOverloads constructor(
 
                 override fun onAnimationEnd(animation: Animator) {
                     mInAnimation = false
+                    if (mProgressAnimator === animation) {
+                        mProgressAnimator = null
+                    }
                 }
             })
             oa.setAutoCancel(true)
+            mProgressAnimator = oa
             oa.start()
         } else {
+            cancelProgressAnimator()
             mListContainer.visibility = VISIBLE
             progress = 1f
         }
+    }
+
+    private fun cancelProgressAnimator() {
+        // Cancel fires onAnimationEnd synchronously; clear the reference first
+        // so the end callback does not touch visibility after we set it below.
+        val animator = mProgressAnimator
+        mProgressAnimator = null
+        animator?.cancel()
+        mInAnimation = false
     }
 
     private fun hideImeAndSuggestionsList(animation: Boolean) {
@@ -505,13 +520,18 @@ class SearchBar @JvmOverloads constructor(
                 }
 
                 override fun onAnimationEnd(animation: Animator) {
-                    mListContainer.visibility = GONE
+                    if (mProgressAnimator === animation) {
+                        mListContainer.visibility = GONE
+                        mProgressAnimator = null
+                    }
                     mInAnimation = false
                 }
             })
             oa.setAutoCancel(true)
+            mProgressAnimator = oa
             oa.start()
         } else {
+            cancelProgressAnimator()
             progress = 0f
             mListContainer.visibility = GONE
         }
