@@ -118,6 +118,8 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     fun showOnce(index: Int) {
         mSpiderQueen.showAdPageOnce(index)
+        removeCache(index)
+        notifyPageWait(index)
         mSpiderQueen.forceRequest(index)
     }
 
@@ -127,9 +129,11 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     fun restoreAdBlocking(index: Int) {
         mSpiderQueen.restoreAdBlocking(index)
+        removeCache(index)
         if (mSpiderQueen.isAdBlocked(index)) {
             notifyPageFailed(index, GetText.getString(R.string.error_ad_detected))
         } else {
+            notifyPageWait(index)
             mSpiderQueen.forceRequest(index)
         }
     }
@@ -143,6 +147,7 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
     fun markAsAd(index: Int, onMarked: (AdPageMarkUndo) -> Unit) {
         mSpiderQueen.launchIO {
             val undo = mSpiderQueen.markAsAd(index) ?: return@launchIO
+            removeCache(index)
             notifyPageFailed(index, GetText.getString(R.string.error_ad_detected))
             withUIContext { onMarked(undo) }
         }
@@ -151,9 +156,11 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
     fun undoMarkAsAd(undo: AdPageMarkUndo, onUndone: () -> Unit) {
         mSpiderQueen.launchIO {
             mSpiderQueen.undoMarkAsAd(undo)
+            removeCache(undo.pageIndex)
             if (mSpiderQueen.isAdBlocked(undo.pageIndex)) {
                 notifyPageFailed(undo.pageIndex, GetText.getString(R.string.error_ad_detected))
             } else {
+                notifyPageWait(undo.pageIndex)
                 mSpiderQueen.forceRequest(undo.pageIndex)
             }
             withUIContext { onUndone() }
@@ -213,6 +220,9 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
     }
 
     override fun onGetImageFailure(index: Int, error: String?) {
+        if (error == GetText.getString(R.string.error_ad_detected)) {
+            removeCache(index)
+        }
         notifyPageFailed(index, error)
     }
 
