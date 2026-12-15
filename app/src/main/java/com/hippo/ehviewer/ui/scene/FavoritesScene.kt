@@ -537,12 +537,13 @@ class FavoritesScene :
         val context = context ?: return
         val urlBuilder = mUrlBuilder ?: return
         val keyword = urlBuilder.keyword
-        val gi = mHelper?.firstVisibleItem
+        val supportsProgress = mHelper?.isProgressJumpSupported() == true
+        val gi = if (supportsProgress) mHelper?.firstVisibleItem else null
         val next = if (gi != null) "@" + (gi.gid + 1) else null
         for (q in mQuickSearchList) {
             if (q.keyword == keyword && !keyword.isNullOrEmpty()) {
                 val i = q.name!!.lastIndexOf("@")
-                if (i != -1 && q.name!!.substring(i) == next) {
+                if (next != null && i != -1 && q.name!!.substring(i) == next) {
                     showTip(getString(R.string.duplicate_quick_search, q.name), LENGTH_LONG)
                     return
                 }
@@ -554,6 +555,7 @@ class FavoritesScene :
             quickSearchList = mQuickSearchList,
             initialName = keyword ?: "",
             nextSuffix = next,
+            showSaveProgress = supportsProgress,
             createQuickSearch = { name ->
                 QuickSearch().apply {
                     this.name = name
@@ -579,8 +581,12 @@ class FavoritesScene :
         mUrlBuilder!!.keyword = quickSearch.keyword
         updateSearchBar()
         updateJumpFab()
-        val i = quickSearch.name?.lastIndexOf("@") ?: -1
-        mHelper!!.goTo(if (i != -1) quickSearch.name!!.substring(i + 1) else null, true)
+        if (mHelper!!.isProgressJumpSupported()) {
+            val i = quickSearch.name?.lastIndexOf("@") ?: -1
+            mHelper!!.goTo(if (i != -1) quickSearch.name!!.substring(i + 1) else null, true)
+        } else {
+            mHelper!!.refresh()
+        }
         closeDrawer(GravityCompat.END)
     }
 
@@ -1250,6 +1256,13 @@ class FavoritesScene :
     }
 
     private inner class FavoritesHelper : GalleryInfoContentHelper() {
+        fun isProgressJumpSupported(): Boolean {
+            if (mUrlBuilder?.favCat == FavListUrlBuilder.FAV_CAT_LOCAL) {
+                return false
+            }
+            val cursor = mNext ?: mPrev ?: return false
+            return cursor.isNotEmpty() && !cursor.contains('-')
+        }
         override fun getPageData(
             taskId: Int,
             type: Int,

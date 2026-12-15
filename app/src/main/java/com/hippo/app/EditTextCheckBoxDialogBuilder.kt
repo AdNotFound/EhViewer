@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
@@ -37,6 +38,7 @@ class EditTextCheckBoxDialogBuilder(
     hint: String?,
     checkText: String?,
     checked: Boolean,
+    showCheckBox: Boolean = true,
 ) : AlertDialog.Builder(
     context,
 ),
@@ -71,9 +73,13 @@ class EditTextCheckBoxDialogBuilder(
         val view = LayoutInflater.from(getContext()).inflate(R.layout.dialog_edittextcheckbox_builder, null)
         setView(view)
         mCheckBox = view.findViewById(R.id.checkbox)
-        mCheckBox.text = checkText
-        mCheckBox.isChecked = checked
-        view.setOnClickListener { mCheckBox.toggle() }
+        if (showCheckBox) {
+            mCheckBox.text = checkText
+            mCheckBox.isChecked = checked
+            view.setOnClickListener { mCheckBox.toggle() }
+        } else {
+            mCheckBox.visibility = View.GONE
+        }
         editText = view.findViewById(R.id.edit_text)
         editText.setText(text)
         editText.setSelection(editText.text.length)

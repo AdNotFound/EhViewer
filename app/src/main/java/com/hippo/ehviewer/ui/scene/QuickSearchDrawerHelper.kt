@@ -134,6 +134,7 @@ object QuickSearchDrawerHelper {
         quickSearchList: MutableList<QuickSearch>,
         initialName: String?,
         nextSuffix: String?,
+        showSaveProgress: Boolean = true,
         createQuickSearch: (name: String) -> QuickSearch,
         onAdded: (index: Int) -> Unit,
     ) {
@@ -143,6 +144,7 @@ object QuickSearchDrawerHelper {
             context.getString(R.string.quick_search),
             context.getString(R.string.save_progress),
             Settings.qSSaveProgress,
+            showSaveProgress,
         )
         builder.setTitle(R.string.add_quick_search_dialog_title)
         builder.setPositiveButton(android.R.string.ok, null)
@@ -156,10 +158,12 @@ object QuickSearchDrawerHelper {
                     }
                     return@launchIO
                 }
-                val checked = builder.isChecked
-                Settings.putQSSaveProgress(checked)
-                if (checked && nextSuffix != null) {
-                    text += nextSuffix
+                if (showSaveProgress) {
+                    val checked = builder.isChecked
+                    Settings.putQSSaveProgress(checked)
+                    if (checked && nextSuffix != null) {
+                        text += nextSuffix
+                    }
                 }
                 for ((_, name) in quickSearchList) {
                     if (text == name) {
