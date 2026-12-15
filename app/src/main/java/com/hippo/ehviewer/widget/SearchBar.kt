@@ -79,6 +79,7 @@ class SearchBar @JvmOverloads constructor(
     private var mState = STATE_NORMAL
     private var mWidth = 0
     private var mHeight = 0
+    private var mBaseHeight = 0
     private var mProgress = 0f
     private var mMenuButton: ImageView
     private var mTitleTextView: TextView
@@ -119,12 +120,13 @@ class SearchBar @JvmOverloads constructor(
         mEditText.setOnEditorActionListener(this)
         mEditText.addTextChangedListener(this)
 
-        // Get base height
+        // Get base height (top bar only, list container still gone)
         ViewUtils.measureView(
             this,
             LayoutParams.WRAP_CONTENT,
             LayoutParams.WRAP_CONTENT,
         )
+        mBaseHeight = measuredHeight
 
         mSuggestionAdapter = SuggestionAdapter(inflater)
         mListView.adapter = mSuggestionAdapter
@@ -534,9 +536,9 @@ class SearchBar @JvmOverloads constructor(
     fun getEditText(): SearchEditText = mEditText
 
     override fun draw(canvas: Canvas) {
-        if (mInAnimation && mHeight != 0) {
+        if (mInAnimation && mHeight != 0 && mBaseHeight != 0) {
             canvas.withSave {
-                val bottom = MathUtils.lerp(measuredHeight, mHeight, mProgress)
+                val bottom = MathUtils.lerp(mBaseHeight, mHeight, mProgress)
                 mRect.set(0, 0, mWidth, bottom)
                 setClipBounds(mRect)
                 canvas.clipRect(mRect)
