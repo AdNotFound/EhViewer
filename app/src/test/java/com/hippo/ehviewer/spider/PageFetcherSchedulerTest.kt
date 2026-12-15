@@ -341,4 +341,158 @@ class PageFetcherSchedulerTest {
             }
         }
     }
+
+    @Test
+    fun testDemotedFastLaneTasksDoNotStarveNewVisiblePage() = runBlocking {
+        withTimeout(5000) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val preload0Started = CompletableDeferred<Unit>()
+                val page1Started = CompletableDeferred<Unit>()
+                val page2Started = CompletableDeferred<Unit>()
+                val allowSlowFinish = CompletableDeferred<Unit>()
+                val page3Finished = CompletableDeferred<Unit>()
+                val finishedPages = ConcurrentHashMap.newKeySet<Int>()
+
+                val scheduler = PageFetcherScheduler(
+                    scope = scope,
+                    downloadThreadCount = 1,
+                    isPageFinished = { it in finishedPages },
+                    onFailure = { _, _ -> },
+                    doDownload = { index, _, _, _ ->
+                        when (index) {
+                            0 -> {
+                                preload0Started.complete(Unit)
+                                allowSlowFinish.await()
+                            }
+
+                            1 -> {
+                                page1Started.complete(Unit)
+                                allowSlowFinish.await()
+                            }
+
+                            2 -> {
+                                page2Started.complete(Unit)
+                                allowSlowFinish.await()
+                            }
+                        }
+                        finishedPages.add(index)
+                        if (index == 3) page3Finished.complete(Unit)
+                    },
+                )
+
+                // Preload 0 occupies the single normal thread.
+                scheduler.updateWindow(
+                    visiblePages = emptySet(),
+                    adjacentPages = emptySet(),
+                    preloadPages = listOf(0),
+                    keepBounds = 0 to 10,
+                )
+                preload0Started.await()
+
+                // Page 1 and Page 2 start on fast-lane, then get demoted as the user flips away.
+                scheduler.launchForeground(1, FetchPriority.VISIBLE)
+                page1Started.await()
+                scheduler.updateWindow(
+                    visiblePages = setOf(2),
+                    adjacentPages = emptySet(),
+                    preloadPages = listOf(2),
+                    keepBounds = 0 to 10,
+                )
+                page2Started.await()
+
+                // User lands on Page 3 while Preload 0, demoted Page 1, and demoted Page 2 are still active.
+                scheduler.updateWindow(
+                    visiblePages = setOf(3),
+                    adjacentPages = emptySet(),
+                    preloadPages = listOf(3),
+                    keepBounds = 0 to 10,
+                )
+
+                page3Finished.await()
+                assertTrue("New visible page 3 must not be starved by demoted fast-lane pages", 3 in finishedPages)
+
+                allowSlowFinish.complete(Unit)
+                scheduler.awaitPage(0)
+                scheduler.awaitPage(1)
+                scheduler.awaitPage(2)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun testDemotedFastLaneRebalancesToNormalWithoutBlockingAdjacentPages() = runBlocking {
+        withTimeout(5000) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                val p0Started = CompletableDeferred<Unit>()
+                val p1Started = CompletableDeferred<Unit>()
+                val p2Started = CompletableDeferred<Unit>()
+                val allowP0P1Finish = CompletableDeferred<Unit>()
+                val allowP2Finish = CompletableDeferred<Unit>()
+                val adjacent3Finished = CompletableDeferred<Unit>()
+                val finishedPages = ConcurrentHashMap.newKeySet<Int>()
+
+                val scheduler = PageFetcherScheduler(
+                    scope = scope,
+                    downloadThreadCount = 2,
+                    isPageFinished = { it in finishedPages },
+                    onFailure = { _, _ -> },
+                    doDownload = { index, _, _, _ ->
+                        when (index) {
+                            0 -> {
+                                p0Started.complete(Unit)
+                                allowP0P1Finish.await()
+                            }
+
+                            1 -> {
+                                p1Started.complete(Unit)
+                                allowP0P1Finish.await()
+                            }
+
+                            2 -> {
+                                p2Started.complete(Unit)
+                                allowP2Finish.await()
+                            }
+                        }
+                        finishedPages.add(index)
+                        if (index == 3) adjacent3Finished.complete(Unit)
+                    },
+                )
+
+                // Fill both normal threads with preloads 0 and 1.
+                scheduler.updateWindow(
+                    visiblePages = emptySet(),
+                    adjacentPages = emptySet(),
+                    preloadPages = listOf(0, 1),
+                    keepBounds = 0 to 10,
+                )
+                p0Started.await()
+                p1Started.await()
+
+                // Page 2 starts on fast-lane, then is demoted when user moves to cached page 4 (with adjacent 3 queued).
+                scheduler.launchForeground(2, FetchPriority.VISIBLE)
+                p2Started.await()
+                scheduler.updateWindow(
+                    visiblePages = emptySet(),
+                    adjacentPages = setOf(3),
+                    preloadPages = listOf(3),
+                    keepBounds = 0 to 10,
+                )
+
+                // Both normal preloads finish while demoted page 2 is still in-flight.
+                // Page 2 must rebalance to a normal permit and let adjacent 3 start on the second normal permit.
+                allowP0P1Finish.complete(Unit)
+                adjacent3Finished.await()
+                assertTrue("Adjacent page 3 must not stay paused by a demoted fast-lane task", 3 in finishedPages)
+
+                allowP2Finish.complete(Unit)
+                scheduler.awaitPage(2)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
 }
