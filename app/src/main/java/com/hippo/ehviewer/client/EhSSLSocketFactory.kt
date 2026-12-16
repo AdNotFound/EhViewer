@@ -20,6 +20,7 @@ package com.hippo.ehviewer.client
 import android.os.Build
 import android.util.Log
 import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.Settings
 import java.net.InetAddress
 import java.net.Socket
 import javax.net.ssl.SSLSocket
@@ -34,7 +35,7 @@ object EhSSLSocketFactory : SSLSocketFactory() {
     override fun getSupportedCipherSuites(): Array<String> = sslSocketFactory.supportedCipherSuites
 
     override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket {
-        val address = s.inetAddress?.hostAddress?.takeIf { EhDns.isInHosts(host) }
+        val address = s.inetAddress?.hostAddress?.takeIf { Settings.dF && EhDns.isInHosts(host) }
         val socket = sslSocketFactory.createSocket(s, address ?: host, port, autoClose) as SSLSocket
         // On API 23, OkHttp's AndroidSocketAdapter calls setHostname(host) later in
         // configureTlsExtensions; completing the handshake here prevents SNI from being re-added.

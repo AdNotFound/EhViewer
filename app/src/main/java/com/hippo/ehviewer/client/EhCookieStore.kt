@@ -20,8 +20,6 @@ import android.webkit.CookieManager
 import com.hippo.ehviewer.EhApplication
 import com.hippo.network.CookieDatabase
 import com.hippo.network.CookieSet
-import com.hippo.util.launchIO
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
@@ -30,12 +28,40 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Collections
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.regex.Pattern
 
-@OptIn(DelicateCoroutinesApi::class)
+private val VERIFY_AS_IP_ADDRESS =
+    Pattern.compile("([0-9a-fA-F]*:[0-9a-fA-F:.]*)|([\\d.]+)")
+
+private fun verifyAsIpAddress(host: String): Boolean = VERIFY_AS_IP_ADDRESS.matcher(host).matches()
+
+private fun domainMatchHost(urlHost: String, domain: String?): Boolean {
+    if (domain.isNullOrEmpty()) return false
+    return if (urlHost == domain) {
+        true // As in 'example.com' matching 'example.com'.
+    } else {
+        urlHost.endsWith(domain) &&
+            urlHost[urlHost.length - domain.length - 1] == '.' &&
+            !verifyAsIpAddress(urlHost)
+    }
+    // As in 'example.com' matching 'www.example.com'.
+}
+
+private class SerialPersistenceQueue(
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "EhCookieStore-DB").apply { isDaemon = true }
+    },
+) {
+    fun submit(task: () -> Unit): Future<*> = executor.submit(task)
+}
+
 object EhCookieStore : CookieJar {
-    private val db: CookieDatabase = CookieDatabase(EhApplication.application, "okhttp3-cookie.db")
-    private val map: MutableMap<String, CookieSet> = db.allCookies
+    private val db: CookieDatabase by lazy { CookieDatabase(EhApplication.application, "okhttp3-cookie.db") }
+    private val map: MutableMap<String, CookieSet> by lazy { db.allCookies }
+    private val persistenceQueue = SerialPersistenceQueue()
 
     suspend fun signOut() {
         clear()
@@ -148,8 +174,12 @@ object EhCookieStore : CookieJar {
     }
 
     fun copyCookie(domain: String, newDomain: String, name: String, path: String = "/") {
-        val cookie = map[domain]?.get(name, domain, path)
-        cookie?.let { addCookie(newCookie(it, newDomain)) }
+        synchronized(this) {
+            val cookie = map[domain]?.get(name, domain, path) ?: return
+            val copied = newCookie(cookie, newDomain)
+            val (toAdd, toUpdate, toRemove) = updateMapLocked(copied)
+            enqueuePersistLocked(toAdd, toUpdate, toRemove)
+        }
     }
 
     fun deleteCookie(url: HttpUrl, name: String) {
@@ -163,14 +193,19 @@ object EhCookieStore : CookieJar {
     }
 
     fun addCookie(cookie: Cookie) {
-        val (toAdd, toUpdate, toRemove) = synchronized(this) { updateMapLocked(cookie) }
-        persistCookieOp(toAdd, toUpdate, toRemove)
+        synchronized(this) {
+            val (toAdd, toUpdate, toRemove) = updateMapLocked(cookie)
+            enqueuePersistLocked(toAdd, toUpdate, toRemove)
+        }
     }
 
     private fun addCookieInMemory(cookie: Cookie) {
-        val (toAdd, toUpdate, toRemove) = synchronized(this) { updateMapLocked(cookie) }
+        addCookie(cookie)
+    }
+
+    private fun enqueuePersistLocked(toAdd: Cookie?, toUpdate: Cookie?, toRemove: Cookie?) {
         if (toAdd != null || toUpdate != null || toRemove != null) {
-            launchIO { persistCookieOp(toAdd, toUpdate, toRemove) }
+            persistenceQueue.submit { persistCookieOp(toAdd, toUpdate, toRemove) }
         }
     }
 
@@ -248,7 +283,7 @@ object EhCookieStore : CookieJar {
         }
         for (cookie in expired) {
             if (cookie.persistent) {
-                launchIO {
+                persistenceQueue.submit {
                     db.remove(cookie)
                 }
             }
@@ -274,11 +309,14 @@ object EhCookieStore : CookieJar {
      * Remove all cookies in this `CookieRepository`.
      */
     suspend fun clear() {
-        synchronized(this) {
+        val clearFuture = synchronized(this) {
             map.clear()
+            persistenceQueue.submit {
+                db.clear()
+            }
         }
         withContext(Dispatchers.IO) {
-            db.clear()
+            clearFuture.get()
         }
     }
 
@@ -291,40 +329,9 @@ object EhCookieStore : CookieJar {
         }
     }
 
-    /**
-     * Quick and dirty pattern to differentiate IP addresses from hostnames. This is an approximation
-     * of Android's private InetAddress#isNumeric API.
-     *
-     *
-     * This matches IPv6 addresses as a hex string containing at least one colon, and possibly
-     * including dots after the first colon. It matches IPv4 addresses as strings containing only
-     * decimal digits and dots. This pattern matches strings like "a:.23" and "54" that are neither IP
-     * addresses nor hostnames; they will be verified as IP addresses (which is a more strict
-     * verification).
-     */
-    private val VERIFY_AS_IP_ADDRESS =
-        Pattern.compile("([0-9a-fA-F]*:[0-9a-fA-F:.]*)|([\\d.]+)")
-
-    /**
-     * Returns true if `host` is not a host name and might be an IP address.
-     */
-    private fun verifyAsIpAddress(host: String): Boolean = VERIFY_AS_IP_ADDRESS.matcher(host).matches()
-
     // okhttp3.Cookie.domainMatch(HttpUrl, String)
     @JvmStatic
-    fun domainMatch(url: HttpUrl, domain: String?): Boolean {
-        val urlHost = url.host
-        return if (urlHost == domain) {
-            true // As in 'example.com' matching 'example.com'.
-        } else {
-            urlHost.endsWith(domain!!) &&
-                urlHost[urlHost.length - domain.length - 1] == '.' &&
-                !verifyAsIpAddress(
-                    urlHost,
-                )
-        }
-        // As in 'example.com' matching 'www.example.com'.
-    }
+    fun domainMatch(url: HttpUrl, domain: String?): Boolean = domainMatchHost(url.host, domain)
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         val cookies = getCookies(url)

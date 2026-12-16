@@ -17,14 +17,126 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+private class CloudflareChallengeCoordinator(
+    private val maxWaitersPerHost: Int = DEFAULT_MAX_WAITERS_PER_HOST,
+    private val failureCooldownMs: Long = DEFAULT_FAILURE_COOLDOWN_MS,
+    private val waitPollMs: Long = DEFAULT_WAIT_POLL_MS,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    enum class Outcome {
+        SOLVED,
+        ALREADY_SOLVED,
+    }
+
+    private class InFlightChallenge {
+        val future = CompletableFuture<Throwable?>()
+        val waiters = AtomicInteger(0)
+    }
+
+    private val solvedEpochs = ConcurrentHashMap<String, Long>()
+    private val lastFailureTimeMs = ConcurrentHashMap<String, Long>()
+    private val inFlightByHost = ConcurrentHashMap<String, InFlightChallenge>()
+
+    fun currentEpoch(host: String): Long = solvedEpochs[host] ?: 0L
+
+    fun awaitSolve(
+        host: String,
+        initialEpoch: Long,
+        isCancelled: () -> Boolean,
+        solve: () -> Unit,
+    ): Outcome {
+        if (currentEpoch(host) != initialEpoch) {
+            return Outcome.ALREADY_SOLVED
+        }
+
+        val existing = inFlightByHost[host]
+        if (existing != null) {
+            return joinInFlight(existing, isCancelled)
+        }
+
+        val lastFailure = lastFailureTimeMs[host]
+        if (lastFailure != null && clock() - lastFailure < failureCooldownMs) {
+            throw CloudflareBypassException()
+        }
+
+        val candidate = InFlightChallenge()
+        val raced = inFlightByHost.putIfAbsent(host, candidate)
+        if (raced != null) {
+            return joinInFlight(raced, isCancelled)
+        }
+
+        // Re-check epoch after winning leadership in case a previous leader just finished.
+        if (currentEpoch(host) != initialEpoch) {
+            candidate.future.complete(null)
+            inFlightByHost.remove(host, candidate)
+            return Outcome.ALREADY_SOLVED
+        }
+
+        return try {
+            solve()
+            solvedEpochs.compute(host) { _, prev -> (prev ?: 0L) + 1L }
+            lastFailureTimeMs.remove(host)
+            candidate.future.complete(null)
+            Outcome.SOLVED
+        } catch (t: Throwable) {
+            lastFailureTimeMs[host] = clock()
+            candidate.future.complete(t)
+            throw t
+        } finally {
+            inFlightByHost.remove(host, candidate)
+        }
+    }
+
+    private fun joinInFlight(
+        flight: InFlightChallenge,
+        isCancelled: () -> Boolean,
+    ): Outcome {
+        if (flight.waiters.incrementAndGet() > maxWaitersPerHost) {
+            flight.waiters.decrementAndGet()
+            throw CloudflareBypassException()
+        }
+        try {
+            while (true) {
+                if (isCancelled()) {
+                    throw IOException("Canceled")
+                }
+                try {
+                    val failure = flight.future.get(waitPollMs, TimeUnit.MILLISECONDS)
+                    if (failure != null) {
+                        throw failure
+                    }
+                    return Outcome.SOLVED
+                } catch (_: TimeoutException) {
+                    // Loop to re-check cancellation while leader is still solving.
+                }
+            }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Canceled", e)
+        } finally {
+            flight.waiters.decrementAndGet()
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_WAITERS_PER_HOST = 8
+        const val DEFAULT_FAILURE_COOLDOWN_MS = 5_000L
+        const val DEFAULT_WAIT_POLL_MS = 200L
+    }
+}
 
 class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
     private val executor = ContextCompat.getMainExecutor(context)
-    private val hostLocks = ConcurrentHashMap<String, Any>()
-    private val solvedEpochs = ConcurrentHashMap<String, Long>()
+    private val coordinator = CloudflareChallengeCoordinator()
 
     override fun createWebView(): WebView = createWebView(Settings.userAgent)
 
@@ -37,25 +149,13 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val host = request.url.host.lowercase(Locale.US)
-        val initialEpoch = solvedEpochs[host] ?: 0L
+        val initialEpoch = coordinator.currentEpoch(host)
         val response = chain.proceed(request)
         if (!shouldIntercept(response)) {
             return response
         }
 
-        val hostLock = hostLocks.computeIfAbsent(host) { Any() }
-        synchronized(hostLock) {
-            val currentEpoch = solvedEpochs[host] ?: 0L
-            if (currentEpoch != initialEpoch) {
-                response.close()
-                val retried = chain.proceed(request)
-                if (!shouldIntercept(retried)) {
-                    return retried
-                }
-                return intercept(chain, request, retried)
-            }
-            return intercept(chain, request, response)
-        }
+        return interceptWithEpoch(chain, request, response, host, initialEpoch, allowFollowUp = true)
     }
 
     override fun intercept(
@@ -63,17 +163,55 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         request: Request,
         response: Response,
     ): Response {
+        val host = request.url.host.lowercase(Locale.US)
+        return interceptWithEpoch(
+            chain,
+            request,
+            response,
+            host,
+            coordinator.currentEpoch(host),
+            allowFollowUp = false,
+        )
+    }
+
+    private fun interceptWithEpoch(
+        chain: Interceptor.Chain,
+        request: Request,
+        response: Response,
+        host: String,
+        initialEpoch: Long,
+        allowFollowUp: Boolean,
+    ): Response {
         // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
         // we don't crash the entire app
         return runCatching {
             response.close()
-            ensureWebViewInitialized()
-            val host = request.url.host.lowercase(Locale.US)
-            EhCookieStore.deleteCookie(request.url, COOKIE_NAME)
-            resolveWithWebView(request)
-            solvedEpochs[host] = (solvedEpochs[host] ?: 0L) + 1L
-            chain.proceed(request)
-        }.getOrElse { throw IOException(it) }
+            val outcome = coordinator.awaitSolve(
+                host = host,
+                initialEpoch = initialEpoch,
+                isCancelled = { chain.call().isCanceled() },
+            ) {
+                ensureWebViewInitialized()
+                EhCookieStore.deleteCookie(request.url, COOKIE_NAME)
+                resolveWithWebView(request)
+            }
+            val retried = chain.proceed(request)
+            if (!shouldIntercept(retried)) {
+                retried
+            } else if (allowFollowUp && outcome == CloudflareChallengeCoordinator.Outcome.ALREADY_SOLVED) {
+                interceptWithEpoch(
+                    chain,
+                    request,
+                    retried,
+                    host,
+                    coordinator.currentEpoch(host),
+                    allowFollowUp = false,
+                )
+            } else {
+                retried.close()
+                throw CloudflareBypassException()
+            }
+        }.getOrElse { throw (it as? IOException ?: IOException(it)) }
     }
 
     private fun resolveWithWebView(originalRequest: Request) {
@@ -82,10 +220,9 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         val latch = CountDownLatch(1)
         val cancelled = AtomicBoolean(false)
 
-        var webview: WebView? = null
-
-        var challengeFound = false
-        var cloudflareBypassed = false
+        val webviewRef = AtomicReference<WebView?>(null)
+        val challengeFound = AtomicBoolean(false)
+        val cloudflareBypassed = AtomicBoolean(false)
 
         val origRequestUrl = originalRequest.url.toString()
         val headers = parseHeaders(originalRequest.headers) - "User-Agent"
@@ -94,7 +231,7 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         executor.execute {
             if (cancelled.get()) return@execute
             val created = createWebView(userAgent)
-            webview = created
+            webviewRef.set(created)
 
             created.addJavascriptInterface(SniBypassInterface(created), "SniBridge")
             created.webViewClient = object : WebViewClient() {
@@ -105,18 +242,19 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     EhWebViewClientHelper.injectJavascript(view)
-                    cloudflareBypassed = EhCookieStore.saveFromWebView(origRequestUrl) {
+                    val bypassed = EhCookieStore.saveFromWebView(origRequestUrl) {
                         it.name == EhCookieStore.KEY_CLOUDFLARE
                     }
 
-                    if (cloudflareBypassed) {
+                    if (bypassed) {
+                        cloudflareBypassed.set(true)
                         latch.countDown()
                     } else if (url == origRequestUrl) {
                         // onReceivedHttpError may fire before or after onPageFinished
                         // depending on WebView implementation. Delay the "no challenge"
                         // check to give onReceivedHttpError time to set challengeFound.
                         view.postDelayed({
-                            if (!challengeFound) {
+                            if (!challengeFound.get()) {
                                 latch.countDown()
                             }
                         }, 500)
@@ -136,7 +274,7 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
                         val isPotentialChallengeStatus = errorResponse.statusCode == 403 || errorResponse.statusCode == 503
                         if (hasChallengeHeader || isPotentialChallengeStatus) {
                             // Found the Cloudflare challenge page.
-                            challengeFound = true
+                            challengeFound.set(true)
                         } else {
                             // Unlock thread, the challenge wasn't found.
                             latch.countDown()
@@ -161,14 +299,14 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         cancelled.set(true)
 
         executor.execute {
-            webview?.run {
+            webviewRef.getAndSet(null)?.run {
                 stopLoading()
                 destroy()
             }
         }
 
         // Throw exception if we failed to bypass Cloudflare
-        if (!cloudflareBypassed) {
+        if (!cloudflareBypassed.get()) {
             throw CloudflareBypassException()
         }
     }

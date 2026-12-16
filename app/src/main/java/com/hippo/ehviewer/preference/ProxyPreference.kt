@@ -159,7 +159,7 @@ class ProxyPreference(
         Settings.putProxyIp(ip)
         Settings.putProxyPort(port)
         updateSummary(type, ip, port)
-        EhApplication.ehProxySelector.updateProxy()
+        EhApplication.onNetworkConfigChanged()
         dialog.dismiss()
     }
 }
