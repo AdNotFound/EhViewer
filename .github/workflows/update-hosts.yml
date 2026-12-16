@@ -1,6 +1,6 @@
 name: Update hosts
 
-# Keeps hosts.json (consumed by the app's RemoteHosts) in sync with public
+# Keeps config/hosts.json (consumed by the app's RemoteHosts) in sync with public
 # DNS. Scheduled runs only fire on the default branch (test).
 
 on:
@@ -67,13 +67,13 @@ jobs:
 
       - name: Commit if changed
         run: |
-          if git diff --quiet -- hosts.json; then
+          if git diff --quiet -- config/hosts.json; then
             echo "No host changes"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add hosts.json
+          git add config/hosts.json
           git commit -m "chore(hosts): sync IP changes [run-${{ github.run_id }}]"
           git pull --rebase origin test
           git push origin test

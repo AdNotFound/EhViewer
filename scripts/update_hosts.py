@@ -3,7 +3,7 @@
 
 Resolves A and AAAA records for every tracked host through two independent
 DoH providers (Cloudflare and Google), merges the answers, and rewrites
-hosts.json at the repository root. Run by .github/workflows/update-hosts.yml;
+config/hosts.json in the repository. Run by .github/workflows/update-hosts.yml;
 can also be run by hand.
 
 Safety rules:
@@ -65,7 +65,7 @@ CURATED_ANCHORS = {
 PINNED = {"exhentai.org"}
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGET = ROOT / "hosts.json"
+TARGET = ROOT / "config" / "hosts.json"
 
 
 def normalize_public_ip(ip_str: str, expected_version: int | None = None) -> str | None:

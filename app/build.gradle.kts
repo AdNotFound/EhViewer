@@ -133,7 +133,7 @@ android {
 }
 
 val copyHostsJson by tasks.registering(Copy::class) {
-    from(rootProject.file("hosts.json"))
+    from(rootProject.file("config/hosts.json"))
     into(layout.buildDirectory.dir("generated/assets/hosts"))
 }
 
