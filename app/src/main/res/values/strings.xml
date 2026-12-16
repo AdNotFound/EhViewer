@@ -920,4 +920,6 @@
     <string name="my_tags_batch_color">Set color…</string>
     <string name="my_tags_batch_updated">Updated %d tags</string>
     <string name="my_tags_edit_tag">Edit in My tags</string>
+    <string name="my_tags_add_to_my_tags">Add to My tags</string>
+    <string name="my_tags_remove_action">Remove</string>
 </resources>
