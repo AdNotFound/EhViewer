@@ -64,8 +64,8 @@ android {
 
     defaultConfig {
         applicationId = "org.error.ehviewer"
-        versionCode = 174001
-        versionName = "1.7.40.1"
+        versionCode = 174100
+        versionName = "1.7.41.0"
         buildConfigField("String", "VERSION_CODE", "\"${defaultConfig.versionCode}\"")
         buildConfigField("String", "COMMIT_SHA", "\"$commitSha\"")
         ndk {
