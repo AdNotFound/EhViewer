@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * A hosts table maintained in the repository (hosts.json) and refreshed on-demand
+ * A hosts table maintained in the repository (config/hosts.json) and refreshed on-demand
  * when all known candidate IP addresses for a host fail to connect.
  *
  * Instead of relying on a hardcoded periodic interval, updates are triggered
@@ -50,10 +50,10 @@ object RemoteHosts {
     private const val MIN_UPDATE_INTERVAL_MS = 60_000L
 
     private val updateUrls = listOf(
-        "https://raw.githubusercontent.com/AdNotFound/EhViewer/test/hosts.json",
-        "https://cdn.jsdelivr.net/gh/AdNotFound/EhViewer@test/hosts.json",
-        "https://fastly.jsdelivr.net/gh/AdNotFound/EhViewer@test/hosts.json",
-        "https://cdn.statically.io/gh/AdNotFound/EhViewer@test/hosts.json",
+        "https://raw.githubusercontent.com/AdNotFound/EhViewer/test/config/hosts.json",
+        "https://cdn.jsdelivr.net/gh/AdNotFound/EhViewer@test/config/hosts.json",
+        "https://fastly.jsdelivr.net/gh/AdNotFound/EhViewer@test/config/hosts.json",
+        "https://cdn.statically.io/gh/AdNotFound/EhViewer@test/config/hosts.json",
     )
 
     private val fallbackDns = Dns { hostname ->
