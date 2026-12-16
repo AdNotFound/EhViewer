@@ -74,6 +74,7 @@ object Settings {
     private const val DEFAULT_PREVIEW_SIZE = 3
     private const val KEY_HIGHLIGHT_MY_TAGS = "highlight_my_tags"
     private const val DEFAULT_HIGHLIGHT_MY_TAGS = true
+    private const val KEY_MY_TAGS_SORT_MODE = "my_tags_sort_mode"
     const val KEY_SHOW_TAG_TRANSLATIONS = "show_tag_translations"
     private const val DEFAULT_SHOW_TAG_TRANSLATIONS = false
     private const val KEY_TRANSLATIONS_LAST_UPDATE = "translations_last_update"
@@ -638,6 +639,13 @@ object Settings {
 
     val highlightMyTags: Boolean
         get() = getBoolean(KEY_HIGHLIGHT_MY_TAGS, DEFAULT_HIGHLIGHT_MY_TAGS)
+
+    val myTagsSortMode: String?
+        get() = getString(KEY_MY_TAGS_SORT_MODE, null)
+
+    fun putMyTagsSortMode(value: String) {
+        putString(KEY_MY_TAGS_SORT_MODE, value)
+    }
 
     val showTagTranslations: Boolean
         get() = getBoolean(KEY_SHOW_TAG_TRANSLATIONS, DEFAULT_SHOW_TAG_TRANSLATIONS)
