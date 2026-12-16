@@ -608,6 +608,35 @@
     <string name="apply_tip">点击右上角的对勾来保存设置</string>
     <!-- My Tags Activity -->
     <string name="my_tags">我的标签</string>
+    <string name="my_tags_open_web">网页版我的标签</string>
+    <string name="my_tags_tagset_enable">启用</string>
+    <string name="my_tags_search_hint">筛选已有标签</string>
+    <string name="my_tags_filter_all">全部</string>
+    <string name="my_tags_watched">关注</string>
+    <string name="my_tags_hidden">隐藏</string>
+    <string name="my_tags_mode">状态</string>
+    <string name="my_tags_mode_normal">仅标记</string>
+    <string name="my_tags_weight">权重</string>
+    <string name="my_tags_color">颜色</string>
+    <string name="my_tags_color_hint">十六进制颜色（如 #009688）</string>
+    <string name="my_tags_invalid_color">颜色格式无效（请使用 #RRGGBB）</string>
+    <string name="my_tags_add">添加标签</string>
+    <string name="my_tags_edit">编辑标签</string>
+    <string name="my_tags_tag_hint">输入标签（支持中英文联想）</string>
+    <string name="my_tags_empty">当前标签集还没有标签</string>
+    <string name="my_tags_no_match">没有匹配的标签</string>
+    <string name="my_tags_count">%1$d / %2$d</string>
+    <string name="my_tags_added">标签已添加</string>
+    <string name="my_tags_deleted">标签已删除</string>
+    <string name="my_tags_delete_confirm">确定删除标签“%1$s”吗？</string>
+    <string name="my_tags_missing_api_key">缺少 API 凭证，正在刷新…</string>
+    <string name="my_tags_watch_tag">订阅标签</string>
+    <string name="my_tags_hide_tag">隐藏标签</string>
+    <string name="my_tags_watch_success">已添加到关注标签</string>
+    <string name="my_tags_hide_success">已添加到隐藏标签</string>
+    <string name="my_tags_color_default">默认颜色</string>
+    <string name="my_tags_watch_cd">切换关注 %1$s</string>
+    <string name="my_tags_hide_cd">切换隐藏 %1$s</string>
     <!-- Filter Activity -->
     <string name="filter">屏蔽列表</string>
     <string name="tip">提示</string>

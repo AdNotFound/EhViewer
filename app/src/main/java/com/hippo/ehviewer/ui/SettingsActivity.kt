@@ -15,6 +15,7 @@
  */
 package com.hippo.ehviewer.ui
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
@@ -27,6 +28,7 @@ import com.google.android.material.snackbar.Snackbar
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ui.fragment.EhFragment
+import com.hippo.ehviewer.ui.fragment.MyTagsFragment
 import com.hippo.ehviewer.ui.fragment.SettingsFragment
 import com.hippo.ehviewer.ui.scene.BaseScene
 import com.hippo.ehviewer.util.WindowSizeUtils
@@ -73,15 +75,24 @@ class SettingsActivity : EhActivity() {
         val bar = supportActionBar
         bar?.setDisplayHomeAsUpEnabled(true)
         if (effectiveSavedInstanceState == null) {
+            val initialFragmentKey = intent.getStringExtra(EXTRA_INITIAL_FRAGMENT)
             val transaction = supportFragmentManager
                 .beginTransaction()
                 .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_MATCH_ACTIVITY_OPEN)
             if (isTwoPaneLayout) {
+                val detailFragment = when (initialFragmentKey) {
+                    FRAGMENT_MY_TAGS -> MyTagsFragment()
+                    else -> EhFragment()
+                }
                 transaction
                     .replace(R.id.fragment_list, SettingsFragment())
-                    .replace(R.id.fragment_detail, EhFragment())
+                    .replace(R.id.fragment_detail, detailFragment)
             } else {
-                transaction.replace(R.id.fragment, SettingsFragment())
+                val initialFragment = when (initialFragmentKey) {
+                    FRAGMENT_MY_TAGS -> MyTagsFragment()
+                    else -> SettingsFragment()
+                }
+                transaction.replace(R.id.fragment, initialFragment)
             }
             transaction.commitAllowingStateLoss()
         }
@@ -123,8 +134,13 @@ class SettingsActivity : EhActivity() {
 
     companion object {
         const val EXTRA_RECREATE_MAIN_ACTIVITY = "recreate_main_activity"
+        const val EXTRA_INITIAL_FRAGMENT = "initial_fragment"
+        const val FRAGMENT_MY_TAGS = "mytags"
         private const val KEY_IS_TWO_PANE = "is_two_pane"
 
         fun recreateMainActivityResult() = Intent().putExtra(EXTRA_RECREATE_MAIN_ACTIVITY, true)
+
+        fun createMyTagsIntent(context: Context): Intent = Intent(context, SettingsActivity::class.java)
+            .putExtra(EXTRA_INITIAL_FRAGMENT, FRAGMENT_MY_TAGS)
     }
 }

@@ -641,6 +641,35 @@
     <string name="apply_tip">Tap the check mark to save the settings</string>
     <!-- My Tags Activity -->
     <string name="my_tags">My tags</string>
+    <string name="my_tags_open_web">Open web version</string>
+    <string name="my_tags_tagset_enable">Enable</string>
+    <string name="my_tags_search_hint">Filter tags</string>
+    <string name="my_tags_filter_all">All</string>
+    <string name="my_tags_watched">Watched</string>
+    <string name="my_tags_hidden">Hidden</string>
+    <string name="my_tags_mode">Mode</string>
+    <string name="my_tags_mode_normal">Normal</string>
+    <string name="my_tags_weight">Weight</string>
+    <string name="my_tags_color">Color</string>
+    <string name="my_tags_color_hint">Hex color (e.g. #009688)</string>
+    <string name="my_tags_invalid_color">Invalid hex color (use #RRGGBB)</string>
+    <string name="my_tags_add">Add tag</string>
+    <string name="my_tags_edit">Edit tag</string>
+    <string name="my_tags_tag_hint">Tag (e.g. female:sole female)</string>
+    <string name="my_tags_empty">No tags in this tagset yet</string>
+    <string name="my_tags_no_match">No matching tags</string>
+    <string name="my_tags_count">%1$d / %2$d</string>
+    <string name="my_tags_added">Tag added</string>
+    <string name="my_tags_deleted">Tag deleted</string>
+    <string name="my_tags_delete_confirm">Delete tag \"%1$s\"?</string>
+    <string name="my_tags_missing_api_key">Missing API credentials, refreshing…</string>
+    <string name="my_tags_watch_tag">Watch tag</string>
+    <string name="my_tags_hide_tag">Hide tag</string>
+    <string name="my_tags_watch_success">Added to watched tags</string>
+    <string name="my_tags_hide_success">Added to hidden tags</string>
+    <string name="my_tags_color_default">Default color</string>
+    <string name="my_tags_watch_cd">Toggle watch for %1$s</string>
+    <string name="my_tags_hide_cd">Toggle hide for %1$s</string>
     <!-- Filter Activity -->
     <string name="filter">Blockers</string>
     <string name="tip">Tip</string>

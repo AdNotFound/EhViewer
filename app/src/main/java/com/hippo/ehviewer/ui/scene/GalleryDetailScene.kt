@@ -84,6 +84,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.UrlOpener
 import com.hippo.ehviewer.client.EhClient
+import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhCookieStore
 import com.hippo.ehviewer.client.EhFilter
 import com.hippo.ehviewer.client.EhRequest
@@ -1730,6 +1731,10 @@ class GalleryDetailScene :
         menu.add(resources.getString(R.string.add_filter))
         menuId.add(R.id.add_filter)
         if (mGalleryDetail != null && mGalleryDetail!!.apiUid >= 0) {
+            menu.add(resources.getString(R.string.my_tags_watch_tag))
+            menuId.add(R.id.watch_tag)
+            menu.add(resources.getString(R.string.my_tags_hide_tag))
+            menuId.add(R.id.hide_tag)
             val isUp = tv.text.endsWith(TAG_STATUS_UP)
             val isDn = tv.text.endsWith(TAG_STATUS_DN)
             if (!isUp) {
@@ -1764,6 +1769,14 @@ class GalleryDetailScene :
                         showFilterTagDialog(tag)
                     }
 
+                    R.id.watch_tag -> {
+                        addTagToMyTags(tag, watch = true, hidden = false)
+                    }
+
+                    R.id.hide_tag -> {
+                        addTagToMyTags(tag, watch = false, hidden = true)
+                    }
+
                     R.id.copy -> {
                         requireActivity().addTextToClipboard(tag, false)
                     }
@@ -1777,6 +1790,29 @@ class GalleryDetailScene :
                     }
                 }
             }.show()
+    }
+
+    private fun addTagToMyTags(tag: String, watch: Boolean, hidden: Boolean) {
+        lifecycleScope.launchIO {
+            val result = runCatching {
+                EhEngine.addMyTag(
+                    tag = tag,
+                    watch = watch,
+                    hidden = hidden,
+                    weight = if (hidden) -10 else 10,
+                )
+            }
+            withUIContext {
+                result.onSuccess {
+                    showTip(
+                        if (watch) R.string.my_tags_watch_success else R.string.my_tags_hide_success,
+                        LENGTH_SHORT,
+                    )
+                }.onFailure { error ->
+                    showTip(ExceptionUtils.getReadableString(error), LENGTH_SHORT)
+                }
+            }
+        }
     }
 
     private fun voteTag(tag: String, vote: Int) {

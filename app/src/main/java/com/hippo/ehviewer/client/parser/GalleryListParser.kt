@@ -283,7 +283,11 @@ object GalleryListParser {
             if (matcherNext.find()) result.next = matcherNext.group(1)
         } catch (e: Throwable) {
             ExceptionUtils.throwIfFatal(e)
-            result.noWatchedTags = body.contains("<p>You do not have any watched tags")
+            result.noWatchedTags = body.contains("<p>You do not have any watched tags") ||
+                body.contains("You do not have any watched tags.")
+            if (result.noWatchedTags) {
+                return result
+            }
             if (body.contains("No hits found</p>")) {
                 val warn = d.getElementsByClass("searchwarn").text()
                 if (warn.isEmpty()) {
