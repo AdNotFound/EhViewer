@@ -277,6 +277,7 @@ class GalleryDetailScene :
     private var mUseLargeTwoPaneLayout = false
     private var mDetailLeftWidthPreview: Int? = null
     private var mLastAdScanSetting = Settings.stripExtraneousAds
+    private var mMyTagsCacheVersion: Long = -1L
     private var mAdScanLaunchedForGid = -1L
     private val mHideDetailOverlayRunnable = Runnable {
         val container = mRightOverlayContainer ?: return@Runnable
@@ -396,6 +397,9 @@ class GalleryDetailScene :
     override fun onResume() {
         super.onResume()
         refreshPreviewSectionFromCache()
+        if (mGalleryDetail != null && mTags != null && mMyTagsCacheVersion != MyTagsCache.version) {
+            bindTags(mGalleryDetail?.tags)
+        }
         val gd = mGalleryDetail
         if (gd != null && Settings.stripExtraneousAds && (!mLastAdScanSetting || mAdScanLaunchedForGid != gd.gid)) {
             launchThumbnailAdScanIfNeeded(gd)
@@ -1157,6 +1161,7 @@ class GalleryDetailScene :
         val colorName = theme.resolveColor(R.attr.tagGroupBackgroundColor)
         val memberId = currentMemberId()
         val site = Settings.gallerySite
+        mMyTagsCacheVersion = MyTagsCache.version
         if (mGalleryDetail != null && mGalleryDetail!!.apiUid >= 0) {
             prefetchMyTagsIfNeeded(memberId, site)
         }

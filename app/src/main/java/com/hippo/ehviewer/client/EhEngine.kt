@@ -868,6 +868,33 @@ object EhEngine {
             }
     }
 
+    suspend fun renameMyTagSet(
+        tagSet: Int,
+        name: String,
+        enable: Boolean = true,
+        color: String = "",
+    ): MyTagsPageResult {
+        val trimmedName = name.trim()
+        require(tagSet > 0) { "Invalid tagSet: $tagSet" }
+        require(trimmedName.isNotEmpty()) { "Tagset name cannot be blank" }
+        val builder = FormBody.Builder()
+            .add("tagset_action", "rename")
+            .add("tagset_name", trimmedName)
+            .add("tagset_color", MyTagsParser.normalizeColor(color))
+        if (enable) {
+            builder.add("tagset_enable", "on")
+        }
+        val url = EhUrl.getMyTagsUrl(tagSet)
+        val referer = url
+        val origin = EhUrl.origin
+        Log.d(TAG, url)
+        return EhRequestBuilder(url, referer, origin)
+            .post(builder.build())
+            .executeAndParsingWith {
+                MyTagsParser.parseMutationResult(this, tagSet)
+            }
+    }
+
     suspend fun updateMyTagSet(
         tagSet: Int,
         enable: Boolean,

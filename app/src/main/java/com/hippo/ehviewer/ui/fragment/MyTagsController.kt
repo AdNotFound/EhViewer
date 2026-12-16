@@ -47,6 +47,13 @@ interface MyTagsGateway {
         currentTagSet: Int,
     ): MyTagsPageResult
 
+    suspend fun renameMyTagSet(
+        tagSet: Int,
+        name: String,
+        enable: Boolean,
+        color: String,
+    ): MyTagsPageResult
+
     suspend fun updateMyTagSet(
         tagSet: Int,
         enable: Boolean,
@@ -252,20 +259,35 @@ class MyTagsController(
         val prevName = currentTagSetName
         val prevColor = currentTagSetColor
         val prevEnabled = currentTagSetEnabled
+        val trimmedName = name.trim()
+        val nameChanged = trimmedName.isNotEmpty() && trimmedName != prevName
+        val settingsChanged = color != prevColor || enable != prevEnabled
+        if (!nameChanged && !settingsChanged) return MyTagsActionResult.Applied
 
-        currentTagSetName = name.trim()
+        currentTagSetName = trimmedName.ifEmpty { prevName }
         currentTagSetColor = color
         currentTagSetEnabled = enable
         isMutating = true
         onStateChanged(snapshot())
 
         val result = runCatching {
-            val page = gateway.updateMyTagSet(
-                tagSet = targetTagSet,
-                enable = enable,
-                color = color,
-                name = name.trim(),
-            )
+            var page: MyTagsPageResult? = null
+            if (nameChanged) {
+                page = gateway.renameMyTagSet(
+                    tagSet = targetTagSet,
+                    name = trimmedName,
+                    enable = prevEnabled,
+                    color = prevColor,
+                )
+            }
+            if (settingsChanged || page == null) {
+                page = gateway.updateMyTagSet(
+                    tagSet = targetTagSet,
+                    enable = enable,
+                    color = color,
+                    name = currentTagSetName,
+                )
+            }
             page to buildRows(page.tags)
         }
         if (generation != loadGeneration || targetTagSet != currentTagSet) {

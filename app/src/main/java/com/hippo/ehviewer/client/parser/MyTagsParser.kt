@@ -31,6 +31,7 @@ object MyTagsParser {
     private val PATTERN_API_UID = Regex("""apiuid\s*=\s*(\d+)""")
     private val PATTERN_API_KEY = Regex("""apikey\s*=\s*["']([^"']+)["']""")
     private val PATTERN_HEX_COLOR = Regex("""^#[0-9a-fA-F]{6}$""")
+    private val PATTERN_TAGSET_COUNT_SUFFIX = Regex("""\s*\(\d+\)$""")
 
     fun parse(body: String, requestedTagSet: Int = 1): MyTagsPageResult {
         checkLoginRequired(body)
@@ -97,9 +98,11 @@ object MyTagsParser {
                 ?: "Tagset $selectedTagSet"
         }
 
-        val tagSetNameInput = doc.getElementById("tagset_name")?.attr("value")?.trim()
-        if (!tagSetNameInput.isNullOrEmpty()) {
-            selectedTagSetName = tagSetNameInput
+        val tagSetNameInput = doc.selectFirst("input[name=tagset_name], #tagset_name")?.attr("value")?.trim()
+        selectedTagSetName = if (!tagSetNameInput.isNullOrEmpty()) {
+            tagSetNameInput
+        } else {
+            selectedTagSetName.replace(PATTERN_TAGSET_COUNT_SUFFIX, "").trim().ifEmpty { selectedTagSetName }
         }
 
         val tagSetEnabled = doc.selectFirst("#tagset_enable[checked]") != null

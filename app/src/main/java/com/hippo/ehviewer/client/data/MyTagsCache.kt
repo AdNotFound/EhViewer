@@ -18,6 +18,7 @@
 package com.hippo.ehviewer.client.data
 
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 data class CachedMyTagMatch(
     val item: MyTagItem,
@@ -57,7 +58,10 @@ object MyTagsCache {
     )
 
     private val lock = Any()
+    private val cacheVersion = AtomicLong(0L)
     private var activeScope: ScopeKey? = null
+
+    val version: Long get() = cacheVersion.get()
     private val tagSets = LinkedHashMap<Int, CachedTagSet>()
     private val attemptedPrefetchScopes = HashSet<ScopeKey>()
 
@@ -100,6 +104,7 @@ object MyTagsCache {
                 apiKey = page.apiKey,
                 tagsByRawLower = map,
             )
+            cacheVersion.incrementAndGet()
         }
     }
 
@@ -111,6 +116,7 @@ object MyTagsCache {
             val nextMap = LinkedHashMap(existing.tagsByRawLower)
             nextMap[updated.rawTag.lowercase(Locale.ROOT)] = updated
             tagSets[tagSetNumber] = existing.copy(tagsByRawLower = nextMap)
+            cacheVersion.incrementAndGet()
         }
     }
 
@@ -141,6 +147,7 @@ object MyTagsCache {
             activeScope = null
             tagSets.clear()
             attemptedPrefetchScopes.clear()
+            cacheVersion.incrementAndGet()
         }
     }
 
