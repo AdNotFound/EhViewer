@@ -18,6 +18,7 @@
 package com.hippo.ehviewer.ui.fragment
 
 import android.app.Activity
+import android.content.Context
 import android.content.DialogInterface
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -37,14 +38,17 @@ import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.Filter
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -78,11 +82,14 @@ import com.hippo.ehviewer.client.data.MyTagDisplayRow
 import com.hippo.ehviewer.client.data.MyTagFilterMode
 import com.hippo.ehviewer.client.data.MyTagItem
 import com.hippo.ehviewer.client.data.MyTagSet
+import com.hippo.ehviewer.client.data.MyTagSortMode
+import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.data.MyTagsPageResult
 import com.hippo.ehviewer.client.data.MyTagsStateLogic
 import com.hippo.ehviewer.client.parser.MyTagsParser
 import com.hippo.ehviewer.ui.SettingsActivity
 import com.hippo.ehviewer.ui.scene.BaseScene
+import com.hippo.ehviewer.widget.SearchBar
 import com.hippo.util.ExceptionUtils
 import com.hippo.yorozuya.LayoutUtils
 import kotlinx.coroutines.Dispatchers
@@ -93,9 +100,17 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import rikka.core.res.resolveColor
 
 class MyTagsFragment : BaseFragment() {
+    private var selectionBar: View? = null
+    private var btnCloseSelection: ImageButton? = null
+    private var selectionCountText: TextView? = null
+    private var btnSelectAll: ImageButton? = null
+    private var btnMoveSelected: ImageButton? = null
+    private var btnDeleteSelected: ImageButton? = null
+
     private var headerContainer: View? = null
     private var filterControlsContainer: View? = null
     private var tagSetSpinner: Spinner? = null
+    private var btnEditTagSet: ImageButton? = null
     private var tagSetEnableSwitch: SwitchMaterial? = null
     private var searchEditText: EditText? = null
     private var filterChipGroup: ChipGroup? = null
@@ -120,17 +135,51 @@ class MyTagsFragment : BaseFragment() {
     private val controller = MyTagsController(EhMyTagsGateway())
     private val adapter = MyTagsAdapter()
     private var renderedTagSets: List<MyTagSet> = emptyList()
+    private var isSelectionModeUi: Boolean = false
     private var isUpdatingControls = false
     private var loadJob: Job? = null
+
+    private val backPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            renderState(controller.clearSelection())
+        }
+    }
 
     private val menuProvider = object : MenuProvider {
         override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
             menuInflater.inflate(R.menu.fragment_my_tags, menu)
         }
 
+        override fun onPrepareMenu(menu: Menu) {
+            val checkedId = when (controller.sortMode) {
+                MyTagSortMode.DEFAULT -> R.id.action_sort_default
+                MyTagSortMode.WEIGHT_DESC -> R.id.action_sort_weight
+                MyTagSortMode.NAME_ASC -> R.id.action_sort_name
+            }
+            menu.findItem(checkedId)?.isChecked = true
+        }
+
         override fun onMenuItemSelected(menuItem: MenuItem): Boolean = when (menuItem.itemId) {
             R.id.action_refresh -> {
                 loadMyTags(controller.currentTagSet, fromSwipe = false)
+                true
+            }
+
+            R.id.action_sort_default -> {
+                menuItem.isChecked = true
+                renderState(controller.setSortMode(MyTagSortMode.DEFAULT))
+                true
+            }
+
+            R.id.action_sort_weight -> {
+                menuItem.isChecked = true
+                renderState(controller.setSortMode(MyTagSortMode.WEIGHT_DESC))
+                true
+            }
+
+            R.id.action_sort_name -> {
+                menuItem.isChecked = true
+                renderState(controller.setSortMode(MyTagSortMode.NAME_ASC))
                 true
             }
 
@@ -153,14 +202,25 @@ class MyTagsFragment : BaseFragment() {
             val savedMode = savedInstanceState.getString(STATE_FILTER_MODE)
                 ?.let { runCatching { MyTagFilterMode.valueOf(it) }.getOrNull() }
                 ?: MyTagFilterMode.ALL
+            val savedSort = savedInstanceState.getString(STATE_SORT_MODE)
+                ?.let { runCatching { MyTagSortMode.valueOf(it) }.getOrNull() }
+                ?: MyTagSortMode.DEFAULT
             val savedQuery = savedInstanceState.getString(STATE_SEARCH_QUERY).orEmpty()
-            controller.restoreState(savedTagSet, savedMode, savedQuery)
+            controller.restoreState(savedTagSet, savedMode, savedQuery, savedSort)
         }
 
         val view = inflater.inflate(R.layout.fragment_my_tags, container, false)
+        selectionBar = view.findViewById(R.id.selection_bar)
+        btnCloseSelection = view.findViewById(R.id.btn_close_selection)
+        selectionCountText = view.findViewById(R.id.selection_count_text)
+        btnSelectAll = view.findViewById(R.id.btn_select_all)
+        btnMoveSelected = view.findViewById(R.id.btn_move_selected)
+        btnDeleteSelected = view.findViewById(R.id.btn_delete_selected)
+
         headerContainer = view.findViewById(R.id.header_container)
         filterControlsContainer = view.findViewById(R.id.filter_controls_container)
         tagSetSpinner = view.findViewById(R.id.tagset_spinner)
+        btnEditTagSet = view.findViewById(R.id.btn_edit_tagset)
         tagSetEnableSwitch = view.findViewById(R.id.tagset_enable_switch)
         searchEditText = view.findViewById(R.id.search_edit_text)
         filterChipGroup = view.findViewById(R.id.filter_chip_group)
@@ -188,6 +248,14 @@ class MyTagsFragment : BaseFragment() {
         pillCornerRadiusPx = LayoutUtils.dp2pix(ctx, 14f).toFloat()
         strokeWidthPx = LayoutUtils.dp2pix(ctx, 1f).coerceAtLeast(1)
         selectedStrokeWidthPx = LayoutUtils.dp2pix(ctx, 2.5f).coerceAtLeast(2)
+
+        val onPrimaryColor = contrastTextColor(themePrimaryColor)
+        val onPrimaryTint = ColorStateList.valueOf(onPrimaryColor)
+        selectionCountText?.setTextColor(onPrimaryColor)
+        btnCloseSelection?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
+        btnSelectAll?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
+        btnMoveSelected?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
+        btnDeleteSelected?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
 
         val drawable = ContextCompat.getDrawable(ctx, R.drawable.big_sad_pandroid)
         drawable?.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
@@ -217,6 +285,21 @@ class MyTagsFragment : BaseFragment() {
         }
         fab?.setOnClickListener {
             showTagEditorDialog(existing = null)
+        }
+        btnEditTagSet?.setOnClickListener {
+            showTagSetEditorDialog()
+        }
+        btnCloseSelection?.setOnClickListener {
+            renderState(controller.clearSelection())
+        }
+        btnSelectAll?.setOnClickListener {
+            renderState(controller.selectAllFiltered())
+        }
+        btnMoveSelected?.setOnClickListener {
+            showMoveToTagSetDialog()
+        }
+        btnDeleteSelected?.setOnClickListener {
+            confirmDeleteSelectedTags()
         }
 
         tagSetSpinner?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -275,12 +358,14 @@ class MyTagsFragment : BaseFragment() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_TAGSET, controller.currentTagSet)
         outState.putString(STATE_FILTER_MODE, controller.filterMode.name)
+        outState.putString(STATE_SORT_MODE, controller.sortMode.name)
         outState.putString(STATE_SEARCH_QUERY, controller.searchQuery)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         requireActivity().addMenuProvider(menuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
+        requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
         loadMyTags(controller.currentTagSet, fromSwipe = false)
     }
 
@@ -289,9 +374,16 @@ class MyTagsFragment : BaseFragment() {
         loadJob?.cancel()
         loadJob = null
         renderedTagSets = emptyList()
+        selectionBar = null
+        btnCloseSelection = null
+        selectionCountText = null
+        btnSelectAll = null
+        btnMoveSelected = null
+        btnDeleteSelected = null
         headerContainer = null
         filterControlsContainer = null
         tagSetSpinner = null
+        btnEditTagSet = null
         tagSetEnableSwitch = null
         searchEditText = null
         filterChipGroup = null
@@ -351,6 +443,19 @@ class MyTagsFragment : BaseFragment() {
 
     private fun renderState(state: MyTagsUiState) {
         if (!state.hasLoaded) return
+        val selectionModeChanged = isSelectionModeUi != state.isSelectionMode
+        isSelectionModeUi = state.isSelectionMode
+        backPressedCallback.isEnabled = state.isSelectionMode
+
+        selectionBar?.visibility = if (state.isSelectionMode) View.VISIBLE else View.GONE
+        if (state.isSelectionMode) {
+            selectionCountText?.text = getString(R.string.my_tags_selected_count, state.selectedCount)
+            btnMoveSelected?.visibility = if (state.tagSets.size > 1) View.VISIBLE else View.GONE
+            btnMoveSelected?.isEnabled = !state.isMutating
+            btnDeleteSelected?.isEnabled = !state.isMutating
+            btnSelectAll?.isEnabled = !state.isMutating
+        }
+
         isUpdatingControls = true
         val spinner = tagSetSpinner
         if (spinner != null) {
@@ -376,17 +481,26 @@ class MyTagsFragment : BaseFragment() {
             }
             spinner.isEnabled = state.tagSets.size > 1 && !state.isMutating
         }
+        btnEditTagSet?.isEnabled = !state.isMutating
         tagSetEnableSwitch?.isChecked = state.currentTagSetEnabled
         tagSetEnableSwitch?.isEnabled = !state.isMutating
         isUpdatingControls = false
 
-        headerContainer?.visibility = View.VISIBLE
+        headerContainer?.visibility = if (state.isSelectionMode) View.GONE else View.VISIBLE
         filterControlsContainer?.visibility = if (state.isEmptyTagSet) View.GONE else View.VISIBLE
         progress?.visibility = if (state.isMutating) View.VISIBLE else View.GONE
         fab?.isEnabled = !state.isMutating
-        fab?.show()
+        if (state.isSelectionMode) {
+            fab?.hide()
+        } else {
+            fab?.show()
+        }
 
-        adapter.submitList(state.filteredRows)
+        adapter.submitList(state.filteredRows) {
+            if (selectionModeChanged) {
+                adapter.notifyItemRangeChanged(0, adapter.itemCount)
+            }
+        }
         tagCountText?.text = getString(R.string.my_tags_count, state.filteredRows.size, state.allCount)
 
         if (state.filteredRows.isEmpty()) {
@@ -422,6 +536,117 @@ class MyTagsFragment : BaseFragment() {
         }
     }
 
+    private fun showTagSetEditorDialog() {
+        val ctx = requireContext()
+        val dialogView = layoutInflater.inflate(R.layout.dialog_my_tagset_editor, null)
+        val nameInputLayout = dialogView.findViewById<TextInputLayout>(R.id.tagset_name_input_layout)
+        val nameEditText = dialogView.findViewById<EditText>(R.id.tagset_name_edit_text)
+        val swatchesRow = dialogView.findViewById<LinearLayout>(R.id.tagset_color_swatches_row)
+        val colorInputLayout = dialogView.findViewById<TextInputLayout>(R.id.tagset_color_input_layout)
+        val colorEditText = dialogView.findViewById<EditText>(R.id.tagset_color_edit_text)
+
+        nameEditText.setText(controller.currentTagSetName)
+        colorEditText.setText(controller.currentTagSetColor)
+        setupColorSwatches(ctx, swatchesRow, colorEditText, colorInputLayout)
+
+        val dialog = AlertDialog.Builder(requireActivity())
+            .setTitle(R.string.my_tags_edit_tagset)
+            .setView(dialogView)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val name = nameEditText.text?.toString()?.trim().orEmpty()
+                if (name.isEmpty()) {
+                    nameInputLayout.error = getString(R.string.text_is_empty)
+                    return@setOnClickListener
+                }
+                nameInputLayout.error = null
+                val rawColor = colorEditText.text?.toString()?.trim().orEmpty()
+                val normalizedColor = if (rawColor.isEmpty()) {
+                    ""
+                } else {
+                    MyTagsParser.normalizeColor(rawColor).ifEmpty {
+                        colorInputLayout.error = getString(R.string.my_tags_invalid_color)
+                        return@setOnClickListener
+                    }
+                }
+                colorInputLayout.error = null
+                dialog.dismiss()
+                editTagSet(name, normalizedColor)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun editTagSet(name: String, color: String) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            when (val outcome = controller.editTagSet(name, color, controller.currentTagSetEnabled, ::renderState)) {
+                MyTagsActionResult.Applied -> {
+                    requireActivity().setResult(Activity.RESULT_OK)
+                    showTip(R.string.my_tags_tagset_updated, BaseScene.LENGTH_SHORT)
+                }
+
+                is MyTagsActionResult.Failed ->
+                    showTip(ExceptionUtils.getReadableString(outcome.error), BaseScene.LENGTH_SHORT)
+
+                MyTagsActionResult.Ignored, MyTagsActionResult.MissingCredentials -> Unit
+            }
+        }
+    }
+
+    private fun confirmDeleteSelectedTags() {
+        val count = controller.snapshot().selectedCount
+        if (count <= 0) return
+        AlertDialog.Builder(requireActivity())
+            .setMessage(getString(R.string.my_tags_delete_batch_confirm, count))
+            .setPositiveButton(R.string.delete) { _, _ ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    when (val outcome = controller.deleteSelectedTags(::renderState)) {
+                        MyTagsActionResult.Applied -> {
+                            requireActivity().setResult(Activity.RESULT_OK)
+                            showTip(R.string.my_tags_deleted, BaseScene.LENGTH_SHORT)
+                        }
+
+                        is MyTagsActionResult.Failed ->
+                            showTip(ExceptionUtils.getReadableString(outcome.error), BaseScene.LENGTH_SHORT)
+
+                        MyTagsActionResult.Ignored, MyTagsActionResult.MissingCredentials -> Unit
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showMoveToTagSetDialog() {
+        val targets = controller.snapshot().tagSets.filter { it.number != controller.currentTagSet }
+        if (targets.isEmpty()) return
+        val labels = targets.map { it.name }.toTypedArray()
+        AlertDialog.Builder(requireActivity())
+            .setTitle(R.string.my_tags_move_to_tagset)
+            .setItems(labels) { _, which ->
+                val target = targets[which]
+                viewLifecycleOwner.lifecycleScope.launch {
+                    when (val outcome = controller.moveSelectedTags(target.number, ::renderState)) {
+                        MyTagsActionResult.Applied -> {
+                            requireActivity().setResult(Activity.RESULT_OK)
+                            showTip(getString(R.string.my_tags_moved, target.name), BaseScene.LENGTH_SHORT)
+                        }
+
+                        is MyTagsActionResult.Failed ->
+                            showTip(ExceptionUtils.getReadableString(outcome.error), BaseScene.LENGTH_SHORT)
+
+                        MyTagsActionResult.Ignored, MyTagsActionResult.MissingCredentials -> Unit
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     private fun updateExistingTag(updated: MyTagItem) {
         viewLifecycleOwner.lifecycleScope.launch {
             when (val outcome = controller.updateTag(updated, ::renderState)) {
@@ -439,18 +664,7 @@ class MyTagsFragment : BaseFragment() {
         }
     }
 
-    private fun confirmDeleteTag(row: MyTagDisplayRow) {
-        val display = row.translated ?: row.item.rawTag
-        AlertDialog.Builder(requireActivity())
-            .setMessage(getString(R.string.my_tags_delete_confirm, display))
-            .setPositiveButton(R.string.delete) { _: DialogInterface?, _: Int ->
-                deleteTag(row.item)
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun deleteTag(item: MyTagItem) {
+    private fun deleteTagWithUndo(item: MyTagItem) {
         viewLifecycleOwner.lifecycleScope.launch {
             when (val outcome = controller.deleteTag(item, ::renderState)) {
                 MyTagsActionResult.Applied -> {
@@ -507,8 +721,25 @@ class MyTagsFragment : BaseFragment() {
         var selectedWeight = existingItem?.weight ?: 10
         var userTouchedWeight = existingItem != null
 
-        fun renderWeight(w: Int) {
-            weightValueText.text = MyTagsStateLogic.formatWeight(w)
+        fun applyWeight(w: Int, markTouched: Boolean) {
+            selectedWeight = w.coerceIn(-99, 99)
+            if (markTouched) userTouchedWeight = true
+            weightSeekBar.progress = selectedWeight + WEIGHT_OFFSET
+            weightValueText.text = MyTagsStateLogic.formatWeight(selectedWeight)
+        }
+
+        val weightPresets = listOf(
+            R.id.chip_weight_m50 to -50,
+            R.id.chip_weight_m10 to -10,
+            R.id.chip_weight_0 to 0,
+            R.id.chip_weight_p10 to 10,
+            R.id.chip_weight_p50 to 50,
+        )
+        for ((chipId, presetValue) in weightPresets) {
+            dialogView.findViewById<Chip>(chipId)?.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                applyWeight(presetValue, markTouched = true)
+            }
         }
 
         if (existingItem != null) {
@@ -540,13 +771,12 @@ class MyTagsFragment : BaseFragment() {
             }
         }
 
-        weightSeekBar.progress = (selectedWeight + WEIGHT_OFFSET).coerceIn(0, WEIGHT_MAX_PROGRESS)
-        renderWeight(selectedWeight)
+        applyWeight(selectedWeight, markTouched = userTouchedWeight)
         weightSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 selectedWeight = progress - WEIGHT_OFFSET
                 if (fromUser) userTouchedWeight = true
-                renderWeight(selectedWeight)
+                weightValueText.text = MyTagsStateLogic.formatWeight(selectedWeight)
             }
 
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -560,12 +790,72 @@ class MyTagsFragment : BaseFragment() {
                     R.id.chip_mode_normal -> 0
                     else -> 10
                 }
-                selectedWeight = defaultWeight
-                weightSeekBar.progress = defaultWeight + WEIGHT_OFFSET
-                renderWeight(defaultWeight)
+                applyWeight(defaultWeight, markTouched = false)
             }
         }
 
+        setupColorSwatches(ctx, colorSwatchesRow, colorEditText, colorInputLayout)
+
+        val builder = AlertDialog.Builder(requireActivity())
+            .setTitle(if (existingItem == null) R.string.my_tags_add else R.string.my_tags_edit)
+            .setView(dialogView)
+            .setPositiveButton(if (existingItem == null) R.string.add else android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+
+        if (existingItem != null) {
+            builder.setNeutralButton(R.string.delete) { _, _ ->
+                deleteTagWithUndo(existingItem)
+            }
+        }
+
+        val dialog = builder.create()
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val rawColor = colorEditText.text?.toString()?.trim().orEmpty()
+                val normalizedColor = if (rawColor.isEmpty()) {
+                    ""
+                } else {
+                    MyTagsParser.normalizeColor(rawColor).ifEmpty {
+                        colorInputLayout.error = getString(R.string.my_tags_invalid_color)
+                        return@setOnClickListener
+                    }
+                }
+                colorInputLayout.error = null
+
+                val watch = chipWatch.isChecked
+                val hide = !watch && chipHide.isChecked
+
+                if (existingItem == null) {
+                    val tagText = tagAutoComplete.text?.toString()?.trim().orEmpty()
+                    if (tagText.isEmpty()) {
+                        tagInputLayout.error = getString(R.string.text_is_empty)
+                        return@setOnClickListener
+                    }
+                    tagInputLayout.error = null
+                    dialog.dismiss()
+                    addOrUpdateTag(tagText, watch, hide, selectedWeight, normalizedColor)
+                } else {
+                    dialog.dismiss()
+                    updateExistingTag(
+                        existingItem.copy(
+                            watched = watch,
+                            hidden = hide,
+                            weight = selectedWeight,
+                            color = normalizedColor,
+                        ),
+                    )
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun setupColorSwatches(
+        ctx: Context,
+        colorSwatchesRow: LinearLayout,
+        colorEditText: EditText,
+        colorInputLayout: TextInputLayout,
+    ) {
         val touchTargetSize = LayoutUtils.dp2pix(ctx, 48f)
         val dotSize = LayoutUtils.dp2pix(ctx, 28f)
         val iconPad = LayoutUtils.dp2pix(ctx, 6f)
@@ -646,59 +936,6 @@ class MyTagsFragment : BaseFragment() {
 
             override fun afterTextChanged(s: Editable?) {}
         })
-
-        val builder = AlertDialog.Builder(requireActivity())
-            .setTitle(if (existingItem == null) R.string.my_tags_add else R.string.my_tags_edit)
-            .setView(dialogView)
-            .setPositiveButton(if (existingItem == null) R.string.add else android.R.string.ok, null)
-            .setNegativeButton(android.R.string.cancel, null)
-
-        if (existing != null) {
-            builder.setNeutralButton(R.string.delete) { _, _ ->
-                confirmDeleteTag(existing)
-            }
-        }
-
-        val dialog = builder.create()
-        dialog.setOnShowListener {
-            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-                val rawColor = colorEditText.text?.toString()?.trim().orEmpty()
-                val normalizedColor = if (rawColor.isEmpty()) {
-                    ""
-                } else {
-                    MyTagsParser.normalizeColor(rawColor).ifEmpty {
-                        colorInputLayout.error = getString(R.string.my_tags_invalid_color)
-                        return@setOnClickListener
-                    }
-                }
-                colorInputLayout.error = null
-
-                val watch = chipWatch.isChecked
-                val hide = !watch && chipHide.isChecked
-
-                if (existingItem == null) {
-                    val tagText = tagAutoComplete.text?.toString()?.trim().orEmpty()
-                    if (tagText.isEmpty()) {
-                        tagInputLayout.error = getString(R.string.text_is_empty)
-                        return@setOnClickListener
-                    }
-                    tagInputLayout.error = null
-                    dialog.dismiss()
-                    addOrUpdateTag(tagText, watch, hide, selectedWeight, normalizedColor)
-                } else {
-                    dialog.dismiss()
-                    updateExistingTag(
-                        existingItem.copy(
-                            watched = watch,
-                            hidden = hide,
-                            weight = selectedWeight,
-                            color = normalizedColor,
-                        ),
-                    )
-                }
-            }
-        }
-        dialog.show()
     }
 
     private fun addOrUpdateTag(
@@ -728,9 +965,22 @@ class MyTagsFragment : BaseFragment() {
         }
     }
 
+    private fun contrastTextColor(backgroundColor: Int): Int {
+        val contrastWithWhite = ColorUtils.calculateContrast(Color.WHITE, backgroundColor)
+        return if (contrastWithWhite >= 4.5) Color.WHITE else Color.parseColor("#121212")
+    }
+
     private inner class EhMyTagsGateway : MyTagsGateway {
+        private fun memberId(): String? =
+            EhCookieStore.getCookieValue(EhUrl.HOST_E.toHttpUrl(), EhCookieStore.KEY_IPB_MEMBER_ID)
+
+        private fun cachePage(page: MyTagsPageResult): MyTagsPageResult {
+            MyTagsCache.updateFromPage(memberId(), Settings.gallerySite, page)
+            return page
+        }
+
         override suspend fun getMyTags(tagSet: Int): MyTagsPageResult =
-            withContext(Dispatchers.IO) { EhEngine.getMyTags(tagSet) }
+            withContext(Dispatchers.IO) { cachePage(EhEngine.getMyTags(tagSet)) }
 
         override suspend fun addMyTag(
             tag: String,
@@ -740,11 +990,19 @@ class MyTagsFragment : BaseFragment() {
             color: String,
             tagSet: Int,
         ): MyTagsPageResult = withContext(Dispatchers.IO) {
-            EhEngine.addMyTag(tag, watch, hidden, weight, color, tagSet)
+            cachePage(EhEngine.addMyTag(tag, watch, hidden, weight, color, tagSet))
         }
 
         override suspend fun deleteMyTags(tagIds: Collection<Int>, tagSet: Int): MyTagsPageResult =
-            withContext(Dispatchers.IO) { EhEngine.deleteMyTags(tagIds, tagSet) }
+            withContext(Dispatchers.IO) { cachePage(EhEngine.deleteMyTags(tagIds, tagSet)) }
+
+        override suspend fun moveMyTags(
+            tagIds: Collection<Int>,
+            targetTagSet: Int,
+            currentTagSet: Int,
+        ): MyTagsPageResult = withContext(Dispatchers.IO) {
+            cachePage(EhEngine.moveMyTags(tagIds, targetTagSet, currentTagSet))
+        }
 
         override suspend fun updateMyTagSet(
             tagSet: Int,
@@ -752,7 +1010,7 @@ class MyTagsFragment : BaseFragment() {
             color: String,
             name: String,
         ): MyTagsPageResult = withContext(Dispatchers.IO) {
-            EhEngine.updateMyTagSet(tagSet, enable, color, name)
+            cachePage(EhEngine.updateMyTagSet(tagSet, enable, color, name))
         }
 
         override suspend fun updateMyTag(
@@ -763,13 +1021,23 @@ class MyTagsFragment : BaseFragment() {
             hidden: Boolean,
             weight: Int,
             color: String,
-        ) = withContext(Dispatchers.IO) {
-            EhEngine.updateMyTag(apiUid, apiKey, tagId, watch, hidden, weight, color)
+        ) {
+            val baseItem = controller.findTagById(tagId)
+            val tagSetNumber = controller.currentTagSet
+            withContext(Dispatchers.IO) {
+                EhEngine.updateMyTag(apiUid, apiKey, tagId, watch, hidden, weight, color)
+                if (baseItem != null) {
+                    MyTagsCache.updateTag(
+                        memberId(),
+                        Settings.gallerySite,
+                        tagSetNumber,
+                        baseItem.copy(watched = watch, hidden = hidden, weight = weight, color = color),
+                    )
+                }
+            }
         }
 
-        override fun fallbackApiUid(): Long =
-            EhCookieStore.getCookieValue(EhUrl.HOST_E.toHttpUrl(), EhCookieStore.KEY_IPB_MEMBER_ID)
-                ?.toLongOrNull() ?: -1L
+        override fun fallbackApiUid(): Long = memberId()?.toLongOrNull() ?: -1L
 
         override fun translateTag(item: MyTagItem): String? {
             if (!Settings.showTagTranslations || !EhTagDatabase.isInitialized()) return null
@@ -785,6 +1053,7 @@ class MyTagsFragment : BaseFragment() {
     }
 
     private inner class MyTagViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val checkbox: CheckBox = itemView.findViewById(R.id.tag_checkbox)
         val colorIndicator: View = itemView.findViewById(R.id.color_indicator)
         val tagTitle: TextView = itemView.findViewById(R.id.tag_title)
         val tagSubtitle: TextView = itemView.findViewById(R.id.tag_subtitle)
@@ -852,23 +1121,34 @@ class MyTagsFragment : BaseFragment() {
             }
             holder.indicatorDrawable.setColor(indicatorColor)
 
-            styleTogglePill(
-                drawable = holder.watchPillDrawable,
-                view = holder.btnWatch,
-                active = item.watched,
-                activeColor = themePrimaryColor,
-            )
-            styleTogglePill(
-                drawable = holder.hidePillDrawable,
-                view = holder.btnHide,
-                active = item.hidden,
-                activeColor = hideAccentColor,
-            )
+            if (isSelectionModeUi) {
+                holder.checkbox.visibility = View.VISIBLE
+                holder.checkbox.isChecked = row.isSelected
+                holder.btnWatchContainer.visibility = View.GONE
+                holder.btnHideContainer.visibility = View.GONE
+            } else {
+                holder.checkbox.visibility = View.GONE
+                holder.btnWatchContainer.visibility = View.VISIBLE
+                holder.btnHideContainer.visibility = View.VISIBLE
 
-            holder.btnWatchContainer.isSelected = item.watched
-            holder.btnWatchContainer.contentDescription = getString(R.string.my_tags_watch_cd, displayName)
-            holder.btnHideContainer.isSelected = item.hidden
-            holder.btnHideContainer.contentDescription = getString(R.string.my_tags_hide_cd, displayName)
+                styleTogglePill(
+                    drawable = holder.watchPillDrawable,
+                    view = holder.btnWatch,
+                    active = item.watched,
+                    activeColor = themePrimaryColor,
+                )
+                styleTogglePill(
+                    drawable = holder.hidePillDrawable,
+                    view = holder.btnHide,
+                    active = item.hidden,
+                    activeColor = hideAccentColor,
+                )
+
+                holder.btnWatchContainer.isSelected = item.watched
+                holder.btnWatchContainer.contentDescription = getString(R.string.my_tags_watch_cd, displayName)
+                holder.btnHideContainer.isSelected = item.hidden
+                holder.btnHideContainer.contentDescription = getString(R.string.my_tags_hide_cd, displayName)
+            }
 
             val enabled = !row.isPending
             holder.itemView.alpha = if (enabled) 1f else 0.55f
@@ -885,11 +1165,22 @@ class MyTagsFragment : BaseFragment() {
                 updateExistingTag(MyTagsStateLogic.toggleHide(item))
             }
             holder.itemView.setOnClickListener {
-                showTagEditorDialog(existing = row)
+                if (isSelectionModeUi) {
+                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    renderState(controller.toggleSelection(item.tagId))
+                } else {
+                    showTagEditorDialog(existing = row)
+                }
             }
             holder.itemView.setOnLongClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                confirmDeleteTag(row)
+                renderState(
+                    if (isSelectionModeUi) {
+                        controller.toggleSelection(item.tagId)
+                    } else {
+                        controller.enterSelectionMode(item.tagId)
+                    },
+                )
                 true
             }
         }
@@ -903,8 +1194,7 @@ class MyTagsFragment : BaseFragment() {
             if (active) {
                 drawable.setColor(activeColor)
                 drawable.setStroke(0, Color.TRANSPARENT)
-                val contrastWithWhite = ColorUtils.calculateContrast(Color.WHITE, activeColor)
-                view.setTextColor(if (contrastWithWhite >= 4.5) Color.WHITE else Color.parseColor("#121212"))
+                view.setTextColor(contrastTextColor(activeColor))
             } else {
                 drawable.setColor(Color.TRANSPARENT)
                 drawable.setStroke(strokeWidthPx, themeDividerColor)
@@ -915,20 +1205,51 @@ class MyTagsFragment : BaseFragment() {
 
     private data class TagSuggestionItem(
         val rawTag: String,
-        val display: String,
+        val prefix: String,
+        val badgeText: String?,
+        val primaryText: String,
+        val secondaryText: String?,
     ) {
-        override fun toString(): String = display
+        override fun toString(): String = rawTag
     }
 
     private class TagSuggestionAdapter(
-        context: android.content.Context,
+        context: Context,
         private val translate: Boolean,
-    ) : ArrayAdapter<TagSuggestionItem>(context, android.R.layout.simple_dropdown_item_1line) {
+    ) : ArrayAdapter<TagSuggestionItem>(context, R.layout.item_search_suggestion) {
+        private val inflater = LayoutInflater.from(context)
         private val items = mutableListOf<TagSuggestionItem>()
 
         override fun getCount(): Int = items.size
 
         override fun getItem(position: Int): TagSuggestionItem? = items.getOrNull(position)
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val view = convertView ?: inflater.inflate(R.layout.item_search_suggestion, parent, false)
+            val item = getItem(position) ?: return view
+            val badge = view.findViewById<TextView>(R.id.suggestion_badge)
+            val text1 = view.findViewById<TextView>(android.R.id.text1)
+            val text2 = view.findViewById<TextView>(android.R.id.text2)
+
+            if (!item.badgeText.isNullOrEmpty()) {
+                badge.text = item.badgeText
+                val badgeColor = SearchBar.NAMESPACE_BADGE_COLORS[item.prefix] ?: SearchBar.DEFAULT_BADGE_COLOR
+                badge.backgroundTintList = ColorStateList.valueOf(badgeColor)
+                badge.visibility = View.VISIBLE
+            } else {
+                badge.visibility = View.GONE
+            }
+
+            text1.text = item.primaryText
+            if (item.secondaryText != null) {
+                text2.text = item.secondaryText
+                text2.visibility = View.VISIBLE
+            } else {
+                text2.text = ""
+                text2.visibility = View.GONE
+            }
+            return view
+        }
 
         override fun getFilter(): Filter = object : Filter() {
             override fun performFiltering(constraint: CharSequence?): FilterResults {
@@ -948,12 +1269,15 @@ class MyTagsFragment : BaseFragment() {
                         } else {
                             hit.fullKeyword.removeSuffix("$").replace("\"", "")
                         }
-                        val display = if (translate && !hit.translation.isNullOrEmpty()) {
-                            "${hit.translation} ($rawTag)"
-                        } else {
-                            rawTag
-                        }
-                        TagSuggestionItem(rawTag = rawTag, display = display)
+                        val badgeLabel = EhTagDatabase.getNamespaceLabel(hit.prefix, translate) ?: hit.prefix
+                        val translated = hit.translation?.takeIf { translate && it.isNotEmpty() }
+                        TagSuggestionItem(
+                            rawTag = rawTag,
+                            prefix = hit.prefix,
+                            badgeText = badgeLabel,
+                            primaryText = translated ?: rawTag,
+                            secondaryText = if (translated != null) rawTag else null,
+                        )
                     }
                 results.values = suggestions
                 results.count = suggestions.size
@@ -976,6 +1300,7 @@ class MyTagsFragment : BaseFragment() {
     companion object {
         private const val STATE_TAGSET = "state_tagset"
         private const val STATE_FILTER_MODE = "state_filter_mode"
+        private const val STATE_SORT_MODE = "state_sort_mode"
         private const val STATE_SEARCH_QUERY = "state_search_query"
         private const val WEIGHT_OFFSET = 99
         private const val WEIGHT_MAX_PROGRESS = 198

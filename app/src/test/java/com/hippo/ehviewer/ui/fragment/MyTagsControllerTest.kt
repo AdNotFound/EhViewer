@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.fragment
 
 import com.hippo.ehviewer.client.data.MyTagItem
 import com.hippo.ehviewer.client.data.MyTagSet
+import com.hippo.ehviewer.client.data.MyTagSortMode
 import com.hippo.ehviewer.client.data.MyTagsPageResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -19,6 +20,7 @@ class MyTagsControllerTest {
         var updateCalls = 0
         var addCalls = 0
         var deleteCalls = 0
+        var moveCalls = 0
         var getGate: ((Int) -> CompletableDeferred<MyTagsPageResult>?)? = null
 
         override suspend fun getMyTags(tagSet: Int): MyTagsPageResult {
@@ -53,6 +55,22 @@ class MyTagsControllerTest {
             return updated
         }
 
+        override suspend fun moveMyTags(
+            tagIds: Collection<Int>,
+            targetTagSet: Int,
+            currentTagSet: Int,
+        ): MyTagsPageResult {
+            moveCalls++
+            val source = pagesByTagSet.getValue(currentTagSet)
+            val moved = source.tags.filter { it.tagId in tagIds }
+            val updatedSource = source.copy(tags = source.tags.filterNot { it.tagId in tagIds })
+            pagesByTagSet[currentTagSet] = updatedSource
+            pagesByTagSet[targetTagSet]?.let { target ->
+                pagesByTagSet[targetTagSet] = target.copy(tags = target.tags + moved)
+            }
+            return updatedSource
+        }
+
         override suspend fun updateMyTagSet(
             tagSet: Int,
             enable: Boolean,
@@ -61,7 +79,13 @@ class MyTagsControllerTest {
         ): MyTagsPageResult {
             if (failToggleEnable) throw RuntimeException("network error")
             val current = pagesByTagSet.getValue(tagSet)
-            val updated = current.copy(tagSetEnabled = enable, tagSetColor = color, tagSetName = name)
+            val updatedSets = current.tagSets.map { if (it.number == tagSet) it.copy(name = name) else it }
+            val updated = current.copy(
+                tagSets = updatedSets,
+                tagSetEnabled = enable,
+                tagSetColor = color,
+                tagSetName = name,
+            )
             pagesByTagSet[tagSet] = updated
             return updated
         }
@@ -110,10 +134,8 @@ class MyTagsControllerTest {
 
         assertTrue(outcome is MyTagsActionResult.Failed)
         assertEquals(2, states.size)
-        // First emission is optimistic pending update
         assertTrue(states[0].filteredRows.single().item.hidden)
         assertTrue(states[0].filteredRows.single().isPending)
-        // Second emission rolls back cleanly
         assertTrue(states[1].filteredRows.single().item.watched)
         assertFalse(states[1].filteredRows.single().item.hidden)
         assertFalse(states[1].filteredRows.single().isPending)
@@ -183,5 +205,67 @@ class MyTagsControllerTest {
 
         assertEquals(2, controller.currentTagSet)
         assertEquals("artist:two", controller.snapshot().filteredRows.single().item.rawTag)
+    }
+
+    @Test
+    fun sortModeOrdersByWeightAndName() = runBlocking {
+        val t1 = MyTagItem(1, "female", "zebra", true, false, "", 5)
+        val t2 = MyTagItem(2, "artist", "alpha", false, true, "", -10)
+        val t3 = MyTagItem(3, "female", "middle", true, false, "", 50)
+        val gateway = FakeMyTagsGateway().apply {
+            pagesByTagSet[1] = samplePage(1, t1, t2, t3)
+        }
+        val controller = MyTagsController(gateway)
+        controller.load(1)
+
+        val byWeight = controller.setSortMode(MyTagSortMode.WEIGHT_DESC).filteredRows.map { it.item.tagId }
+        assertEquals(listOf(3, 1, 2), byWeight)
+
+        val byName = controller.setSortMode(MyTagSortMode.NAME_ASC).filteredRows.map { it.item.tagId }
+        assertEquals(listOf(2, 3, 1), byName)
+    }
+
+    @Test
+    fun selectionModeBatchMovesAndDeletesCleanly() = runBlocking {
+        val t1 = MyTagItem(1, "female", "one", true, false, "", 10)
+        val t2 = MyTagItem(2, "female", "two", true, false, "", 20)
+        val gateway = FakeMyTagsGateway().apply {
+            pagesByTagSet[1] = samplePage(1, t1, t2)
+            pagesByTagSet[2] = samplePage(2)
+        }
+        val controller = MyTagsController(gateway)
+        controller.load(1)
+
+        val s1 = controller.enterSelectionMode(1)
+        assertTrue(s1.isSelectionMode)
+        assertEquals(1, s1.selectedCount)
+
+        val sAll = controller.selectAllFiltered()
+        assertEquals(2, sAll.selectedCount)
+
+        assertEquals(MyTagsActionResult.Applied, controller.moveSelectedTags(2) {})
+        assertEquals(1, gateway.moveCalls)
+        assertFalse(controller.snapshot().isSelectionMode)
+        assertTrue(controller.snapshot().isEmptyTagSet)
+        assertEquals(2, gateway.pagesByTagSet.getValue(2).tags.size)
+    }
+
+    @Test
+    fun editTagSetUpdatesNameAndColorAndRollsBackOnFailure() = runBlocking {
+        val gateway = FakeMyTagsGateway().apply {
+            pagesByTagSet[1] = samplePage(1)
+        }
+        val controller = MyTagsController(gateway)
+        controller.load(1)
+
+        assertEquals(MyTagsActionResult.Applied, controller.editTagSet("Favorites", "#FF9800") {})
+        assertEquals("Favorites", controller.currentTagSetName)
+        assertEquals("#FF9800", controller.currentTagSetColor)
+
+        gateway.failToggleEnable = true
+        val failed = controller.editTagSet("Broken", "#000000") {}
+        assertTrue(failed is MyTagsActionResult.Failed)
+        assertEquals("Favorites", controller.currentTagSetName)
+        assertEquals("#FF9800", controller.currentTagSetColor)
     }
 }

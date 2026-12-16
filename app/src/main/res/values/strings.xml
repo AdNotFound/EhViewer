@@ -670,6 +670,21 @@
     <string name="my_tags_color_default">Default color</string>
     <string name="my_tags_watch_cd">Toggle watch for %1$s</string>
     <string name="my_tags_hide_cd">Toggle hide for %1$s</string>
+    <string name="my_tags_edit_tagset">Edit tagset</string>
+    <string name="my_tags_tagset_name_hint">Tagset name</string>
+    <string name="my_tags_tagset_color">Default tagset color</string>
+    <string name="my_tags_tagset_updated">Tagset updated</string>
+    <string name="my_tags_sort">Sort</string>
+    <string name="my_tags_sort_default">Default order</string>
+    <string name="my_tags_sort_weight">Weight (high to low)</string>
+    <string name="my_tags_sort_name">Name (A–Z)</string>
+    <string name="my_tags_select_all">Select all</string>
+    <string name="my_tags_selected_count">%1$d selected</string>
+    <string name="my_tags_move_to_tagset">Move to tagset</string>
+    <string name="my_tags_moved">Moved to %1$s</string>
+    <string name="my_tags_delete_batch_confirm">Delete %1$d selected tags?</string>
+    <string name="my_tags_remove_tag">Remove from My Tags</string>
+    <string name="my_tags_removed">Removed from My Tags</string>
     <!-- Filter Activity -->
     <string name="filter">Blockers</string>
     <string name="tip">Tip</string>

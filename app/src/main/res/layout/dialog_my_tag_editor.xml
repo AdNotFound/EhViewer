@@ -29,6 +29,7 @@
                 android:inputType="text"
                 android:maxLines="1"
                 android:padding="14dp"
+                android:popupBackground="?android:attr/colorBackgroundFloating"
                 android:singleLine="true" />
 
         </com.google.android.material.textfield.TextInputLayout>
@@ -115,10 +116,60 @@
             android:max="198"
             android:minHeight="48dp" />
 
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/weight_preset_group"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:singleLine="true">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_weight_m50"
+                    style="@style/Widget.MaterialComponents.Chip.Action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="-50" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_weight_m10"
+                    style="@style/Widget.MaterialComponents.Chip.Action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="-10" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_weight_0"
+                    style="@style/Widget.MaterialComponents.Chip.Action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_weight_p10"
+                    style="@style/Widget.MaterialComponents.Chip.Action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="+10" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_weight_p50"
+                    style="@style/Widget.MaterialComponents.Chip.Action"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="+50" />
+
+            </com.google.android.material.chip.ChipGroup>
+
+        </HorizontalScrollView>
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:text="@string/my_tags_color"
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="13sp" />

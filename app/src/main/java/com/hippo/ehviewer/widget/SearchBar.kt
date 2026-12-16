@@ -890,10 +890,10 @@ class SearchBar @JvmOverloads constructor(
         private const val MAX_EMPTY_HISTORY_SUGGESTIONS = 128
         private const val MAX_TYPING_HISTORY_SUGGESTIONS = 3
         private const val MAX_TAG_SUGGESTIONS = 40
-        private const val DEFAULT_BADGE_COLOR = 0xFF546E7A.toInt()
+        internal const val DEFAULT_BADGE_COLOR = 0xFF546E7A.toInt()
         private const val FILTER_BADGE_COLOR = 0xFF455A64.toInt()
         private const val HINT_BADGE_COLOR = 0xFF5E35B1.toInt()
-        private val NAMESPACE_BADGE_COLORS = mapOf(
+        internal val NAMESPACE_BADGE_COLORS = mapOf(
             "f" to 0xFFD81B60.toInt(),
             "m" to 0xFF1E88E5.toInt(),
             "p" to 0xFFEF6C00.toInt(),

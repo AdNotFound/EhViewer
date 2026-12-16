@@ -84,7 +84,10 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.UrlOpener
 import com.hippo.ehviewer.client.EhClient
+import androidx.core.graphics.ColorUtils
 import com.hippo.ehviewer.client.EhEngine
+import com.hippo.ehviewer.client.data.CachedMyTagMatch
+import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.EhCookieStore
 import com.hippo.ehviewer.client.EhFilter
 import com.hippo.ehviewer.client.EhRequest
@@ -1057,6 +1060,11 @@ class GalleryDetailScene :
             if (Settings.showTagTranslations && isTranslatable(context)) EhTagDatabase else null
         val colorTag = theme.resolveColor(R.attr.tagBackgroundColor)
         val colorName = theme.resolveColor(R.attr.tagGroupBackgroundColor)
+        val memberId = currentMemberId()
+        val site = Settings.gallerySite
+        if (mGalleryDetail != null && mGalleryDetail!!.apiUid >= 0) {
+            prefetchMyTagsIfNeeded(memberId, site)
+        }
         for (tgs in tagGroups) {
             val ll = layoutInflater.inflate(R.layout.gallery_tag_group, mTags, false) as LinearLayout
             ll.orientation = LinearLayout.HORIZONTAL
@@ -1108,9 +1116,20 @@ class GalleryDetailScene :
                 } else if (tag.typeface.isItalic) {
                     tagText += " "
                 }
+                val rawTag = tgs.groupName + ":" + tagStr
+                val cachedMatch = MyTagsCache.findTag(memberId, site, rawTag)
+                val customColorInt = cachedMatch?.effectiveColor
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { runCatching { Color.parseColor(it) }.getOrNull() }
                 tag.text = tagText
-                tag.backgroundTintList = ColorStateList.valueOf(colorTag)
-                tag.setTag(R.id.tag, tgs.groupName + ":" + tagStr)
+                if (customColorInt != null) {
+                    tag.backgroundTintList = ColorStateList.valueOf(customColorInt)
+                    val contrast = ColorUtils.calculateContrast(Color.WHITE, customColorInt)
+                    tag.setTextColor(if (contrast >= 4.5) Color.WHITE else Color.parseColor("#121212"))
+                } else {
+                    tag.backgroundTintList = ColorStateList.valueOf(colorTag)
+                }
+                tag.setTag(R.id.tag, rawTag)
                 tag.setOnClickListener(this)
                 tag.setOnLongClickListener(this)
             }
@@ -1730,11 +1749,24 @@ class GalleryDetailScene :
         menuId.add(R.id.show_definition)
         menu.add(resources.getString(R.string.add_filter))
         menuId.add(R.id.add_filter)
+        val existingMyTag = if (mGalleryDetail != null && mGalleryDetail!!.apiUid >= 0) {
+            MyTagsCache.findTag(currentMemberId(), Settings.gallerySite, tag)
+        } else {
+            null
+        }
         if (mGalleryDetail != null && mGalleryDetail!!.apiUid >= 0) {
-            menu.add(resources.getString(R.string.my_tags_watch_tag))
-            menuId.add(R.id.watch_tag)
-            menu.add(resources.getString(R.string.my_tags_hide_tag))
-            menuId.add(R.id.hide_tag)
+            if (existingMyTag == null || !existingMyTag.item.watched) {
+                menu.add(resources.getString(R.string.my_tags_watch_tag))
+                menuId.add(R.id.watch_tag)
+            }
+            if (existingMyTag == null || !existingMyTag.item.hidden) {
+                menu.add(resources.getString(R.string.my_tags_hide_tag))
+                menuId.add(R.id.hide_tag)
+            }
+            if (existingMyTag != null) {
+                menu.add(resources.getString(R.string.my_tags_remove_tag))
+                menuId.add(R.id.remove_my_tag)
+            }
             val isUp = tv.text.endsWith(TAG_STATUS_UP)
             val isDn = tv.text.endsWith(TAG_STATUS_DN)
             if (!isUp) {
@@ -1770,11 +1802,15 @@ class GalleryDetailScene :
                     }
 
                     R.id.watch_tag -> {
-                        addTagToMyTags(tag, watch = true, hidden = false)
+                        upsertTagInMyTags(tag, watch = true, hidden = false, existing = existingMyTag)
                     }
 
                     R.id.hide_tag -> {
-                        addTagToMyTags(tag, watch = false, hidden = true)
+                        upsertTagInMyTags(tag, watch = false, hidden = true, existing = existingMyTag)
+                    }
+
+                    R.id.remove_my_tag -> {
+                        existingMyTag?.let { removeTagFromMyTags(it) }
                     }
 
                     R.id.copy -> {
@@ -1792,22 +1828,91 @@ class GalleryDetailScene :
             }.show()
     }
 
-    private fun addTagToMyTags(tag: String, watch: Boolean, hidden: Boolean) {
+    private fun currentMemberId(): String? =
+        EhUrl.HOST_E.toHttpUrlOrNull()?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
+
+    private fun prefetchMyTagsIfNeeded(memberId: String?, site: Int) {
+        if (!MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) return
+        lifecycleScope.launchIO {
+            runCatching { EhEngine.getMyTags(1) }.onSuccess { page ->
+                MyTagsCache.updateFromPage(memberId, site, page)
+                withUIContext {
+                    if (isAdded && mTags != null) {
+                        bindTags(mGalleryDetail?.tags)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun upsertTagInMyTags(
+        tag: String,
+        watch: Boolean,
+        hidden: Boolean,
+        existing: CachedMyTagMatch?,
+    ) {
+        val memberId = currentMemberId()
+        val site = Settings.gallerySite
         lifecycleScope.launchIO {
             val result = runCatching {
-                EhEngine.addMyTag(
-                    tag = tag,
-                    watch = watch,
-                    hidden = hidden,
-                    weight = if (hidden) -10 else 10,
-                )
+                if (existing != null && existing.apiUid > 0L && existing.apiKey.isNotEmpty()) {
+                    val nextWeight = if (hidden && existing.item.weight > 0) -10 else if (watch && existing.item.weight < 0) 10 else existing.item.weight
+                    EhEngine.updateMyTag(
+                        apiUid = existing.apiUid,
+                        apiKey = existing.apiKey,
+                        tagId = existing.item.tagId,
+                        watch = watch,
+                        hidden = hidden,
+                        weight = nextWeight,
+                        color = existing.item.color,
+                    )
+                    MyTagsCache.updateTag(
+                        memberId,
+                        site,
+                        existing.tagSetNumber,
+                        existing.item.copy(watched = watch, hidden = hidden, weight = nextWeight),
+                    )
+                } else {
+                    val page = EhEngine.addMyTag(
+                        tag = tag,
+                        watch = watch,
+                        hidden = hidden,
+                        weight = if (hidden) -10 else 10,
+                        tagSet = existing?.tagSetNumber ?: 1,
+                    )
+                    MyTagsCache.updateFromPage(memberId, site, page)
+                }
             }
             withUIContext {
                 result.onSuccess {
+                    if (isAdded && mTags != null) {
+                        bindTags(mGalleryDetail?.tags)
+                    }
                     showTip(
                         if (watch) R.string.my_tags_watch_success else R.string.my_tags_hide_success,
                         LENGTH_SHORT,
                     )
+                }.onFailure { error ->
+                    showTip(ExceptionUtils.getReadableString(error), LENGTH_SHORT)
+                }
+            }
+        }
+    }
+
+    private fun removeTagFromMyTags(match: CachedMyTagMatch) {
+        val memberId = currentMemberId()
+        val site = Settings.gallerySite
+        lifecycleScope.launchIO {
+            val result = runCatching {
+                val page = EhEngine.deleteMyTags(listOf(match.item.tagId), match.tagSetNumber)
+                MyTagsCache.updateFromPage(memberId, site, page)
+            }
+            withUIContext {
+                result.onSuccess {
+                    if (isAdded && mTags != null) {
+                        bindTags(mGalleryDetail?.tags)
+                    }
+                    showTip(R.string.my_tags_removed, LENGTH_SHORT)
                 }.onFailure { error ->
                     showTip(ExceptionUtils.getReadableString(error), LENGTH_SHORT)
                 }

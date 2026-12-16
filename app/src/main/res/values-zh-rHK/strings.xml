@@ -586,7 +586,7 @@
     <string name="apply_tip">點擊右上角的對勾來保存設置</string>
     <!-- My Tags Activity -->
     <string name="my_tags">我的標籤</string>
-    <string name="my_tags_open_web">網頁版我的標籤</string>
+    <string name="my_tags_open_web">開啟網頁版</string>
     <string name="my_tags_tagset_enable">啟用</string>
     <string name="my_tags_search_hint">篩選已有標籤</string>
     <string name="my_tags_filter_all">全部</string>
@@ -615,6 +615,21 @@
     <string name="my_tags_color_default">預設顏色</string>
     <string name="my_tags_watch_cd">切換關注 %1$s</string>
     <string name="my_tags_hide_cd">切換隱藏 %1$s</string>
+    <string name="my_tags_edit_tagset">編輯標籤集</string>
+    <string name="my_tags_tagset_name_hint">標籤集名稱</string>
+    <string name="my_tags_tagset_color">標籤集預設顏色</string>
+    <string name="my_tags_tagset_updated">標籤集已更新</string>
+    <string name="my_tags_sort">排序</string>
+    <string name="my_tags_sort_default">預設順序</string>
+    <string name="my_tags_sort_weight">依權重由高到低</string>
+    <string name="my_tags_sort_name">依名稱排序</string>
+    <string name="my_tags_select_all">全選</string>
+    <string name="my_tags_selected_count">已選 %1$d 項</string>
+    <string name="my_tags_move_to_tagset">移動到標籤集</string>
+    <string name="my_tags_moved">已移動到 %1$s</string>
+    <string name="my_tags_delete_batch_confirm">確定刪除已選的 %1$d 個標籤嗎？</string>
+    <string name="my_tags_remove_tag">從我的標籤移除</string>
+    <string name="my_tags_removed">已從我的標籤移除</string>
     <!-- Filter Activity -->
     <string name="filter">屏蔽列表</string>
     <string name="tip">提示</string>

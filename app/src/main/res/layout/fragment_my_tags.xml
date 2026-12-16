@@ -10,6 +10,68 @@
         android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/selection_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/colorPrimary"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/btn_close_selection"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@android:string/cancel"
+                app:srcCompat="@drawable/v_close_dark_x24"
+                app:tint="@android:color/white" />
+
+            <TextView
+                android:id="@+id/selection_count_text"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@android:color/white"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btn_select_all"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/my_tags_select_all"
+                app:srcCompat="@drawable/v_check_all_dark_x24"
+                app:tint="@android:color/white" />
+
+            <ImageButton
+                android:id="@+id/btn_move_selected"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/my_tags_move_to_tagset"
+                android:visibility="gone"
+                app:srcCompat="@drawable/v_folder_move_x24"
+                app:tint="@android:color/white" />
+
+            <ImageButton
+                android:id="@+id/btn_delete_selected"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/delete"
+                app:srcCompat="@drawable/v_delete_x24"
+                app:tint="@android:color/white" />
+
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/header_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -31,11 +93,20 @@
                     android:layout_weight="1"
                     android:minHeight="48dp" />
 
+                <ImageButton
+                    android:id="@+id/btn_edit_tagset"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/my_tags_edit_tagset"
+                    app:srcCompat="@drawable/v_pencil_dark_x24"
+                    app:tint="?android:attr/textColorSecondary" />
+
                 <com.google.android.material.switchmaterial.SwitchMaterial
                     android:id="@+id/tagset_enable_switch"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="4dp"
                     android:minHeight="48dp"
                     android:text="@string/my_tags_tagset_enable" />
 

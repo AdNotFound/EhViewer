@@ -32,5 +32,6 @@
     <item name="copy_trans" type="id" />
     <item name="watch_tag" type="id" />
     <item name="hide_tag" type="id" />
+    <item name="remove_my_tag" type="id" />
 
 </resources>
