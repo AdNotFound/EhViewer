@@ -58,11 +58,18 @@ enum class MyTagFilterMode {
     HIDDEN,
 }
 
+enum class MyTagSortMode {
+    DEFAULT,
+    WEIGHT_DESC,
+    NAME_ASC,
+}
+
 data class MyTagDisplayRow(
     val item: MyTagItem,
     val translated: String?,
     val searchHaystack: String,
     val isPending: Boolean = false,
+    val isSelected: Boolean = false,
 )
 
 object MyTagsStateLogic {
@@ -85,6 +92,8 @@ object MyTagsStateLogic {
         rows: List<MyTagDisplayRow>,
         mode: MyTagFilterMode,
         query: String,
+        sortMode: MyTagSortMode = MyTagSortMode.DEFAULT,
+        selectedTagIds: Set<Int> = emptySet(),
     ): List<MyTagDisplayRow> {
         val normalizedQuery = query.trim().lowercase(Locale.ROOT)
         val filtered = ArrayList<MyTagDisplayRow>(rows.size)
@@ -96,7 +105,19 @@ object MyTagsStateLogic {
             }
             if (!modeMatch) continue
             if (normalizedQuery.isNotEmpty() && normalizedQuery !in row.searchHaystack) continue
-            filtered.add(row)
+            val selected = row.item.tagId in selectedTagIds
+            filtered.add(if (row.isSelected == selected) row else row.copy(isSelected = selected))
+        }
+        when (sortMode) {
+            MyTagSortMode.DEFAULT -> Unit
+            MyTagSortMode.WEIGHT_DESC -> filtered.sortWith(
+                compareByDescending<MyTagDisplayRow> { it.item.weight }
+                    .thenBy { it.item.rawTag.lowercase(Locale.ROOT) },
+            )
+
+            MyTagSortMode.NAME_ASC -> filtered.sortBy {
+                (it.translated ?: it.item.rawTag).lowercase(Locale.ROOT)
+            }
         }
         return filtered
     }

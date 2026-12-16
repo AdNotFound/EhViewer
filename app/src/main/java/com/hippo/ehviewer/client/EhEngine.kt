@@ -838,6 +838,36 @@ object EhEngine {
             }
     }
 
+    suspend fun moveMyTags(
+        tagIds: Collection<Int>,
+        targetTagSet: Int,
+        currentTagSet: Int = 1,
+    ): MyTagsPageResult {
+        require(tagIds.isNotEmpty()) { "tagIds cannot be empty" }
+        require(tagIds.all { it > 0 }) { "All tagIds must be positive" }
+        require(targetTagSet > 0) { "Invalid targetTagSet: $targetTagSet" }
+        require(currentTagSet > 0) { "Invalid currentTagSet: $currentTagSet" }
+        require(targetTagSet != currentTagSet) { "targetTagSet must differ from currentTagSet" }
+        val builder = FormBody.Builder()
+            .add("usertag_action", "mass")
+            .add("tagname_new", "")
+            .add("tagcolor_new", "")
+            .add("usertag_target", targetTagSet.toString())
+            .add("tagweight_new", "10")
+        for (tagId in tagIds) {
+            builder.add("modify_usertags[]", tagId.toString())
+        }
+        val url = EhUrl.getMyTagsUrl(currentTagSet)
+        val referer = url
+        val origin = EhUrl.origin
+        Log.d(TAG, url)
+        return EhRequestBuilder(url, referer, origin)
+            .post(builder.build())
+            .executeAndParsingWith {
+                MyTagsParser.parseMutationResult(this, currentTagSet)
+            }
+    }
+
     suspend fun updateMyTagSet(
         tagSet: Int,
         enable: Boolean,

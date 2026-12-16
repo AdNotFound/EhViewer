@@ -80,7 +80,7 @@ class MyTagsWebViewFragment : BaseFragment() {
         progress = null
     }
 
-    override fun getFragmentTitle(): Int = R.string.my_tags_open_web
+    override fun getFragmentTitle(): Int = R.string.my_tags
 
     private inner class MyTagsWebViewClient : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !request.url.toString().startsWith(baseUrl)

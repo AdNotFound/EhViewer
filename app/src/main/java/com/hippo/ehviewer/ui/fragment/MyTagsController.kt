@@ -21,6 +21,7 @@ import com.hippo.ehviewer.client.data.MyTagDisplayRow
 import com.hippo.ehviewer.client.data.MyTagFilterMode
 import com.hippo.ehviewer.client.data.MyTagItem
 import com.hippo.ehviewer.client.data.MyTagSet
+import com.hippo.ehviewer.client.data.MyTagSortMode
 import com.hippo.ehviewer.client.data.MyTagsPageResult
 import com.hippo.ehviewer.client.data.MyTagsStateLogic
 
@@ -40,6 +41,12 @@ interface MyTagsGateway {
     ): MyTagsPageResult
 
     suspend fun deleteMyTags(tagIds: Collection<Int>, tagSet: Int): MyTagsPageResult
+    suspend fun moveMyTags(
+        tagIds: Collection<Int>,
+        targetTagSet: Int,
+        currentTagSet: Int,
+    ): MyTagsPageResult
+
     suspend fun updateMyTagSet(
         tagSet: Int,
         enable: Boolean,
@@ -66,14 +73,19 @@ data class MyTagsUiState(
     val tagSets: List<MyTagSet> = emptyList(),
     val currentTagSet: Int = 1,
     val currentTagSetName: String = "",
+    val currentTagSetColor: String = "",
     val currentTagSetEnabled: Boolean = true,
     val filterMode: MyTagFilterMode = MyTagFilterMode.ALL,
+    val sortMode: MyTagSortMode = MyTagSortMode.DEFAULT,
     val searchQuery: String = "",
     val allCount: Int = 0,
     val filteredRows: List<MyTagDisplayRow> = emptyList(),
+    val selectedTagIds: Set<Int> = emptySet(),
     val isMutating: Boolean = false,
 ) {
     val isEmptyTagSet: Boolean get() = allCount == 0
+    val isSelectionMode: Boolean get() = selectedTagIds.isNotEmpty()
+    val selectedCount: Int get() = selectedTagIds.size
 }
 
 sealed interface MyTagsActionResult {
@@ -86,25 +98,31 @@ sealed interface MyTagsActionResult {
 /**
  * Deep state & concurrency module for My Tags.
  * Owns stale-response discarding, mutation locking, optimistic updates with rollback,
- * duplicate-tag routing, and undo restoration behind a small UI-agnostic interface.
+ * duplicate-tag routing, sorting, multi-select batch actions, tagset editing, and undo restoration.
  */
 class MyTagsController(
     private val gateway: MyTagsGateway,
 ) {
     private val allRows = mutableListOf<MyTagDisplayRow>()
     private val pendingTagIds = hashSetOf<Int>()
+    private val selectedTagIds = linkedSetOf<Int>()
 
     private var hasLoaded: Boolean = false
     private var tagSets: List<MyTagSet> = emptyList()
     var currentTagSet: Int = 1
         private set
-    private var currentTagSetName: String = ""
-    private var currentTagSetColor: String = ""
-    private var currentTagSetEnabled: Boolean = true
+    var currentTagSetName: String = ""
+        private set
+    var currentTagSetColor: String = ""
+        private set
+    var currentTagSetEnabled: Boolean = true
+        private set
     private var apiUid: Long = -1L
     private var apiKey: String = ""
 
     var filterMode: MyTagFilterMode = MyTagFilterMode.ALL
+        private set
+    var sortMode: MyTagSortMode = MyTagSortMode.DEFAULT
         private set
     var searchQuery: String = ""
         private set
@@ -112,22 +130,33 @@ class MyTagsController(
     private var loadGeneration: Long = 0L
     private var isMutating: Boolean = false
 
-    fun restoreState(tagSet: Int, mode: MyTagFilterMode, query: String) {
+    fun restoreState(
+        tagSet: Int,
+        mode: MyTagFilterMode,
+        query: String,
+        sort: MyTagSortMode = MyTagSortMode.DEFAULT,
+    ) {
         currentTagSet = tagSet.coerceAtLeast(1)
         filterMode = mode
+        sortMode = sort
         searchQuery = query.trim()
     }
+
+    fun findTagById(tagId: Int): MyTagItem? = allRows.firstOrNull { it.item.tagId == tagId }?.item
 
     fun snapshot(): MyTagsUiState = MyTagsUiState(
         hasLoaded = hasLoaded,
         tagSets = tagSets,
         currentTagSet = currentTagSet,
         currentTagSetName = currentTagSetName,
+        currentTagSetColor = currentTagSetColor,
         currentTagSetEnabled = currentTagSetEnabled,
         filterMode = filterMode,
+        sortMode = sortMode,
         searchQuery = searchQuery,
         allCount = allRows.size,
-        filteredRows = MyTagsStateLogic.filterRows(allRows, filterMode, searchQuery),
+        filteredRows = MyTagsStateLogic.filterRows(allRows, filterMode, searchQuery, sortMode, selectedTagIds),
+        selectedTagIds = selectedTagIds.toSet(),
         isMutating = isMutating,
     )
 
@@ -136,8 +165,43 @@ class MyTagsController(
         return snapshot()
     }
 
+    fun setSortMode(mode: MyTagSortMode): MyTagsUiState {
+        sortMode = mode
+        return snapshot()
+    }
+
     fun setSearchQuery(query: String): MyTagsUiState {
         searchQuery = query.trim()
+        return snapshot()
+    }
+
+    fun enterSelectionMode(tagId: Int): MyTagsUiState {
+        if (allRows.any { it.item.tagId == tagId }) {
+            selectedTagIds.add(tagId)
+        }
+        return snapshot()
+    }
+
+    fun toggleSelection(tagId: Int): MyTagsUiState {
+        if (!selectedTagIds.remove(tagId) && allRows.any { it.item.tagId == tagId }) {
+            selectedTagIds.add(tagId)
+        }
+        return snapshot()
+    }
+
+    fun selectAllFiltered(): MyTagsUiState {
+        val visibleIds = MyTagsStateLogic.filterRows(allRows, filterMode, searchQuery, sortMode)
+            .map { it.item.tagId }
+        if (visibleIds.isNotEmpty() && visibleIds.all { it in selectedTagIds }) {
+            selectedTagIds.removeAll(visibleIds.toSet())
+        } else {
+            selectedTagIds.addAll(visibleIds)
+        }
+        return snapshot()
+    }
+
+    fun clearSelection(): MyTagsUiState {
+        selectedTagIds.clear()
         return snapshot()
     }
 
@@ -146,6 +210,7 @@ class MyTagsController(
         currentTagSet = targetTagSet
         val generation = ++loadGeneration
         isMutating = false
+        selectedTagIds.clear()
 
         val result = runCatching {
             val page = gateway.getMyTags(targetTagSet)
@@ -168,11 +233,28 @@ class MyTagsController(
     suspend fun toggleTagSetEnable(
         enable: Boolean,
         onStateChanged: (MyTagsUiState) -> Unit,
+    ): MyTagsActionResult = editTagSet(
+        name = currentTagSetName,
+        color = currentTagSetColor,
+        enable = enable,
+        onStateChanged = onStateChanged,
+    )
+
+    suspend fun editTagSet(
+        name: String,
+        color: String,
+        enable: Boolean = currentTagSetEnabled,
+        onStateChanged: (MyTagsUiState) -> Unit,
     ): MyTagsActionResult {
         if (isMutating) return MyTagsActionResult.Ignored
         val targetTagSet = currentTagSet
         val generation = loadGeneration
-        val previous = currentTagSetEnabled
+        val prevName = currentTagSetName
+        val prevColor = currentTagSetColor
+        val prevEnabled = currentTagSetEnabled
+
+        currentTagSetName = name.trim()
+        currentTagSetColor = color
         currentTagSetEnabled = enable
         isMutating = true
         onStateChanged(snapshot())
@@ -181,8 +263,8 @@ class MyTagsController(
             val page = gateway.updateMyTagSet(
                 tagSet = targetTagSet,
                 enable = enable,
-                color = currentTagSetColor,
-                name = currentTagSetName,
+                color = color,
+                name = name.trim(),
             )
             page to buildRows(page.tags)
         }
@@ -197,7 +279,9 @@ class MyTagsController(
                 MyTagsActionResult.Applied
             },
             onFailure = { error ->
-                currentTagSetEnabled = previous
+                currentTagSetName = prevName
+                currentTagSetColor = prevColor
+                currentTagSetEnabled = prevEnabled
                 onStateChanged(snapshot())
                 MyTagsActionResult.Failed(error, isEmpty = allRows.isEmpty())
             },
@@ -281,23 +365,39 @@ class MyTagsController(
     suspend fun deleteTag(
         item: MyTagItem,
         onStateChanged: (MyTagsUiState) -> Unit,
+    ): MyTagsActionResult = deleteTagIds(listOf(item.tagId), onStateChanged)
+
+    suspend fun deleteSelectedTags(
+        onStateChanged: (MyTagsUiState) -> Unit,
+    ): MyTagsActionResult {
+        val ids = selectedTagIds.toList()
+        if (ids.isEmpty()) return MyTagsActionResult.Ignored
+        return deleteTagIds(ids, onStateChanged)
+    }
+
+    suspend fun moveSelectedTags(
+        targetTagSet: Int,
+        onStateChanged: (MyTagsUiState) -> Unit,
     ): MyTagsActionResult {
         if (isMutating) return MyTagsActionResult.Ignored
-        val targetTagSet = currentTagSet
+        val ids = selectedTagIds.toList()
+        if (ids.isEmpty() || targetTagSet == currentTagSet) return MyTagsActionResult.Ignored
+        val sourceTagSet = currentTagSet
         val generation = loadGeneration
         isMutating = true
         onStateChanged(snapshot())
 
         val result = runCatching {
-            val page = gateway.deleteMyTags(listOf(item.tagId), targetTagSet)
+            val page = gateway.moveMyTags(ids, targetTagSet, sourceTagSet)
             page to buildRows(page.tags)
         }
-        if (generation != loadGeneration || targetTagSet != currentTagSet) {
+        if (generation != loadGeneration || sourceTagSet != currentTagSet) {
             return MyTagsActionResult.Ignored
         }
         isMutating = false
         return result.fold(
             onSuccess = { (page, rows) ->
+                selectedTagIds.clear()
                 applyPage(page, rows)
                 onStateChanged(snapshot())
                 MyTagsActionResult.Applied
@@ -320,6 +420,38 @@ class MyTagsController(
         color = item.color,
         onStateChanged = onStateChanged,
     )
+
+    private suspend fun deleteTagIds(
+        tagIds: List<Int>,
+        onStateChanged: (MyTagsUiState) -> Unit,
+    ): MyTagsActionResult {
+        if (isMutating || tagIds.isEmpty()) return MyTagsActionResult.Ignored
+        val targetTagSet = currentTagSet
+        val generation = loadGeneration
+        isMutating = true
+        onStateChanged(snapshot())
+
+        val result = runCatching {
+            val page = gateway.deleteMyTags(tagIds, targetTagSet)
+            page to buildRows(page.tags)
+        }
+        if (generation != loadGeneration || targetTagSet != currentTagSet) {
+            return MyTagsActionResult.Ignored
+        }
+        isMutating = false
+        return result.fold(
+            onSuccess = { (page, rows) ->
+                selectedTagIds.clear()
+                applyPage(page, rows)
+                onStateChanged(snapshot())
+                MyTagsActionResult.Applied
+            },
+            onFailure = { error ->
+                onStateChanged(snapshot())
+                MyTagsActionResult.Failed(error, isEmpty = allRows.isEmpty())
+            },
+        )
+    }
 
     private suspend fun addTagInternal(
         rawTag: String,

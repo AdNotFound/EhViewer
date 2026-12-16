@@ -619,7 +619,7 @@
     <string name="apply_tip">点击右上角的对勾来保存设置</string>
     <!-- My Tags Activity -->
     <string name="my_tags">我的标签</string>
-    <string name="my_tags_open_web">网页版我的标签</string>
+    <string name="my_tags_open_web">打开网页版</string>
     <string name="my_tags_tagset_enable">启用</string>
     <string name="my_tags_search_hint">筛选已有标签</string>
     <string name="my_tags_filter_all">全部</string>
@@ -648,6 +648,21 @@
     <string name="my_tags_color_default">默认颜色</string>
     <string name="my_tags_watch_cd">切换关注 %1$s</string>
     <string name="my_tags_hide_cd">切换隐藏 %1$s</string>
+    <string name="my_tags_edit_tagset">编辑标签集</string>
+    <string name="my_tags_tagset_name_hint">标签集名称</string>
+    <string name="my_tags_tagset_color">标签集默认颜色</string>
+    <string name="my_tags_tagset_updated">标签集已更新</string>
+    <string name="my_tags_sort">排序</string>
+    <string name="my_tags_sort_default">默认顺序</string>
+    <string name="my_tags_sort_weight">按权重从高到低</string>
+    <string name="my_tags_sort_name">按名称排序</string>
+    <string name="my_tags_select_all">全选</string>
+    <string name="my_tags_selected_count">已选 %1$d 项</string>
+    <string name="my_tags_move_to_tagset">移动到标签集</string>
+    <string name="my_tags_moved">已移动到 %1$s</string>
+    <string name="my_tags_delete_batch_confirm">确定删除已选的 %1$d 个标签吗？</string>
+    <string name="my_tags_remove_tag">从我的标签移除</string>
+    <string name="my_tags_removed">已从我的标签移除</string>
     <!-- Filter Activity -->
     <string name="filter">屏蔽列表</string>
     <string name="tip">提示</string>

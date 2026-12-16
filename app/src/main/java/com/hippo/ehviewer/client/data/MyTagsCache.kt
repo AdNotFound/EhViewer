@@ -1,0 +1,152 @@
+/*
+ * Copyright 2026 EhViewer Contributors
+ *
+ * This file is part of EhViewer
+ *
+ * EhViewer is free software: you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * EhViewer is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with EhViewer.
+ * If not, see <https://www.gnu.org/licenses/>.
+ */
+package com.hippo.ehviewer.client.data
+
+import java.util.Locale
+
+data class CachedMyTagMatch(
+    val item: MyTagItem,
+    val tagSetNumber: Int,
+    val tagSetColor: String,
+    val apiUid: Long,
+    val apiKey: String,
+) {
+    /**
+     * Effective highlight color matching E-Hentai's precedence:
+     * per-tag custom color overrides the tagset default color (when watched).
+     */
+    val effectiveColor: String
+        get() = when {
+            item.color.isNotEmpty() -> item.color
+            item.watched && tagSetColor.isNotEmpty() -> tagSetColor
+            else -> ""
+        }
+}
+
+/**
+ * Thread-safe in-memory cache of loaded My Tags keyed by account + site so
+ * [com.hippo.ehviewer.ui.fragment.MyTagsFragment] and
+ * [com.hippo.ehviewer.ui.scene.GalleryDetailScene] share one source of truth
+ * without cross-account or cross-site leakage.
+ */
+object MyTagsCache {
+    private data class ScopeKey(val memberId: String, val site: Int)
+
+    private data class CachedTagSet(
+        val tagSetNumber: Int,
+        val tagSetEnabled: Boolean,
+        val tagSetColor: String,
+        val apiUid: Long,
+        val apiKey: String,
+        val tagsByRawLower: Map<String, MyTagItem>,
+    )
+
+    private val lock = Any()
+    private var activeScope: ScopeKey? = null
+    private val tagSets = LinkedHashMap<Int, CachedTagSet>()
+    private val attemptedPrefetchScopes = HashSet<ScopeKey>()
+
+    fun hasLoaded(memberId: String?, site: Int): Boolean {
+        val key = scopeOrNull(memberId, site) ?: return false
+        synchronized(lock) {
+            return activeScope == key && tagSets.isNotEmpty()
+        }
+    }
+
+    /**
+     * Marks a session-scoped silent prefetch attempt for [memberId] + [site].
+     * Returns true only on the first call for that scope so detail scenes never
+     * spam `/mytags` on repeated failures.
+     */
+    fun tryAcquirePrefetchSlot(memberId: String?, site: Int): Boolean {
+        val key = scopeOrNull(memberId, site) ?: return false
+        synchronized(lock) {
+            if (activeScope == key && tagSets.isNotEmpty()) return false
+            return attemptedPrefetchScopes.add(key)
+        }
+    }
+
+    fun updateFromPage(memberId: String?, site: Int, page: MyTagsPageResult) {
+        val key = scopeOrNull(memberId, site) ?: return
+        val map = LinkedHashMap<String, MyTagItem>(page.tags.size)
+        for (item in page.tags) {
+            map[item.rawTag.lowercase(Locale.ROOT)] = item
+        }
+        synchronized(lock) {
+            if (activeScope != key) {
+                tagSets.clear()
+                activeScope = key
+            }
+            tagSets[page.currentTagSet] = CachedTagSet(
+                tagSetNumber = page.currentTagSet,
+                tagSetEnabled = page.tagSetEnabled,
+                tagSetColor = page.tagSetColor,
+                apiUid = page.apiUid,
+                apiKey = page.apiKey,
+                tagsByRawLower = map,
+            )
+        }
+    }
+
+    fun updateTag(memberId: String?, site: Int, tagSetNumber: Int, updated: MyTagItem) {
+        val key = scopeOrNull(memberId, site) ?: return
+        synchronized(lock) {
+            if (activeScope != key) return
+            val existing = tagSets[tagSetNumber] ?: return
+            val nextMap = LinkedHashMap(existing.tagsByRawLower)
+            nextMap[updated.rawTag.lowercase(Locale.ROOT)] = updated
+            tagSets[tagSetNumber] = existing.copy(tagsByRawLower = nextMap)
+        }
+    }
+
+    fun findTag(memberId: String?, site: Int, rawTag: String): CachedMyTagMatch? {
+        val key = scopeOrNull(memberId, site) ?: return null
+        val normalized = rawTag.trim().lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return null
+        synchronized(lock) {
+            if (activeScope != key) return null
+            for (set in tagSets.values) {
+                val found = set.tagsByRawLower[normalized]
+                if (found != null) {
+                    return CachedMyTagMatch(
+                        item = found,
+                        tagSetNumber = set.tagSetNumber,
+                        tagSetColor = if (set.tagSetEnabled) set.tagSetColor else "",
+                        apiUid = set.apiUid,
+                        apiKey = set.apiKey,
+                    )
+                }
+            }
+            return null
+        }
+    }
+
+    fun clear() {
+        synchronized(lock) {
+            activeScope = null
+            tagSets.clear()
+            attemptedPrefetchScopes.clear()
+        }
+    }
+
+    private fun scopeOrNull(memberId: String?, site: Int): ScopeKey? {
+        val trimmed = memberId?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        return ScopeKey(trimmed, site)
+    }
+}

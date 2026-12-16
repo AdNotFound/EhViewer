@@ -9,6 +9,26 @@
         app:showAsAction="ifRoom" />
 
     <item
+        android:id="@+id/action_sort"
+        android:title="@string/my_tags_sort"
+        app:showAsAction="never">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item
+                    android:id="@+id/action_sort_default"
+                    android:checked="true"
+                    android:title="@string/my_tags_sort_default" />
+                <item
+                    android:id="@+id/action_sort_weight"
+                    android:title="@string/my_tags_sort_weight" />
+                <item
+                    android:id="@+id/action_sort_name"
+                    android:title="@string/my_tags_sort_name" />
+            </group>
+        </menu>
+    </item>
+
+    <item
         android:id="@+id/action_open_web"
         android:title="@string/my_tags_open_web"
         app:showAsAction="never" />
