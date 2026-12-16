@@ -754,4 +754,6 @@
     <string name="ui_end_selection">結束多選</string>
     <string name="ui_close_actions">收合操作選單</string>
     <string name="favorites_quick_search_empty">暫無快速搜尋，搜尋後可儲存常用關鍵字</string>
+    <string name="settings_eh_highlight_my_tags">顯示標籤顏色</string>
+    <string name="settings_eh_highlight_my_tags_summary">在畫廊詳情頁中高亮顯示「我的標籤」設定的顏色</string>
 </resources>

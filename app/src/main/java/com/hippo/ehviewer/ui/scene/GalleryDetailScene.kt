@@ -271,6 +271,7 @@ class GalleryDetailScene :
     private var mUseLargeTwoPaneLayout = false
     private var mDetailLeftWidthPreview: Int? = null
     private var mMyTagsCacheVersion: Long = -1L
+    private var mLastHighlightMyTags = Settings.highlightMyTags
     private val mHideDetailOverlayRunnable = Runnable {
         val container = mRightOverlayContainer ?: return@Runnable
         if (childFragmentManager.findFragmentById(R.id.right_overlay_container) == null) {
@@ -389,9 +390,13 @@ class GalleryDetailScene :
     override fun onResume() {
         super.onResume()
         refreshPreviewSectionFromCache()
-        if (mGalleryDetail != null && mTags != null && mMyTagsCacheVersion != MyTagsCache.version) {
+        val highlightMyTags = Settings.highlightMyTags
+        if (mGalleryDetail != null && mTags != null &&
+            (mLastHighlightMyTags != highlightMyTags || (highlightMyTags && mMyTagsCacheVersion != MyTagsCache.version))
+        ) {
             bindTags(mGalleryDetail?.tags)
         }
+        mLastHighlightMyTags = highlightMyTags
         mRead ?: return
         mGalleryInfo?.let {
             // Other Actions
@@ -1066,8 +1071,10 @@ class GalleryDetailScene :
         val colorName = theme.resolveColor(R.attr.tagGroupBackgroundColor)
         val memberId = currentMemberId()
         val site = Settings.gallerySite
+        val highlightMyTags = Settings.highlightMyTags
+        mLastHighlightMyTags = highlightMyTags
         mMyTagsCacheVersion = MyTagsCache.version
-        if (mGalleryDetail != null && mGalleryDetail!!.apiUid >= 0) {
+        if (highlightMyTags && mGalleryDetail != null && mGalleryDetail!!.apiUid >= 0) {
             prefetchMyTagsIfNeeded(memberId, site)
         }
         for (tgs in tagGroups) {
@@ -1122,7 +1129,7 @@ class GalleryDetailScene :
                     tagText += " "
                 }
                 val rawTag = tgs.groupName + ":" + tagStr
-                val cachedMatch = MyTagsCache.findTag(memberId, site, rawTag)
+                val cachedMatch = if (highlightMyTags) MyTagsCache.findTag(memberId, site, rawTag) else null
                 val customColorInt = cachedMatch?.effectiveColor
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { runCatching { Color.parseColor(it) }.getOrNull() }

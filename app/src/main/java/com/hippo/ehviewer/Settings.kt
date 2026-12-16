@@ -72,6 +72,8 @@ object Settings {
     private const val DEFAULT_PREVIEW_NUM = 60
     private const val KEY_PREVIEW_SIZE = "preview_size"
     private const val DEFAULT_PREVIEW_SIZE = 3
+    private const val KEY_HIGHLIGHT_MY_TAGS = "highlight_my_tags"
+    private const val DEFAULT_HIGHLIGHT_MY_TAGS = true
     const val KEY_SHOW_TAG_TRANSLATIONS = "show_tag_translations"
     private const val DEFAULT_SHOW_TAG_TRANSLATIONS = false
     private const val KEY_TRANSLATIONS_LAST_UPDATE = "translations_last_update"
@@ -633,6 +635,9 @@ object Settings {
 
     val previewSize: Int
         get() = dip2px(40 * getInt(KEY_PREVIEW_SIZE, DEFAULT_PREVIEW_SIZE))
+
+    val highlightMyTags: Boolean
+        get() = getBoolean(KEY_HIGHLIGHT_MY_TAGS, DEFAULT_HIGHLIGHT_MY_TAGS)
 
     val showTagTranslations: Boolean
         get() = getBoolean(KEY_SHOW_TAG_TRANSLATIONS, DEFAULT_SHOW_TAG_TRANSLATIONS)
