@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 EhViewer Contributors
+ * Copyright 2026 AdNotFound
  *
  * This file is part of EhViewer
  *
