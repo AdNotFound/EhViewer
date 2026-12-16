@@ -706,4 +706,13 @@
     <string name="favorites_quick_search_empty">クイック検索はありません。検索後にキーワードを保存できます</string>
     <string name="settings_eh_highlight_my_tags">タグの色を表示</string>
     <string name="settings_eh_highlight_my_tags_summary">ギャラリー詳細ページでマイタグに設定した色を反映します</string>
+    <string name="my_tags_tag_updated">タグを更新しました</string>
+    <string name="my_tags_search_tag">このタグを検索</string>
+    <string name="my_tags_batch_edit">一括編集</string>
+    <string name="my_tags_batch_watch">一括でウォッチに設定</string>
+    <string name="my_tags_batch_hide">一括で非表示に設定</string>
+    <string name="my_tags_batch_normal">一括でマークのみに設定</string>
+    <string name="my_tags_batch_color">一括で色を変更…</string>
+    <string name="my_tags_batch_updated">%d 件のタグを更新しました</string>
+    <string name="my_tags_edit_tag">マイタグを編集</string>
 </resources>

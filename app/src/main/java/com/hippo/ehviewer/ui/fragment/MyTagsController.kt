@@ -431,6 +431,79 @@ class MyTagsController(
         )
     }
 
+    suspend fun batchUpdateSelectedTags(
+        watch: Boolean? = null,
+        hidden: Boolean? = null,
+        color: String? = null,
+        onStateChanged: (MyTagsUiState) -> Unit,
+    ): MyTagsActionResult {
+        if (isMutating || selectedTagIds.isEmpty()) return MyTagsActionResult.Ignored
+        if (apiUid <= 0L || apiKey.isEmpty()) {
+            return MyTagsActionResult.MissingCredentials
+        }
+        val targetTagSet = currentTagSet
+        val generation = loadGeneration
+        val targetIds = selectedTagIds.toList()
+        isMutating = true
+        onStateChanged(snapshot())
+
+        var firstError: Throwable? = null
+        for (tagId in targetIds) {
+            if (generation != loadGeneration || targetTagSet != currentTagSet) {
+                isMutating = false
+                return MyTagsActionResult.Ignored
+            }
+            val index = allRows.indexOfFirst { it.item.tagId == tagId }
+            if (index < 0) continue
+            val currentItem = allRows[index].item
+            val nextWatch = watch ?: currentItem.watched
+            val nextHidden = hidden ?: currentItem.hidden
+            val nextColor = color ?: currentItem.color
+            val nextWeight = when {
+                watch == true && currentItem.weight < 0 -> 10
+                hidden == true && currentItem.weight > 0 -> -10
+                else -> currentItem.weight
+            }
+            val result = runCatching {
+                gateway.updateMyTag(
+                    apiUid = apiUid,
+                    apiKey = apiKey,
+                    tagId = tagId,
+                    watch = nextWatch,
+                    hidden = nextHidden,
+                    weight = nextWeight,
+                    color = nextColor,
+                )
+            }
+            if (generation != loadGeneration || targetTagSet != currentTagSet) {
+                isMutating = false
+                return MyTagsActionResult.Ignored
+            }
+            result.onSuccess {
+                allRows[index] = allRows[index].copy(
+                    item = currentItem.copy(
+                        watched = nextWatch,
+                        hidden = nextHidden,
+                        weight = nextWeight,
+                        color = nextColor,
+                    ),
+                    isPending = false,
+                )
+            }.onFailure { error ->
+                if (firstError == null) firstError = error
+            }
+        }
+        isMutating = false
+        val err = firstError
+        if (err != null) {
+            onStateChanged(snapshot())
+            return MyTagsActionResult.Failed(err, isEmpty = allRows.isEmpty())
+        }
+        selectedTagIds.clear()
+        onStateChanged(snapshot())
+        return MyTagsActionResult.Applied
+    }
+
     suspend fun restoreDeletedTag(
         item: MyTagItem,
         onStateChanged: (MyTagsUiState) -> Unit,

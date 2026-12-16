@@ -911,4 +911,13 @@
     <string name="search_syntax_hint_gid">Enter numeric gallery ID (e.g. gid:123456)</string>
     <string name="settings_eh_highlight_my_tags">Show tag colors</string>
     <string name="settings_eh_highlight_my_tags_summary">Highlight tags on gallery detail pages using My tags colors</string>
+    <string name="my_tags_tag_updated">Tag updated</string>
+    <string name="my_tags_search_tag">Search this tag</string>
+    <string name="my_tags_batch_edit">Batch edit</string>
+    <string name="my_tags_batch_watch">Set as Watched</string>
+    <string name="my_tags_batch_hide">Set as Hidden</string>
+    <string name="my_tags_batch_normal">Set as Flagged only</string>
+    <string name="my_tags_batch_color">Set color…</string>
+    <string name="my_tags_batch_updated">Updated %d tags</string>
+    <string name="my_tags_edit_tag">Edit in My tags</string>
 </resources>

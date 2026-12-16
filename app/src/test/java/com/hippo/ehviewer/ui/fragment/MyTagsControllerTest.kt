@@ -285,4 +285,25 @@ class MyTagsControllerTest {
         assertEquals("Favorites", controller.currentTagSetName)
         assertEquals("#FF9800", controller.currentTagSetColor)
     }
+
+    @Test
+    fun batchUpdateSelectedTagsUpdatesModeAndColorCleanly() = runBlocking {
+        val t1 = MyTagItem(1, "female", "one", watched = false, hidden = true, color = "", weight = -20)
+        val t2 = MyTagItem(2, "female", "two", watched = false, hidden = false, color = "", weight = 0)
+        val gateway = FakeMyTagsGateway().apply {
+            pagesByTagSet[1] = samplePage(1, t1, t2)
+        }
+        val controller = MyTagsController(gateway)
+        controller.load(1)
+        controller.enterSelectionMode(1)
+        controller.toggleSelection(2)
+
+        val result = controller.batchUpdateSelectedTags(watch = true, hidden = false, color = "#2196F3") {}
+        assertEquals(MyTagsActionResult.Applied, result)
+        assertEquals(2, gateway.updateCalls)
+        assertFalse(controller.snapshot().isSelectionMode)
+        val updatedRows = controller.snapshot().filteredRows
+        assertTrue(updatedRows.all { it.item.watched && !it.item.hidden && it.item.color == "#2196F3" })
+        assertEquals(10, updatedRows.first { it.item.tagId == 1 }.item.weight)
+    }
 }

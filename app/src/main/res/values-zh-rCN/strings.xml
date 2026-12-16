@@ -835,4 +835,13 @@
     <string name="search_syntax_hint_gid">继续输入纯数字画廊 ID（如 gid:123456）</string>
     <string name="settings_eh_highlight_my_tags">显示标签颜色</string>
     <string name="settings_eh_highlight_my_tags_summary">在画廊详情页中高亮显示「我的标签」设定的颜色</string>
+    <string name="my_tags_tag_updated">已更新标签</string>
+    <string name="my_tags_search_tag">搜索此标签</string>
+    <string name="my_tags_batch_edit">批量编辑</string>
+    <string name="my_tags_batch_watch">批量设为关注</string>
+    <string name="my_tags_batch_hide">批量设为隐藏</string>
+    <string name="my_tags_batch_normal">批量设为仅标记</string>
+    <string name="my_tags_batch_color">批量修改颜色…</string>
+    <string name="my_tags_batch_updated">已更新 %d 个标签</string>
+    <string name="my_tags_edit_tag">编辑标签属性</string>
 </resources>

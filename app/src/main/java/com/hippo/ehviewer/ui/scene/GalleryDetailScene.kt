@@ -50,7 +50,16 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.RatingBar
 import android.widget.ScrollView
+import android.view.HapticFeedbackConstants
+import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.TextView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.textfield.TextInputLayout
+import com.hippo.ehviewer.client.data.MyTagsStateLogic
+import com.hippo.ehviewer.client.parser.MyTagsParser
+import com.hippo.ehviewer.ui.fragment.MyTagDialogHelper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.IntDef
@@ -1881,6 +1890,8 @@ class GalleryDetailScene :
                 menuId.add(R.id.hide_tag)
             }
             if (existingMyTag != null) {
+                menu.add(resources.getString(R.string.my_tags_edit_tag))
+                menuId.add(R.id.edit_my_tag)
                 menu.add(resources.getString(R.string.my_tags_remove_tag))
                 menuId.add(R.id.remove_my_tag)
             }
@@ -1926,6 +1937,10 @@ class GalleryDetailScene :
                         upsertTagInMyTags(tag, watch = false, hidden = true, existing = existingMyTag)
                     }
 
+                    R.id.edit_my_tag -> {
+                        existingMyTag?.let { showEditMyTagDialog(it, tv.text?.toString()) }
+                    }
+
                     R.id.remove_my_tag -> {
                         existingMyTag?.let { removeTagFromMyTags(it) }
                     }
@@ -1951,12 +1966,180 @@ class GalleryDetailScene :
     private fun prefetchMyTagsIfNeeded(memberId: String?, site: Int) {
         if (!MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) return
         lifecycleScope.launchIO {
-            runCatching { EhEngine.getMyTags(1) }.onSuccess { page ->
-                MyTagsCache.updateFromPage(memberId, site, page)
+            runCatching { EhEngine.getMyTags(1) }.onSuccess { firstPage ->
+                MyTagsCache.updateFromPage(memberId, site, firstPage)
                 withUIContext {
                     if (isAdded && mTags != null) {
                         bindTags(mGalleryDetail?.tags)
                     }
+                }
+                val remaining = MyTagsCache.missingTagSets(memberId, site, firstPage.tagSets)
+                if (remaining.isNotEmpty()) {
+                    var updated = false
+                    for (tagSetNum in remaining) {
+                        runCatching { EhEngine.getMyTags(tagSetNum) }.onSuccess { extraPage ->
+                            MyTagsCache.updateFromPage(memberId, site, extraPage)
+                            updated = true
+                        }
+                    }
+                    if (updated) {
+                        withUIContext {
+                            if (isAdded && mTags != null) {
+                                bindTags(mGalleryDetail?.tags)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showEditMyTagDialog(match: CachedMyTagMatch, displayTitle: String?) {
+        val ctx = context ?: return
+        val activity = activity ?: return
+        val item = match.item
+        if (match.apiUid <= 0L || match.apiKey.isEmpty()) {
+            showTip(R.string.my_tags_missing_api_key, LENGTH_SHORT)
+            return
+        }
+        val dialogView = layoutInflater.inflate(R.layout.dialog_my_tag_editor, null)
+        val tagInputLayout = dialogView.findViewById<TextInputLayout>(R.id.tag_input_layout)
+        val tagReadonlyRow = dialogView.findViewById<View>(R.id.tag_readonly_row)
+        val tagReadonlyLabel = dialogView.findViewById<TextView>(R.id.tag_readonly_label)
+        val btnSearchTag = dialogView.findViewById<View>(R.id.btn_search_tag)
+        val chipWatch = dialogView.findViewById<Chip>(R.id.chip_mode_watch)
+        val chipHide = dialogView.findViewById<Chip>(R.id.chip_mode_hide)
+        val chipNormal = dialogView.findViewById<Chip>(R.id.chip_mode_normal)
+        val weightValueText = dialogView.findViewById<TextView>(R.id.weight_value_text)
+        val weightSeekBar = dialogView.findViewById<SeekBar>(R.id.weight_seekbar)
+        val colorSwatchesRow = dialogView.findViewById<LinearLayout>(R.id.color_swatches_row)
+        val colorInputLayout = dialogView.findViewById<TextInputLayout>(R.id.color_input_layout)
+        val colorEditText = dialogView.findViewById<EditText>(R.id.color_edit_text)
+
+        tagInputLayout.visibility = View.GONE
+        tagReadonlyRow.visibility = View.VISIBLE
+        btnSearchTag.visibility = View.GONE
+        tagReadonlyLabel.text = if (!displayTitle.isNullOrBlank() && displayTitle != item.rawTag) {
+            "$displayTitle (${item.rawTag})"
+        } else {
+            item.rawTag
+        }
+
+        when {
+            item.watched -> chipWatch.isChecked = true
+            item.hidden -> chipHide.isChecked = true
+            else -> chipNormal.isChecked = true
+        }
+
+        var selectedWeight = item.weight.coerceIn(-99, 99)
+        fun applyWeight(w: Int) {
+            selectedWeight = w.coerceIn(-99, 99)
+            weightSeekBar.progress = selectedWeight + 99
+            weightValueText.text = MyTagsStateLogic.formatWeight(selectedWeight)
+        }
+        applyWeight(selectedWeight)
+
+        val weightPresets = listOf(
+            R.id.chip_weight_m50 to -50,
+            R.id.chip_weight_m10 to -10,
+            R.id.chip_weight_0 to 0,
+            R.id.chip_weight_p10 to 10,
+            R.id.chip_weight_p50 to 50,
+        )
+        for ((chipId, presetValue) in weightPresets) {
+            dialogView.findViewById<Chip>(chipId)?.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                applyWeight(presetValue)
+            }
+        }
+        weightSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                selectedWeight = progress - 99
+                weightValueText.text = MyTagsStateLogic.formatWeight(selectedWeight)
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        colorEditText.setText(item.color)
+        val theme = activity.theme
+        MyTagDialogHelper.setupColorSwatches(
+            ctx = ctx,
+            container = colorSwatchesRow,
+            colorEditText = colorEditText,
+            colorInputLayout = colorInputLayout,
+            primaryColor = theme.resolveColor(androidx.appcompat.R.attr.colorPrimary),
+            dividerColor = theme.resolveColor(R.attr.dividerColor),
+            secondaryTextColor = theme.resolveColor(android.R.attr.textColorSecondary),
+        )
+
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(R.string.my_tags_edit_tag)
+            .setView(dialogView)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val rawColor = colorEditText.text?.toString()?.trim().orEmpty()
+                val normalizedColor = if (rawColor.isEmpty()) {
+                    ""
+                } else {
+                    MyTagsParser.normalizeColor(rawColor).ifEmpty {
+                        colorInputLayout.error = getString(R.string.my_tags_invalid_color)
+                        return@setOnClickListener
+                    }
+                }
+                val nextWatch = chipWatch.isChecked
+                val nextHide = !nextWatch && chipHide.isChecked
+                dialog.dismiss()
+                saveEditedMyTag(
+                    match = match,
+                    watch = nextWatch,
+                    hidden = nextHide,
+                    weight = selectedWeight,
+                    color = normalizedColor,
+                )
+            }
+        }
+        dialog.show()
+    }
+
+    private fun saveEditedMyTag(
+        match: CachedMyTagMatch,
+        watch: Boolean,
+        hidden: Boolean,
+        weight: Int,
+        color: String,
+    ) {
+        val memberId = currentMemberId()
+        val site = Settings.gallerySite
+        lifecycleScope.launchIO {
+            val result = runCatching {
+                EhEngine.updateMyTag(
+                    apiUid = match.apiUid,
+                    apiKey = match.apiKey,
+                    tagId = match.item.tagId,
+                    watch = watch,
+                    hidden = hidden,
+                    weight = weight,
+                    color = color,
+                )
+                MyTagsCache.updateTag(
+                    memberId,
+                    site,
+                    match.tagSetNumber,
+                    match.item.copy(watched = watch, hidden = hidden, weight = weight, color = color),
+                )
+            }
+            withUIContext {
+                result.onSuccess {
+                    if (isAdded && mTags != null) {
+                        bindTags(mGalleryDetail?.tags)
+                    }
+                    showTip(R.string.my_tags_tag_updated, LENGTH_SHORT)
+                }.onFailure { error ->
+                    showTip(ExceptionUtils.getReadableString(error), LENGTH_SHORT)
                 }
             }
         }

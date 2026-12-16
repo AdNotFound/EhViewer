@@ -104,11 +104,13 @@ class MyTagsFragment : BaseFragment() {
     private var btnCloseSelection: ImageButton? = null
     private var selectionCountText: TextView? = null
     private var btnSelectAll: ImageButton? = null
+    private var btnBatchEditSelected: ImageButton? = null
     private var btnMoveSelected: ImageButton? = null
     private var btnDeleteSelected: ImageButton? = null
 
     private var headerContainer: View? = null
     private var filterControlsContainer: View? = null
+    private var tagSetColorDot: View? = null
     private var tagSetSpinner: Spinner? = null
     private var btnEditTagSet: ImageButton? = null
     private var tagSetEnableSwitch: SwitchMaterial? = null
@@ -216,11 +218,13 @@ class MyTagsFragment : BaseFragment() {
         btnCloseSelection = view.findViewById(R.id.btn_close_selection)
         selectionCountText = view.findViewById(R.id.selection_count_text)
         btnSelectAll = view.findViewById(R.id.btn_select_all)
+        btnBatchEditSelected = view.findViewById(R.id.btn_batch_edit_selected)
         btnMoveSelected = view.findViewById(R.id.btn_move_selected)
         btnDeleteSelected = view.findViewById(R.id.btn_delete_selected)
 
         headerContainer = view.findViewById(R.id.header_container)
         filterControlsContainer = view.findViewById(R.id.filter_controls_container)
+        tagSetColorDot = view.findViewById(R.id.tagset_color_dot)
         tagSetSpinner = view.findViewById(R.id.tagset_spinner)
         btnEditTagSet = view.findViewById(R.id.btn_edit_tagset)
         tagSetEnableSwitch = view.findViewById(R.id.tagset_enable_switch)
@@ -256,6 +260,7 @@ class MyTagsFragment : BaseFragment() {
         selectionCountText?.setTextColor(onPrimaryColor)
         btnCloseSelection?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
         btnSelectAll?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
+        btnBatchEditSelected?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
         btnMoveSelected?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
         btnDeleteSelected?.let { ImageViewCompat.setImageTintList(it, onPrimaryTint) }
 
@@ -296,6 +301,9 @@ class MyTagsFragment : BaseFragment() {
         }
         btnSelectAll?.setOnClickListener {
             renderState(controller.selectAllFiltered())
+        }
+        btnBatchEditSelected?.setOnClickListener {
+            showBatchEditDialog()
         }
         btnMoveSelected?.setOnClickListener {
             showMoveToTagSetDialog()
@@ -457,6 +465,7 @@ class MyTagsFragment : BaseFragment() {
         if (state.isSelectionMode) {
             selectionCountText?.text = getString(R.string.my_tags_selected_count, state.selectedCount)
             btnMoveSelected?.visibility = if (state.tagSets.size > 1) View.VISIBLE else View.GONE
+            btnBatchEditSelected?.isEnabled = !state.isMutating
             btnMoveSelected?.isEnabled = !state.isMutating
             btnDeleteSelected?.isEnabled = !state.isMutating
             btnSelectAll?.isEnabled = !state.isMutating
@@ -486,6 +495,24 @@ class MyTagsFragment : BaseFragment() {
                 spinner.setSelection(selectedIndex, false)
             }
             spinner.isEnabled = state.tagSets.size > 1 && !state.isMutating
+        }
+        tagSetColorDot?.let { dot ->
+            val dotBg = (dot.background as? GradientDrawable) ?: GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                dot.background = this
+            }
+            val parsedColor = if (state.currentTagSetEnabled && state.currentTagSetColor.isNotEmpty()) {
+                runCatching { Color.parseColor(state.currentTagSetColor) }.getOrNull()
+            } else {
+                null
+            }
+            if (parsedColor != null) {
+                dotBg.setColor(parsedColor)
+                dotBg.setStroke(0, Color.TRANSPARENT)
+            } else {
+                dotBg.setColor(Color.TRANSPARENT)
+                dotBg.setStroke(strokeWidthPx, themeDividerColor)
+            }
         }
         btnEditTagSet?.isEnabled = !state.isMutating
         tagSetEnableSwitch?.isChecked = state.currentTagSetEnabled
@@ -627,6 +654,86 @@ class MyTagsFragment : BaseFragment() {
             .show()
     }
 
+    private fun showBatchEditDialog() {
+        val count = controller.snapshot().selectedCount
+        if (count <= 0) return
+        val options = arrayOf(
+            getString(R.string.my_tags_batch_watch),
+            getString(R.string.my_tags_batch_hide),
+            getString(R.string.my_tags_batch_normal),
+            getString(R.string.my_tags_batch_color),
+        )
+        AlertDialog.Builder(requireActivity())
+            .setTitle(R.string.my_tags_batch_edit)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> runBatchUpdate(watch = true, hidden = false, color = null)
+                    1 -> runBatchUpdate(watch = false, hidden = true, color = null)
+                    2 -> runBatchUpdate(watch = false, hidden = false, color = null)
+                    3 -> showBatchColorDialog()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showBatchColorDialog() {
+        val ctx = requireContext()
+        val dialogView = layoutInflater.inflate(R.layout.dialog_my_tagset_editor, null)
+        val nameInputLayout = dialogView.findViewById<TextInputLayout>(R.id.tagset_name_input_layout)
+        val swatchesRow = dialogView.findViewById<LinearLayout>(R.id.tagset_color_swatches_row)
+        val colorInputLayout = dialogView.findViewById<TextInputLayout>(R.id.tagset_color_input_layout)
+        val colorEditText = dialogView.findViewById<EditText>(R.id.tagset_color_edit_text)
+        nameInputLayout.visibility = View.GONE
+        setupColorSwatches(ctx, swatchesRow, colorEditText, colorInputLayout)
+
+        val dialog = AlertDialog.Builder(requireActivity())
+            .setTitle(R.string.my_tags_batch_color)
+            .setView(dialogView)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val rawColor = colorEditText.text?.toString()?.trim().orEmpty()
+                val normalizedColor = if (rawColor.isEmpty()) {
+                    ""
+                } else {
+                    MyTagsParser.normalizeColor(rawColor).ifEmpty {
+                        colorInputLayout.error = getString(R.string.my_tags_invalid_color)
+                        return@setOnClickListener
+                    }
+                }
+                colorInputLayout.error = null
+                dialog.dismiss()
+                runBatchUpdate(watch = null, hidden = null, color = normalizedColor)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun runBatchUpdate(watch: Boolean?, hidden: Boolean?, color: String?) {
+        val count = controller.snapshot().selectedCount
+        viewLifecycleOwner.lifecycleScope.launch {
+            when (val outcome = controller.batchUpdateSelectedTags(watch, hidden, color, ::renderState)) {
+                MyTagsActionResult.Applied -> {
+                    requireActivity().setResult(Activity.RESULT_OK)
+                    showTip(getString(R.string.my_tags_batch_updated, count), BaseScene.LENGTH_SHORT)
+                }
+
+                MyTagsActionResult.MissingCredentials -> {
+                    showTip(R.string.my_tags_missing_api_key, BaseScene.LENGTH_SHORT)
+                    loadMyTags(controller.currentTagSet, fromSwipe = false)
+                }
+
+                is MyTagsActionResult.Failed ->
+                    showTip(ExceptionUtils.getReadableString(outcome.error), BaseScene.LENGTH_SHORT)
+
+                MyTagsActionResult.Ignored -> Unit
+            }
+        }
+    }
+
     private fun showMoveToTagSetDialog() {
         val targets = controller.snapshot().tagSets.filter { it.number != controller.currentTagSet }
         if (targets.isEmpty()) return
@@ -712,7 +819,9 @@ class MyTagsFragment : BaseFragment() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_my_tag_editor, null)
         val tagInputLayout = dialogView.findViewById<TextInputLayout>(R.id.tag_input_layout)
         val tagAutoComplete = dialogView.findViewById<AutoCompleteTextView>(R.id.tag_auto_complete)
+        val tagReadonlyRow = dialogView.findViewById<View>(R.id.tag_readonly_row)
         val tagReadonlyLabel = dialogView.findViewById<TextView>(R.id.tag_readonly_label)
+        val btnSearchTag = dialogView.findViewById<ImageButton>(R.id.btn_search_tag)
         val modeChipGroup = dialogView.findViewById<ChipGroup>(R.id.mode_chip_group)
         val chipWatch = dialogView.findViewById<Chip>(R.id.chip_mode_watch)
         val chipHide = dialogView.findViewById<Chip>(R.id.chip_mode_hide)
@@ -750,7 +859,7 @@ class MyTagsFragment : BaseFragment() {
 
         if (existingItem != null) {
             tagInputLayout.visibility = View.GONE
-            tagReadonlyLabel.visibility = View.VISIBLE
+            tagReadonlyRow.visibility = View.VISIBLE
             tagReadonlyLabel.text = if (existing.translated != null) {
                 "${existing.translated} (${existingItem.rawTag})"
             } else {
@@ -764,7 +873,7 @@ class MyTagsFragment : BaseFragment() {
             colorEditText.setText(existingItem.color)
         } else {
             tagInputLayout.visibility = View.VISIBLE
-            tagReadonlyLabel.visibility = View.GONE
+            tagReadonlyRow.visibility = View.GONE
             chipWatch.isChecked = true
             val translate = Settings.showTagTranslations && EhTagDatabase.isTranslatable(ctx)
             val suggestionAdapter = TagSuggestionAdapter(ctx, translate)
@@ -815,6 +924,15 @@ class MyTagsFragment : BaseFragment() {
         }
 
         val dialog = builder.create()
+        if (existingItem != null) {
+            btnSearchTag.setOnClickListener {
+                dialog.dismiss()
+                requireActivity().apply {
+                    setResult(Activity.RESULT_OK, SettingsActivity.searchTagResult(existingItem.rawTag))
+                    finish()
+                }
+            }
+        }
         dialog.setOnShowListener {
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val rawColor = colorEditText.text?.toString()?.trim().orEmpty()
@@ -862,86 +980,15 @@ class MyTagsFragment : BaseFragment() {
         colorEditText: EditText,
         colorInputLayout: TextInputLayout,
     ) {
-        val touchTargetSize = LayoutUtils.dp2pix(ctx, 48f)
-        val dotSize = LayoutUtils.dp2pix(ctx, 28f)
-        val iconPad = LayoutUtils.dp2pix(ctx, 6f)
-        val selectableBgRes = TypedValue().apply {
-            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, this, true)
-        }.resourceId
-
-        val swatchDrawables = mutableListOf<Pair<String, GradientDrawable>>()
-        val swatchContainers = mutableListOf<Pair<String, FrameLayout>>()
-
-        fun updateSwatchSelection(rawColor: String) {
-            val normalized = if (rawColor.isBlank()) "" else MyTagsParser.normalizeColor(rawColor)
-            for ((hex, drawable) in swatchDrawables) {
-                val isSelected = hex.equals(normalized, ignoreCase = true)
-                val strokeWidth = if (isSelected) selectedStrokeWidthPx else strokeWidthPx
-                val strokeColor = if (isSelected) themePrimaryColor else themeDividerColor
-                drawable.setStroke(strokeWidth, strokeColor)
-            }
-            for ((hex, containerView) in swatchContainers) {
-                containerView.isSelected = hex.equals(normalized, ignoreCase = true)
-            }
-        }
-
-        val allSwatchValues = listOf("") + PRESET_COLORS
-        for (hex in allSwatchValues) {
-            val dotDrawable = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (hex.isEmpty()) Color.TRANSPARENT else Color.parseColor(hex))
-                setStroke(strokeWidthPx, themeDividerColor)
-            }
-            val dotView: View = if (hex.isEmpty()) {
-                ImageView(ctx).apply {
-                    layoutParams = FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER)
-                    background = dotDrawable
-                    setPadding(iconPad, iconPad, iconPad, iconPad)
-                    setImageResource(R.drawable.v_close_dark_x24)
-                    ImageViewCompat.setImageTintList(this, ColorStateList.valueOf(themeSecondaryTextColor))
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-            } else {
-                View(ctx).apply {
-                    layoutParams = FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER)
-                    background = dotDrawable
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-            }
-            val touchContainer = FrameLayout(ctx).apply {
-                layoutParams = LinearLayout.LayoutParams(touchTargetSize, touchTargetSize)
-                if (selectableBgRes != 0) {
-                    setBackgroundResource(selectableBgRes)
-                }
-                isClickable = true
-                isFocusable = true
-                contentDescription = if (hex.isEmpty()) {
-                    getString(R.string.my_tags_color_default)
-                } else {
-                    hex
-                }
-                addView(dotView)
-                setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    colorEditText.setText(hex)
-                    colorInputLayout.error = null
-                    updateSwatchSelection(hex)
-                }
-            }
-            swatchDrawables.add(hex to dotDrawable)
-            swatchContainers.add(hex to touchContainer)
-            colorSwatchesRow.addView(touchContainer)
-        }
-
-        updateSwatchSelection(colorEditText.text?.toString().orEmpty())
-        colorEditText.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                updateSwatchSelection(s?.toString().orEmpty())
-            }
-
-            override fun afterTextChanged(s: Editable?) {}
-        })
+        MyTagDialogHelper.setupColorSwatches(
+            ctx = ctx,
+            container = colorSwatchesRow,
+            colorEditText = colorEditText,
+            colorInputLayout = colorInputLayout,
+            primaryColor = themePrimaryColor,
+            dividerColor = themeDividerColor,
+            secondaryTextColor = themeSecondaryTextColor,
+        )
     }
 
     private fun addOrUpdateTag(
@@ -971,10 +1018,8 @@ class MyTagsFragment : BaseFragment() {
         }
     }
 
-    private fun contrastTextColor(backgroundColor: Int): Int {
-        val contrastWithWhite = ColorUtils.calculateContrast(Color.WHITE, backgroundColor)
-        return if (contrastWithWhite >= 4.5) Color.WHITE else Color.parseColor("#121212")
-    }
+    private fun contrastTextColor(backgroundColor: Int): Int =
+        MyTagDialogHelper.contrastTextColor(backgroundColor)
 
     private inner class EhMyTagsGateway : MyTagsGateway {
         private fun memberId(): String? =
