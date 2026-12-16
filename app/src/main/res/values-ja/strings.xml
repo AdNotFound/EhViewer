@@ -704,4 +704,6 @@
         <item quantity="other">年</item>
     </plurals>
     <string name="favorites_quick_search_empty">クイック検索はありません。検索後にキーワードを保存できます</string>
+    <string name="settings_eh_highlight_my_tags">タグの色を表示</string>
+    <string name="settings_eh_highlight_my_tags_summary">ギャラリー詳細ページでマイタグに設定した色を反映します</string>
 </resources>

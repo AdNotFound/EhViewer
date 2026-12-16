@@ -909,4 +909,6 @@
     <string name="search_syntax_hint_comment">Enter comment text; wrap spaces in quotes</string>
     <string name="search_syntax_hint_tag">Enter tag name (e.g. tag:sole_female)</string>
     <string name="search_syntax_hint_gid">Enter numeric gallery ID (e.g. gid:123456)</string>
+    <string name="settings_eh_highlight_my_tags">Show tag colors</string>
+    <string name="settings_eh_highlight_my_tags_summary">Highlight tags on gallery detail pages using My tags colors</string>
 </resources>

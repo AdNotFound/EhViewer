@@ -52,6 +52,13 @@
         android:title="@string/settings_eh_my_tags"
         app:iconSpaceReserved="false" />
 
+    <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="highlight_my_tags"
+        android:summary="@string/settings_eh_highlight_my_tags_summary"
+        android:title="@string/settings_eh_highlight_my_tags"
+        app:iconSpaceReserved="false" />
+
     <rikka.preference.SimpleMenuPreference
         android:defaultValue="-1"
         android:entries="@array/night_mode_entries"
