@@ -756,4 +756,13 @@
     <string name="favorites_quick_search_empty">暫無快速搜尋，搜尋後可儲存常用關鍵字</string>
     <string name="settings_eh_highlight_my_tags">顯示標籤顏色</string>
     <string name="settings_eh_highlight_my_tags_summary">在畫廊詳情頁中高亮顯示「我的標籤」設定的顏色</string>
+    <string name="my_tags_tag_updated">已更新標籤</string>
+    <string name="my_tags_search_tag">搜尋此標籤</string>
+    <string name="my_tags_batch_edit">批次編輯</string>
+    <string name="my_tags_batch_watch">批次設為關注</string>
+    <string name="my_tags_batch_hide">批次設為隱藏</string>
+    <string name="my_tags_batch_normal">批次設為僅標記</string>
+    <string name="my_tags_batch_color">批次修改顏色…</string>
+    <string name="my_tags_batch_updated">已更新 %d 個標籤</string>
+    <string name="my_tags_edit_tag">編輯標籤屬性</string>
 </resources>

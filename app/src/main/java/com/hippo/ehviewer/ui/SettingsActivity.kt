@@ -134,11 +134,14 @@ class SettingsActivity : EhActivity() {
 
     companion object {
         const val EXTRA_RECREATE_MAIN_ACTIVITY = "recreate_main_activity"
+        const val EXTRA_SEARCH_TAG = "search_tag"
         const val EXTRA_INITIAL_FRAGMENT = "initial_fragment"
         const val FRAGMENT_MY_TAGS = "mytags"
         private const val KEY_IS_TWO_PANE = "is_two_pane"
 
         fun recreateMainActivityResult() = Intent().putExtra(EXTRA_RECREATE_MAIN_ACTIVITY, true)
+
+        fun searchTagResult(tag: String) = Intent().putExtra(EXTRA_SEARCH_TAG, tag)
 
         fun createMyTagsIntent(context: Context): Intent = Intent(context, SettingsActivity::class.java)
             .putExtra(EXTRA_INITIAL_FRAGMENT, FRAGMENT_MY_TAGS)

@@ -106,7 +106,11 @@ class MainActivity :
     private val settingsLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK) {
-                if (it.data?.getBooleanExtra(SettingsActivity.EXTRA_RECREATE_MAIN_ACTIVITY, false) == true) {
+                val searchTag = it.data?.getStringExtra(SettingsActivity.EXTRA_SEARCH_TAG)
+                if (!searchTag.isNullOrBlank()) {
+                    val lub = ListUrlBuilder(mode = ListUrlBuilder.MODE_TAG, mKeyword = searchTag)
+                    startScene(GalleryListScene.getStartAnnouncer(lub))
+                } else if (it.data?.getBooleanExtra(SettingsActivity.EXTRA_RECREATE_MAIN_ACTIVITY, false) == true) {
                     recreate()
                 } else {
                     refreshTopScene()

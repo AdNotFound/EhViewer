@@ -120,13 +120,27 @@ object MyTagsCache {
         }
     }
 
-    fun findTag(memberId: String?, site: Int, rawTag: String): CachedMyTagMatch? {
+    fun missingTagSets(memberId: String?, site: Int, availableTagSets: List<MyTagSet>): List<Int> {
+        val key = scopeOrNull(memberId, site) ?: return emptyList()
+        synchronized(lock) {
+            if (activeScope != key) return availableTagSets.map { it.number }
+            return availableTagSets.map { it.number }.filter { it !in tagSets }
+        }
+    }
+
+    fun findTag(
+        memberId: String?,
+        site: Int,
+        rawTag: String,
+        includeDisabled: Boolean = false,
+    ): CachedMyTagMatch? {
         val key = scopeOrNull(memberId, site) ?: return null
         val normalized = rawTag.trim().lowercase(Locale.ROOT)
         if (normalized.isEmpty()) return null
         synchronized(lock) {
             if (activeScope != key) return null
             for (set in tagSets.values) {
+                if (!includeDisabled && !set.tagSetEnabled) continue
                 val found = set.tagsByRawLower[normalized]
                 if (found != null) {
                     return CachedMyTagMatch(

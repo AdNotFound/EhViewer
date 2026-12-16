@@ -77,6 +77,7 @@ import com.hippo.ehviewer.client.EhRequest
 import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.ListUrlBuilder
+import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_SUBSCRIPTION
 import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_TOPLIST
 import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_WHATS_HOT
@@ -218,6 +219,7 @@ class GalleryListScene :
     private var mRecyclerView: EasyRecyclerView? = null
     private var mAdapter: GalleryListAdapter? = null
     private var mHelper: GalleryListHelper? = null
+    private var mMyTagsCacheVersion = MyTagsCache.version
     private var mViewTransition: ViewTransition? = null
     private var mSearchBar: SearchBar? = null
     private var mSearchBarMover: SearchBarMover? = null
@@ -285,6 +287,13 @@ class GalleryListScene :
     override fun onResume() {
         super.onResume()
         mAdapter?.type = Settings.listMode
+        val currentTagsVersion = MyTagsCache.version
+        if (mHasFirstRefresh && ::mUrlBuilder.isInitialized &&
+            mUrlBuilder.mode == MODE_SUBSCRIPTION && mMyTagsCacheVersion != currentTagsVersion
+        ) {
+            mHelper?.refresh()
+        }
+        mMyTagsCacheVersion = currentTagsVersion
     }
 
     private fun onInit() {

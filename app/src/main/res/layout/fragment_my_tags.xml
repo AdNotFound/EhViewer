@@ -51,6 +51,15 @@
                 app:tint="@android:color/white" />
 
             <ImageButton
+                android:id="@+id/btn_batch_edit_selected"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?selectableItemBackgroundBorderless"
+                android:contentDescription="@string/my_tags_batch_edit"
+                app:srcCompat="@drawable/v_pencil_dark_x24"
+                app:tint="@android:color/white" />
+
+            <ImageButton
                 android:id="@+id/btn_move_selected"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
@@ -85,6 +94,13 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/tagset_color_dot"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginEnd="8dp"
+                    android:importantForAccessibility="no" />
 
                 <Spinner
                     android:id="@+id/tagset_spinner"

@@ -60,4 +60,24 @@ class MyTagsCacheTest {
         assertTrue(MyTagsCache.tryAcquirePrefetchSlot("123", 1))
         assertFalse(MyTagsCache.tryAcquirePrefetchSlot(null, 0))
     }
+
+    @Test
+    fun disabledTagSetIsExcludedByDefaultAndMissingTagSetsAreDetected() {
+        MyTagsCache.clear()
+        val tag = MyTagItem(1, "female", "fox", watched = true, hidden = false, color = "#FF9800", weight = 10)
+        val page1 = MyTagsPageResult(
+            tagSets = listOf(MyTagSet(1, "One"), MyTagSet(2, "Two")),
+            currentTagSet = 1,
+            tagSetName = "One",
+            tagSetEnabled = false,
+            tagSetColor = "#E91E63",
+            tags = listOf(tag),
+            apiUid = 100L,
+            apiKey = "key",
+        )
+        MyTagsCache.updateFromPage("100", 0, page1)
+        assertNull(MyTagsCache.findTag("100", 0, "female:fox"))
+        assertNotNull(MyTagsCache.findTag("100", 0, "female:fox", includeDisabled = true))
+        assertEquals(listOf(2), MyTagsCache.missingTagSets("100", 0, page1.tagSets))
+    }
 }
