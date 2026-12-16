@@ -74,10 +74,10 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
-private const val CONNECT_TIMEOUT_SECONDS = 15L
+private const val CONNECT_TIMEOUT_SECONDS = 10L
 private const val API_READ_TIMEOUT_SECONDS = 25L
-private const val WRITE_TIMEOUT_SECONDS = 15L
-private const val DOWNLOAD_READ_TIMEOUT_SECONDS = 60L
+private const val WRITE_TIMEOUT_SECONDS = 10L
+private const val DOWNLOAD_READ_TIMEOUT_SECONDS = 20L
 
 private fun isConnectionFailure(e: IOException): Boolean = e is SocketException ||
     e is SocketTimeoutException ||
