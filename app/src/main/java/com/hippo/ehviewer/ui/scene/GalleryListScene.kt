@@ -1346,9 +1346,15 @@ class GalleryListScene :
 
     private fun onGetGalleryListSuccess(result: GalleryListParser.Result, taskId: Int) {
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
+            val isNoWatchedTags = mUrlBuilder.mode == MODE_SUBSCRIPTION && result.noWatchedTags
             val emptyString =
-                getString(if (mUrlBuilder.mode == MODE_SUBSCRIPTION && result.noWatchedTags) R.string.gallery_list_empty_hit_subscription else R.string.ui_search_empty_help)
+                getString(if (isNoWatchedTags) R.string.gallery_list_empty_hit_subscription else R.string.ui_search_empty_help)
             mHelper!!.setEmptyString(emptyString)
+            if (isNoWatchedTags) {
+                mHelper!!.setEmptyAction(R.string.my_tags) { mainActivity?.openMyTags() }
+            } else {
+                mHelper!!.setEmptyAction(R.string.search) { setState(STATE_SEARCH) }
+            }
             if (mIsTopList) {
                 mHelper!!.onGetPageData(
                     taskId,

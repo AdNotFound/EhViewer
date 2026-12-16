@@ -101,6 +101,8 @@ object EhUrl {
             else -> URL_MY_TAGS_E
         }
 
+    fun getMyTagsUrl(tagSet: Int = 1): String = if (tagSet > 0) "$myTagsUrl?tagset=$tagSet" else myTagsUrl
+
     val popularUrl: String
         get() = when (Settings.gallerySite) {
             SITE_E -> URL_POPULAR_E

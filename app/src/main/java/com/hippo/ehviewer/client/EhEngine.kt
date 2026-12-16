@@ -26,6 +26,7 @@ import com.hippo.ehviewer.client.data.GalleryCommentList
 import com.hippo.ehviewer.client.data.GalleryDetail
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryTagGroup
+import com.hippo.ehviewer.client.data.MyTagsPageResult
 import com.hippo.ehviewer.client.data.PreviewSet
 import com.hippo.ehviewer.client.data.cacheGalleryDetailPreviewSet
 import com.hippo.ehviewer.client.exception.AddFavoritesRangeException
@@ -47,6 +48,7 @@ import com.hippo.ehviewer.client.parser.GalleryPageApiParser
 import com.hippo.ehviewer.client.parser.GalleryPageParser
 import com.hippo.ehviewer.client.parser.GalleryTokenApiParser
 import com.hippo.ehviewer.client.parser.HomeParser
+import com.hippo.ehviewer.client.parser.MyTagsParser
 import com.hippo.ehviewer.client.parser.ProfileParser
 import com.hippo.ehviewer.client.parser.RateGalleryParser
 import com.hippo.ehviewer.client.parser.SignInParser
@@ -760,5 +762,137 @@ object EhEngine {
         val parser = if (sha1) GalleryMultiPageViewerParser::parseSha1 else GalleryMultiPageViewerParser::parsePToken
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(parser)
+    }
+
+    suspend fun getMyTags(tagSet: Int = 1): MyTagsPageResult {
+        require(tagSet > 0) { "Invalid tagSet: $tagSet" }
+        val url = EhUrl.getMyTagsUrl(tagSet)
+        val referer = EhUrl.myTagsUrl
+        Log.d(TAG, url)
+        return EhRequestBuilder(url, referer).executeAndParsingWith {
+            MyTagsParser.parse(this, tagSet)
+        }
+    }
+
+    suspend fun addMyTag(
+        tag: String,
+        watch: Boolean,
+        hidden: Boolean,
+        weight: Int = 10,
+        color: String = "",
+        tagSet: Int = 1,
+    ): MyTagsPageResult {
+        val normalizedTag = tag.trim()
+        require(normalizedTag.isNotEmpty()) { "Tag cannot be blank" }
+        require(!(watch && hidden)) { "Tag cannot be both watched and hidden" }
+        require(tagSet > 0) { "Invalid tagSet: $tagSet" }
+        val normalizedColor = MyTagsParser.normalizeColor(color)
+        val clampedWeight = weight.coerceIn(-99, 99)
+        val builder = FormBody.Builder()
+            .add("usertag_action", "add")
+            .add("tagname_new", normalizedTag)
+            .add("tagcolor_new", normalizedColor)
+            .add("usertag_target", "0")
+            .add("tagweight_new", clampedWeight.toString())
+        if (watch) {
+            builder.add("tagwatch_new", "on")
+        }
+        if (hidden) {
+            builder.add("taghide_new", "on")
+        }
+        val url = EhUrl.getMyTagsUrl(tagSet)
+        val referer = url
+        val origin = EhUrl.origin
+        Log.d(TAG, url)
+        return EhRequestBuilder(url, referer, origin)
+            .post(builder.build())
+            .executeAndParsingWith {
+                MyTagsParser.parseMutationResult(this, tagSet)
+            }
+    }
+
+    suspend fun deleteMyTags(
+        tagIds: Collection<Int>,
+        tagSet: Int = 1,
+    ): MyTagsPageResult {
+        require(tagIds.isNotEmpty()) { "tagIds cannot be empty" }
+        require(tagIds.all { it > 0 }) { "All tagIds must be positive" }
+        require(tagSet > 0) { "Invalid tagSet: $tagSet" }
+        val builder = FormBody.Builder()
+            .add("usertag_action", "mass")
+            .add("tagname_new", "")
+            .add("tagcolor_new", "")
+            .add("usertag_target", "0")
+            .add("tagweight_new", "10")
+        for (tagId in tagIds) {
+            builder.add("modify_usertags[]", tagId.toString())
+        }
+        val url = EhUrl.getMyTagsUrl(tagSet)
+        val referer = url
+        val origin = EhUrl.origin
+        Log.d(TAG, url)
+        return EhRequestBuilder(url, referer, origin)
+            .post(builder.build())
+            .executeAndParsingWith {
+                MyTagsParser.parseMutationResult(this, tagSet)
+            }
+    }
+
+    suspend fun updateMyTagSet(
+        tagSet: Int,
+        enable: Boolean,
+        color: String = "",
+        name: String = "",
+    ): MyTagsPageResult {
+        require(tagSet > 0) { "Invalid tagSet: $tagSet" }
+        val builder = FormBody.Builder()
+            .add("tagset_action", "update")
+            .add("tagset_name", name)
+            .add("tagset_color", MyTagsParser.normalizeColor(color))
+        if (enable) {
+            builder.add("tagset_enable", "on")
+        }
+        val url = EhUrl.getMyTagsUrl(tagSet)
+        val referer = url
+        val origin = EhUrl.origin
+        Log.d(TAG, url)
+        return EhRequestBuilder(url, referer, origin)
+            .post(builder.build())
+            .executeAndParsingWith {
+                MyTagsParser.parseMutationResult(this, tagSet)
+            }
+    }
+
+    suspend fun updateMyTag(
+        apiUid: Long,
+        apiKey: String,
+        tagId: Int,
+        watch: Boolean,
+        hidden: Boolean,
+        weight: Int,
+        color: String = "",
+    ) {
+        require(apiUid > 0L) { "Invalid apiUid: $apiUid" }
+        require(apiKey.isNotBlank()) { "apiKey cannot be blank" }
+        require(tagId > 0) { "Invalid tagId: $tagId" }
+        require(!(watch && hidden)) { "Tag cannot be both watched and hidden" }
+        val json = JSONObject().apply {
+            put("method", "setusertag")
+            put("apiuid", apiUid)
+            put("apikey", apiKey)
+            put("tagid", tagId)
+            put("tagwatch", if (watch) 1 else 0)
+            put("taghide", if (hidden) 1 else 0)
+            put("tagcolor", MyTagsParser.normalizeColor(color))
+            put("tagweight", weight.coerceIn(-99, 99).toString())
+        }
+        val requestBody: RequestBody = json.toString().toRequestBody(MEDIA_TYPE_JSON)
+        val url = EhUrl.apiUrl
+        val referer = EhUrl.myTagsUrl
+        val origin = EhUrl.origin
+        Log.d(TAG, url)
+        EhRequestBuilder(url, referer, origin)
+            .post(requestBody)
+            .executeAndParsingWith(MyTagsParser::parseSetUserTagResponse)
     }
 }

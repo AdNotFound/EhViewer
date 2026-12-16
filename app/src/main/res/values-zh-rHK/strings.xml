@@ -584,6 +584,35 @@
     <string name="apply_tip">點擊右上角的對勾來保存設置</string>
     <!-- My Tags Activity -->
     <string name="my_tags">我的標籤</string>
+    <string name="my_tags_open_web">網頁版我的標籤</string>
+    <string name="my_tags_tagset_enable">啟用</string>
+    <string name="my_tags_search_hint">篩選已有標籤</string>
+    <string name="my_tags_filter_all">全部</string>
+    <string name="my_tags_watched">關注</string>
+    <string name="my_tags_hidden">隱藏</string>
+    <string name="my_tags_mode">狀態</string>
+    <string name="my_tags_mode_normal">僅標記</string>
+    <string name="my_tags_weight">權重</string>
+    <string name="my_tags_color">顏色</string>
+    <string name="my_tags_color_hint">十六進位顏色（如 #009688）</string>
+    <string name="my_tags_invalid_color">顏色格式無效（請使用 #RRGGBB）</string>
+    <string name="my_tags_add">新增標籤</string>
+    <string name="my_tags_edit">編輯標籤</string>
+    <string name="my_tags_tag_hint">輸入標籤（支援中英文聯想）</string>
+    <string name="my_tags_empty">目前標籤集還沒有標籤</string>
+    <string name="my_tags_no_match">沒有符合的標籤</string>
+    <string name="my_tags_count">%1$d / %2$d</string>
+    <string name="my_tags_added">已新增標籤</string>
+    <string name="my_tags_deleted">已刪除標籤</string>
+    <string name="my_tags_delete_confirm">確定刪除標籤「%1$s」嗎？</string>
+    <string name="my_tags_missing_api_key">缺少 API 憑證，正在重新整理…</string>
+    <string name="my_tags_watch_tag">訂閱標籤</string>
+    <string name="my_tags_hide_tag">隱藏標籤</string>
+    <string name="my_tags_watch_success">已新增至關注標籤</string>
+    <string name="my_tags_hide_success">已新增至隱藏標籤</string>
+    <string name="my_tags_color_default">預設顏色</string>
+    <string name="my_tags_watch_cd">切換關注 %1$s</string>
+    <string name="my_tags_hide_cd">切換隱藏 %1$s</string>
     <!-- Filter Activity -->
     <string name="filter">屏蔽列表</string>
     <string name="tip">提示</string>

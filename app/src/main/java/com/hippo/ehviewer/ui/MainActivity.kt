@@ -694,6 +694,10 @@ class MainActivity :
         return true
     }
 
+    fun openMyTags() {
+        settingsLauncher.launch(SettingsActivity.createMyTagsIntent(this))
+    }
+
     companion object {
         private const val KEY_NAV_CHECKED_ITEM = "nav_checked_item"
 

@@ -30,5 +30,7 @@
     <item name="show_definition" type="id" />
     <item name="add_filter" type="id" />
     <item name="copy_trans" type="id" />
+    <item name="watch_tag" type="id" />
+    <item name="hide_tag" type="id" />
 
 </resources>

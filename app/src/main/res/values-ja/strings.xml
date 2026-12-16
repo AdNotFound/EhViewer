@@ -571,6 +571,35 @@
     <string name="apply_tip">右上隅のチェックマークをタップして設定を保存します</string>
     <!-- My Tags Activity -->
     <string name="my_tags">マイタグ</string>
+    <string name="my_tags_open_web">Web版を開く</string>
+    <string name="my_tags_tagset_enable">有効</string>
+    <string name="my_tags_search_hint">タグを絞り込む</string>
+    <string name="my_tags_filter_all">すべて</string>
+    <string name="my_tags_watched">購読中</string>
+    <string name="my_tags_hidden">非表示</string>
+    <string name="my_tags_mode">状態</string>
+    <string name="my_tags_mode_normal">通常</string>
+    <string name="my_tags_weight">重み</string>
+    <string name="my_tags_color">色</string>
+    <string name="my_tags_color_hint">16進カラー（例: #009688）</string>
+    <string name="my_tags_invalid_color">無効なカラー形式です（#RRGGBB）</string>
+    <string name="my_tags_add">タグを追加</string>
+    <string name="my_tags_edit">タグを編集</string>
+    <string name="my_tags_tag_hint">タグを入力（例: female:sole female）</string>
+    <string name="my_tags_empty">このタグセットにタグがありません</string>
+    <string name="my_tags_no_match">一致するタグがありません</string>
+    <string name="my_tags_count">%1$d / %2$d</string>
+    <string name="my_tags_added">タグを追加しました</string>
+    <string name="my_tags_deleted">タグを削除しました</string>
+    <string name="my_tags_delete_confirm">タグ「%1$s」を削除しますか？</string>
+    <string name="my_tags_missing_api_key">API認証情報がありません。再読み込み中…</string>
+    <string name="my_tags_watch_tag">タグを購読</string>
+    <string name="my_tags_hide_tag">タグを非表示</string>
+    <string name="my_tags_watch_success">購読タグに追加しました</string>
+    <string name="my_tags_hide_success">非表示タグに追加しました</string>
+    <string name="my_tags_color_default">デフォルト色</string>
+    <string name="my_tags_watch_cd">%1$s のウォッチを切り替え</string>
+    <string name="my_tags_hide_cd">%1$s の非表示を切り替え</string>
     <!-- Filter Activity -->
     <string name="filter">ブロッカー</string>
     <string name="tip">ヒント</string>
