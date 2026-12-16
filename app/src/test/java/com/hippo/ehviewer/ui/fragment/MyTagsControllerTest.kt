@@ -21,6 +21,7 @@ class MyTagsControllerTest {
         var addCalls = 0
         var deleteCalls = 0
         var moveCalls = 0
+        var renameTagSetCalls = 0
         var getGate: ((Int) -> CompletableDeferred<MyTagsPageResult>?)? = null
 
         override suspend fun getMyTags(tagSet: Int): MyTagsPageResult {
@@ -69,6 +70,21 @@ class MyTagsControllerTest {
                 pagesByTagSet[targetTagSet] = target.copy(tags = target.tags + moved)
             }
             return updatedSource
+        }
+
+        override suspend fun renameMyTagSet(
+            tagSet: Int,
+            name: String,
+            enable: Boolean,
+            color: String,
+        ): MyTagsPageResult {
+            renameTagSetCalls++
+            if (failToggleEnable) throw RuntimeException("network error")
+            val current = pagesByTagSet.getValue(tagSet)
+            val updatedSets = current.tagSets.map { if (it.number == tagSet) it.copy(name = name) else it }
+            val updated = current.copy(tagSets = updatedSets, tagSetName = name)
+            pagesByTagSet[tagSet] = updated
+            return updated
         }
 
         override suspend fun updateMyTagSet(
@@ -259,6 +275,7 @@ class MyTagsControllerTest {
         controller.load(1)
 
         assertEquals(MyTagsActionResult.Applied, controller.editTagSet("Favorites", "#FF9800") {})
+        assertEquals(1, gateway.renameTagSetCalls)
         assertEquals("Favorites", controller.currentTagSetName)
         assertEquals("#FF9800", controller.currentTagSetColor)
 

@@ -223,4 +223,22 @@ class MyTagsParserTest {
         assertEquals("0", MyTagsStateLogic.formatWeight(0))
         assertEquals("-15", MyTagsStateLogic.formatWeight(-15))
     }
+
+    @Test
+    fun parseStripsCountSuffixFromSelectedOptionWhenHiddenInputEmpty() {
+        val html = """
+            <html><body>
+            <div id="tagset_outer">
+                <select><option value="1" selected="selected">GG (2)</option></select>
+                <input type="hidden" id="tagset_name" name="tagset_name" value="" />
+                <input type="checkbox" id="tagset_enable" checked="checked" />
+                <input id="tagcolor" value="#E91E63" />
+            </div>
+            <div id="usertags_outer"></div>
+            </body></html>
+        """.trimIndent()
+        val result = MyTagsParser.parse(html, 1)
+        assertEquals("GG", result.tagSetName)
+        assertEquals("#E91E63", result.tagSetColor)
+    }
 }

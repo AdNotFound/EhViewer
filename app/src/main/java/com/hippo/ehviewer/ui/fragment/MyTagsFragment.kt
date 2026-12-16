@@ -136,6 +136,8 @@ class MyTagsFragment : BaseFragment() {
     private val adapter = MyTagsAdapter()
     private var renderedTagSets: List<MyTagSet> = emptyList()
     private var isSelectionModeUi: Boolean = false
+    private var renderedTagSetColor: String = ""
+    private var renderedTagSetEnabled: Boolean = true
     private var isUpdatingControls = false
     private var loadJob: Job? = null
 
@@ -444,7 +446,11 @@ class MyTagsFragment : BaseFragment() {
     private fun renderState(state: MyTagsUiState) {
         if (!state.hasLoaded) return
         val selectionModeChanged = isSelectionModeUi != state.isSelectionMode
+        val tagSetVisualChanged =
+            renderedTagSetColor != state.currentTagSetColor || renderedTagSetEnabled != state.currentTagSetEnabled
         isSelectionModeUi = state.isSelectionMode
+        renderedTagSetColor = state.currentTagSetColor
+        renderedTagSetEnabled = state.currentTagSetEnabled
         backPressedCallback.isEnabled = state.isSelectionMode
 
         selectionBar?.visibility = if (state.isSelectionMode) View.VISIBLE else View.GONE
@@ -497,7 +503,7 @@ class MyTagsFragment : BaseFragment() {
         }
 
         adapter.submitList(state.filteredRows) {
-            if (selectionModeChanged) {
+            if (selectionModeChanged || tagSetVisualChanged) {
                 adapter.notifyItemRangeChanged(0, adapter.itemCount)
             }
         }
@@ -1004,6 +1010,15 @@ class MyTagsFragment : BaseFragment() {
             cachePage(EhEngine.moveMyTags(tagIds, targetTagSet, currentTagSet))
         }
 
+        override suspend fun renameMyTagSet(
+            tagSet: Int,
+            name: String,
+            enable: Boolean,
+            color: String,
+        ): MyTagsPageResult = withContext(Dispatchers.IO) {
+            cachePage(EhEngine.renameMyTagSet(tagSet, name, enable, color))
+        }
+
         override suspend fun updateMyTagSet(
             tagSet: Int,
             enable: Boolean,
@@ -1115,6 +1130,8 @@ class MyTagsFragment : BaseFragment() {
 
             val indicatorColor = when {
                 item.color.isNotEmpty() -> runCatching { Color.parseColor(item.color) }.getOrDefault(themePrimaryColor)
+                item.watched && renderedTagSetEnabled && renderedTagSetColor.isNotEmpty() ->
+                    runCatching { Color.parseColor(renderedTagSetColor) }.getOrDefault(themePrimaryColor)
                 item.watched -> themePrimaryColor
                 item.hidden -> hideAccentColor
                 else -> themeDividerColor
