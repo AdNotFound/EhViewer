@@ -171,18 +171,21 @@ class MyTagsFragment : BaseFragment() {
 
             R.id.action_sort_default -> {
                 menuItem.isChecked = true
+                Settings.putMyTagsSortMode(MyTagSortMode.DEFAULT.name)
                 renderState(controller.setSortMode(MyTagSortMode.DEFAULT))
                 true
             }
 
             R.id.action_sort_weight -> {
                 menuItem.isChecked = true
+                Settings.putMyTagsSortMode(MyTagSortMode.WEIGHT_DESC.name)
                 renderState(controller.setSortMode(MyTagSortMode.WEIGHT_DESC))
                 true
             }
 
             R.id.action_sort_name -> {
                 menuItem.isChecked = true
+                Settings.putMyTagsSortMode(MyTagSortMode.NAME_ASC.name)
                 renderState(controller.setSortMode(MyTagSortMode.NAME_ASC))
                 true
             }
@@ -201,6 +204,9 @@ class MyTagsFragment : BaseFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View {
+        val persistedSort = Settings.myTagsSortMode
+            ?.let { runCatching { MyTagSortMode.valueOf(it) }.getOrNull() }
+            ?: MyTagSortMode.DEFAULT
         if (savedInstanceState != null) {
             val savedTagSet = savedInstanceState.getInt(STATE_TAGSET, 1)
             val savedMode = savedInstanceState.getString(STATE_FILTER_MODE)
@@ -208,9 +214,11 @@ class MyTagsFragment : BaseFragment() {
                 ?: MyTagFilterMode.ALL
             val savedSort = savedInstanceState.getString(STATE_SORT_MODE)
                 ?.let { runCatching { MyTagSortMode.valueOf(it) }.getOrNull() }
-                ?: MyTagSortMode.DEFAULT
+                ?: persistedSort
             val savedQuery = savedInstanceState.getString(STATE_SEARCH_QUERY).orEmpty()
             controller.restoreState(savedTagSet, savedMode, savedQuery, savedSort)
+        } else {
+            controller.setSortMode(persistedSort)
         }
 
         val view = inflater.inflate(R.layout.fragment_my_tags, container, false)
