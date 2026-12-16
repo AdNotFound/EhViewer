@@ -26,6 +26,7 @@ import com.hippo.ehviewer.coil.read
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.gallery.GalleryProvider2.Companion.SUPPORT_IMAGE_EXTENSIONS
 import com.hippo.image.UniFileSource
+import com.hippo.network.StatusCodeException
 import com.hippo.unifile.UniFile
 import com.hippo.unifile.openOutputStream
 import com.hippo.unifile.sha1
@@ -183,7 +184,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         // TODO: Use HttpEngine[https://developer.android.com/reference/android/net/http/HttpEngine] directly here if available
         // Since we don't want unnecessary copy between jvm heap & native heap
         nonCacheOkHttpClient.newCall(EhRequestBuilder(url, referer).build()).executeAsync().use {
-            if (it.code >= 400) return false
+            if (it.code >= 400) throw StatusCodeException(it.code)
             return saveFromHttpResponse(index, it, notifyProgress)
         }
     }

@@ -69,6 +69,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.coroutines.executeAsync
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
@@ -1030,8 +1031,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         coroutineScope {
                             val received = AtomicLong(0)
                             val watchdog = launch {
+                                val startTime = System.nanoTime()
                                 var lastReceived = 0L
-                                var lastCheck = System.nanoTime()
+                                var lastCheck = startTime
                                 var prevBytesDelta = 0L
                                 var lowSpeedCounter = 0
                                 delay(2000) // Initial grace period
@@ -1039,6 +1041,14 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                     delay(1000)
                                     val currentReceived = received.get()
                                     val now = System.nanoTime()
+                                    if (currentReceived == 0L) {
+                                        if (now - startTime >= FIRST_BYTE_TIMEOUT_NANOS) {
+                                            Log.d(WORKER_DEBUG_TAG, "Download image $index: first byte timeout")
+                                            throw SocketTimeoutException("First byte timeout")
+                                        }
+                                        lastCheck = now
+                                        continue
+                                    }
                                     val interval = now - lastCheck
                                     if (interval >= 1_000_000_000) {
                                         val currentBytesDelta = currentReceived - lastReceived
@@ -1046,7 +1056,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                         val windowSeconds = (interval + 1_000_000_000).coerceAtMost(2_000_000_000) / 1_000_000_000.0
                                         val speed = (windowBytes / windowSeconds).toLong()
                                         val minSpeed = Settings.timeoutSpeed.toLong() * 1024
-                                        if (minSpeed > 0 && speed < minSpeed && currentReceived > 0) {
+                                        if (minSpeed > 0 && speed < minSpeed) {
                                             lowSpeedCounter++
                                             if (lowSpeedCounter >= 3) {
                                                 val msg = "Speed: ${speed / 1024} KB/s < ${minSpeed / 1024} KB/s"
@@ -1259,6 +1269,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private val AD_DETECTED_ERROR = GetText.getString(R.string.error_ad_detected)
         private val URL_509_PATTERN = Regex("\\.org/.+/509s?\\.gif")
         private const val FORCE_RETRY = PageFetcherScheduler.FORCE_RETRY
+        private const val FIRST_BYTE_TIMEOUT_NANOS = 10_000_000_000L
         private const val WORKER_DEBUG_TAG = "SpiderQueenWorker"
 
         fun reset(gid: Long) {
