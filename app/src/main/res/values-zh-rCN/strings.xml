@@ -831,5 +831,7 @@
     <string name="my_tags_batch_normal">批量设为仅标记</string>
     <string name="my_tags_batch_color">批量修改颜色…</string>
     <string name="my_tags_batch_updated">已更新 %d 个标签</string>
-    <string name="my_tags_edit_tag">编辑标签属性</string>
+    <string name="my_tags_edit_tag">编辑我的标签</string>
+    <string name="my_tags_add_to_my_tags">加入我的标签</string>
+    <string name="my_tags_remove_action">移除</string>
 </resources>

@@ -764,5 +764,7 @@
     <string name="my_tags_batch_normal">批次設為僅標記</string>
     <string name="my_tags_batch_color">批次修改顏色…</string>
     <string name="my_tags_batch_updated">已更新 %d 個標籤</string>
-    <string name="my_tags_edit_tag">編輯標籤屬性</string>
+    <string name="my_tags_edit_tag">編輯我的標籤</string>
+    <string name="my_tags_add_to_my_tags">加入我的標籤</string>
+    <string name="my_tags_remove_action">移除</string>
 </resources>

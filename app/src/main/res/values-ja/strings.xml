@@ -715,4 +715,6 @@
     <string name="my_tags_batch_color">一括で色を変更…</string>
     <string name="my_tags_batch_updated">%d 件のタグを更新しました</string>
     <string name="my_tags_edit_tag">マイタグを編集</string>
+    <string name="my_tags_add_to_my_tags">マイタグに追加</string>
+    <string name="my_tags_remove_action">削除</string>
 </resources>
