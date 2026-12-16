@@ -49,6 +49,7 @@ class EhProxySelector internal constructor() : ProxySelector() {
     }
 
     override fun select(uri: URI): List<Proxy> {
+        if (Settings.dF) return listOf(Proxy.NO_PROXY)
         selectConfiguredProxy(proxyType, proxyIp, proxyPort, ::resolveSocksHost)?.let {
             return listOf(it)
         }

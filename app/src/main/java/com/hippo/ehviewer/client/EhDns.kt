@@ -17,12 +17,10 @@ package com.hippo.ehviewer.client
 
 import android.os.Build
 import com.hippo.ehviewer.EhApplication
-import com.hippo.ehviewer.EhApplication.Companion.applyProxyAndTls
 import com.hippo.ehviewer.Settings
 import okhttp3.Cache
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
 import okhttp3.android.AndroidDns
 import okhttp3.dnsoverhttps.DnsOverHttps
 import okio.FileSystem
@@ -55,9 +53,8 @@ object EhDns : Dns {
         hosts[normalized]?.takeIf { it.isNotEmpty() } ?: systemDns.lookup(normalized)
     }
     private val bootstrapClient by lazy {
-        OkHttpClient.Builder()
+        EhApplication.newBootstrapOkHttpBuilder()
             .cache(appCache)
-            .applyProxyAndTls()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(10, TimeUnit.SECONDS)

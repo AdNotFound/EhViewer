@@ -31,6 +31,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
 import com.hippo.ehviewer.AppConfig
 import com.hippo.ehviewer.BuildConfig
+import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
@@ -264,6 +265,7 @@ class AdvancedFragment : BasePreferenceFragment() {
         bypassVpn!!.isVisible = AppSettings.dF
         domainFronting!!.setOnPreferenceChangeListener { _, newValue ->
             bypassVpn.isVisible = newValue as Boolean
+            EhApplication.onNetworkConfigChanged()
             true
         }
     }

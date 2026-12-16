@@ -59,23 +59,36 @@ import com.hippo.yorozuya.FileUtils
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import kotlinx.coroutines.DelicateCoroutinesApi
 import okhttp3.Cache
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.tls.HandshakeCertificates
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.IOException
-import java.net.Proxy
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+
+private const val CONNECT_TIMEOUT_SECONDS = 15L
+private const val API_READ_TIMEOUT_SECONDS = 25L
+private const val WRITE_TIMEOUT_SECONDS = 15L
+private const val DOWNLOAD_READ_TIMEOUT_SECONDS = 60L
 
 private fun isConnectionFailure(e: IOException): Boolean = e is SocketException ||
     e is SocketTimeoutException ||
     e is UnknownHostException ||
     (e is SSLException && e.cause is SocketException)
+
+private fun isIdempotentForRemoteHostsRetry(request: Request): Boolean {
+    val method = request.method
+    if (method != "GET" && method != "HEAD") return false
+    return request.body?.isOneShot() != true
+}
 
 class EhApplication :
     SceneApplication(),
@@ -254,19 +267,35 @@ class EhApplication :
 
         fun OkHttpClient.Builder.applyProxyAndTls(): OkHttpClient.Builder = apply {
             val certs = handshakeCertificates
-            if (Settings.dF) {
-                sslSocketFactory(EhSSLSocketFactory, certs.trustManager)
-                proxy(Proxy.NO_PROXY)
-            } else {
-                sslSocketFactory(certs.sslSocketFactory(), certs.trustManager)
-                proxySelector(ehProxySelector)
+            sslSocketFactory(EhSSLSocketFactory, certs.trustManager)
+            proxySelector(ehProxySelector)
+        }
+
+        private val rootOkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .applyProxyAndTls()
+                .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(API_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .writeTimeout(WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .build()
+        }
+
+        private val bootstrapDispatcher by lazy { Dispatcher() }
+
+        fun newBootstrapOkHttpBuilder(): OkHttpClient.Builder = rootOkHttpClient.newBuilder()
+            .dispatcher(bootstrapDispatcher)
+
+        @OptIn(DelicateCoroutinesApi::class)
+        fun onNetworkConfigChanged() {
+            ehProxySelector.updateProxy()
+            launchIO {
+                rootOkHttpClient.connectionPool.evictAll()
             }
         }
 
-        private fun baseOkHttpBuilder(): OkHttpClient.Builder = OkHttpClient.Builder()
+        private fun baseOkHttpBuilder(): OkHttpClient.Builder = rootOkHttpClient.newBuilder()
             .cookieJar(EhCookieStore)
             .dns(EhDns)
-            .applyProxyAndTls()
 
         private fun OkHttpClient.Builder.addRemoteHostsRetryInterceptor(): OkHttpClient.Builder = addInterceptor { chain ->
             val request = chain.request()
@@ -275,7 +304,8 @@ class EhApplication :
             } catch (e: IOException) {
                 val host = request.url.host
                 if (Settings.builtInHosts && EhDns.isBuiltInHost(host) && isConnectionFailure(e)) {
-                    if (RemoteHosts.onAllHostsFailed(host)) {
+                    val refreshed = RemoteHosts.onAllHostsFailed(host)
+                    if (refreshed && isIdempotentForRemoteHostsRetry(request)) {
                         return@addInterceptor chain.proceed(request)
                     }
                 }
@@ -285,6 +315,7 @@ class EhApplication :
 
         val nonCacheOkHttpClient by lazy {
             baseOkHttpBuilder()
+                .readTimeout(DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .addInterceptor(CloudflareInterceptor(application))
                 .addRemoteHostsRetryInterceptor()
                 .build()
@@ -297,6 +328,7 @@ class EhApplication :
         }
         val noRedirectOkHttpClient by lazy {
             nonCacheOkHttpClient.newBuilder()
+                .readTimeout(API_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .followRedirects(false)
                 .build()
         }
@@ -318,6 +350,7 @@ class EhApplication :
         // Never use this okhttp client to download large blobs!!!
         val okHttpClient by lazy {
             nonCacheOkHttpClient.newBuilder()
+                .readTimeout(API_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .cache(Cache(FileSystem.SYSTEM, cacheDir / "http_cache", 20 * 1024 * 1024))
                 .build()
         }

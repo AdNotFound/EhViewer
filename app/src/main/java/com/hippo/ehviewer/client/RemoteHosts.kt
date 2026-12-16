@@ -19,7 +19,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.hippo.ehviewer.EhApplication
-import com.hippo.ehviewer.EhApplication.Companion.applyProxyAndTls
 import com.hippo.ehviewer.Hosts
 import com.hippo.ehviewer.Settings
 import okhttp3.Dns
@@ -73,9 +72,8 @@ object RemoteHosts {
     }
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        EhApplication.newBootstrapOkHttpBuilder()
             .dns(fallbackDns)
-            .applyProxyAndTls()
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(8, TimeUnit.SECONDS)
