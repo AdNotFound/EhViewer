@@ -29,6 +29,7 @@ data class BitmapImageWithExtraInfo(
     val rect: Rect = Rect(0, 0, image.width, image.height),
     val hasQrCode: Boolean = false,
     val dHash: Long = 0,
+    val isBlockedByHash: Boolean = false,
 ) : Image by image
 
 object MapExtraInfoInterceptor : Interceptor {

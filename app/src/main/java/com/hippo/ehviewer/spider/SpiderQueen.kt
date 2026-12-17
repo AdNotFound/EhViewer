@@ -60,6 +60,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -238,24 +239,23 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     suspend fun unmarkAsAd(index: Int) {
         if (!hasAds) return
-        val src = mSpiderDen.getImageSource(index) ?: return
-        val image = try {
-            Image.decode(src, analyzeFeatures = true, blockOnQr = false)
-        } catch (e: AdDetectedException) {
-            // src already closed by Image.decode's onFailure
-            recordBlockedPageState(index, blocked = false)
-            return
-        }
-        // null: src already closed by Image.decode's onFailure
-        // non-null: image owns src, recycle() will close it
-        image?.let {
-            val hash = (it.image as? BitmapImageWithExtraInfo)?.dHash ?: 0L
-            if (hash != 0L) {
-                AdBlockManager.unblock(hash)
+        val src = mSpiderDen.getImageSource(index)
+        if (src != null) {
+            val image = Image.decode(src, analyzeFeatures = false, blockOnQr = false)
+            image?.let {
+                try {
+                    val bitmap = (it.image as? BitmapImageWithExtraInfo)?.image?.bitmap
+                        ?: (it.image as? BitmapImage)?.bitmap
+                    val hash = bitmap?.let { b -> getDHash(b) } ?: 0L
+                    if (hash != 0L) {
+                        AdBlockManager.unblock(hash)
+                    }
+                } finally {
+                    it.recycle()
+                }
             }
-            recordBlockedPageState(index, blocked = false)
-            it.recycle()
         }
+        recordBlockedPageState(index, blocked = false)
     }
 
     fun addOnSpiderListener(listener: OnSpiderListener) {
@@ -447,13 +447,15 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         prepareUpgrade()
         mAdBlockJob?.cancel()
         mAdBlockJob = launchIO {
-            ThumbnailAdScanner.adBlockEvents.collect { event ->
-                if (event.gid == galleryInfo.gid &&
-                    mAdState.applyExternalEvent(event.pageIndex, event.isBlocked, Settings.stripExtraneousAds)
-                ) {
-                    notifyGetImageFailure(event.pageIndex, AD_DETECTED_ERROR)
+            ThumbnailAdScanner.adBlockEvents
+                .onSubscription { reconcileAdStateFromStore() }
+                .collect { event ->
+                    if (event.gid == galleryInfo.gid &&
+                        mAdState.applyExternalEvent(event.pageIndex, event.isBlocked, Settings.stripExtraneousAds)
+                    ) {
+                        notifyGetImageFailure(event.pageIndex, AD_DETECTED_ERROR)
+                    }
                 }
-            }
         }
         notifyGetPages(mSpiderInfo.pages)
         launchThumbnailAdScan()
@@ -477,6 +479,19 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                     }
                 }
                 mOldHashMap = oldSpiderInfo.pTokenMap.entries.associateBy({ it.value }, { it.key }).toMutableMap()
+            }
+        }
+    }
+
+    private fun reconcileAdStateFromStore() {
+        val snapshot = AdPageStateStore.loadSnapshot(galleryInfo.gid)
+        val newlySynced = mAdState.markBlockedRespectingBypass(snapshot.blockedPages)
+        for (page in newlySynced) {
+            if (::mSpiderInfo.isInitialized) {
+                mSpiderInfo.addBlockedAdPage(page)
+            }
+            if (Settings.stripExtraneousAds && !mAdState.isBypassed(page)) {
+                notifyGetImageFailure(page, AD_DETECTED_ERROR)
             }
         }
     }
@@ -899,7 +914,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
 
         private suspend fun doInJob(index: Int, force: Boolean, skipHath: Boolean, isVisible: () -> Boolean) {
-            if (isAdBlocked(index)) {
+            if (isAdBlocked(index, allowShowOnce = !isDownloadMode)) {
                 Log.d(WORKER_DEBUG_TAG, "Page $index is an ad, skipping download")
                 updatePageState(index, STATE_FINISHED)
                 return

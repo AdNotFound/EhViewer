@@ -59,10 +59,17 @@ object AdBlockInterceptor : Interceptor {
                     return result
                 }
                 val bitmap = image.image.bitmap
-                val hash = if (needHashCheck) getDHash(bitmap) else 0L
+                var hash = if (needHashCheck) getDHash(bitmap) else 0L
                 val blockedByHash = hash != 0L && AdBlockManager.isBlocked(hash)
                 val hasQr = if (needQrScan && !blockedByHash) hasQrCode(bitmap) else false
-                val new = image.copy(hasQrCode = hasQr, dHash = hash)
+                if (hasQr && hash == 0L) {
+                    hash = getDHash(bitmap)
+                }
+                val new = image.copy(
+                    hasQrCode = hasQr,
+                    dHash = hash,
+                    isBlockedByHash = blockedByHash,
+                )
                 return result.copy(image = new)
             }
         }

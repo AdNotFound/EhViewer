@@ -47,8 +47,6 @@ import com.hippo.ehviewer.adblock.AdBlockManager
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
 import com.hippo.ehviewer.coil.analyzeAdFeatures
 import com.hippo.ehviewer.coil.scanQrCode
-import com.hippo.ehviewer.jni.getDHash
-import com.hippo.ehviewer.jni.hasQrCode
 import com.hippo.ehviewer.jni.isGif
 import com.hippo.ehviewer.jni.mmap
 import com.hippo.ehviewer.jni.munmap
@@ -275,10 +273,10 @@ class Image private constructor(
                 if (analyzeFeatures && image is BitmapImageWithExtraInfo) {
                     val hasQr = image.hasQrCode
                     val hash = image.dHash
-                    val isBlockedByHash = hash != 0L && AdBlockManager.isBlocked(hash)
+                    val isBlockedByHash = image.isBlockedByHash
                     val isBlockedByQr = blockOnQr && hasQr
                     if (isBlockedByQr || isBlockedByHash) {
-                        if (hash != 0L) {
+                        if (isBlockedByQr && hash != 0L) {
                             AdBlockManager.addHash(hash)
                         }
                         Log.d("AdBlockDebug", "Image blocked: hasQr=$hasQr (autoBlock=$blockOnQr), dHash=${hash.toULong().toString(16)}, isBlockedByHash=$isBlockedByHash")

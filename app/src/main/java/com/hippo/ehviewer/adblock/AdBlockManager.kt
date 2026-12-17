@@ -30,6 +30,8 @@ object AdBlockManager {
     private const val CHUNK_COUNT = 4
     private const val CHUNK_MASK = 0xFFFFL
     private const val MATCH_CACHE_SIZE = 512
+    private const val MIN_HASH_BITS = 4
+    private const val MAX_HASH_BITS = 64 - MIN_HASH_BITS
 
     private val blockedHashes = HashSet<Long>()
     private val chunkIndexes = Array(CHUNK_COUNT) { hashMapOf<Int, MutableSet<Long>>() }
@@ -92,7 +94,7 @@ object AdBlockManager {
                         }
                     }
                     synchronized(dataLock) {
-                        loadedHashes.forEach { addHashLocked(it) }
+                        loadedHashes.forEach { if (isInformativeHash(it)) addHashLocked(it) }
                     }
                 }.onFailure { it.printStackTrace() }
             }
@@ -150,7 +152,7 @@ object AdBlockManager {
     }
 
     fun addHash(hash: Long): Boolean {
-        if (hash == 0L) return false
+        if (!isInformativeHash(hash)) return false
         ensureLoaded()
         val changed = synchronized(dataLock) {
             if (addHashLocked(hash)) {
@@ -204,7 +206,7 @@ object AdBlockManager {
     }
 
     fun isBlocked(hash: Long): Boolean {
-        if (hash == 0L) return false
+        if (!isInformativeHash(hash)) return false
         ensureLoaded()
         return synchronized(dataLock) {
             refreshMatchCacheLocked()
@@ -278,6 +280,11 @@ object AdBlockManager {
     }
 
     private fun chunkOf(hash: Long, index: Int): Int = ((hash ushr (index * CHUNK_BITS)) and CHUNK_MASK).toInt()
+
+    private fun isInformativeHash(hash: Long): Boolean {
+        if (hash == 0L) return false
+        return java.lang.Long.bitCount(hash) in MIN_HASH_BITS..MAX_HASH_BITS
+    }
 
     private fun hammingDistance(h1: Long, h2: Long): Int = java.lang.Long.bitCount(h1 xor h2)
 }

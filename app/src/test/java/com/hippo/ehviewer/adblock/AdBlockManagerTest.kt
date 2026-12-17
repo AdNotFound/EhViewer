@@ -168,6 +168,27 @@ class AdBlockManagerTest {
     }
 
     @Test
+    fun testIgnoreLowEntropyHashes() {
+        val lowBitHashes = listOf(1L, 0x3L, 0x7L, -1L, -1L xor 0x7L)
+        for (hash in lowBitHashes) {
+            assertFalse("Low-entropy hash $hash should not be added", AdBlockManager.addHash(hash))
+            assertFalse("Low-entropy hash $hash should not be blocked", AdBlockManager.isBlocked(hash))
+        }
+        assertTrue(AdBlockManager.isEmpty())
+
+        // Boundary informative hashes (4 bits and 60 bits) are accepted,
+        // while low-entropy queries within Hamming distance 2 still do not match.
+        val minValid = 0xFL
+        val maxValid = -1L xor 0xFL
+        assertTrue(AdBlockManager.addHash(minValid))
+        assertTrue(AdBlockManager.addHash(maxValid))
+        assertTrue(AdBlockManager.isBlocked(minValid))
+        assertTrue(AdBlockManager.isBlocked(maxValid))
+        assertFalse(AdBlockManager.isBlocked(0x3L))
+        assertFalse(AdBlockManager.isBlocked(-1L xor 0x3L))
+    }
+
+    @Test
     fun testExactMatch() {
         val hash = 0x21B2C3D4E5F60718L
         AdBlockManager.addHash(hash)

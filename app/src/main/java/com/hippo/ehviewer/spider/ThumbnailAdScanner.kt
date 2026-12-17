@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.util.Log
 import coil3.BitmapImage
 import coil3.imageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.size.SizeResolver
@@ -106,7 +107,7 @@ object ThumbnailAdScanner {
         Log.d("AdBlockDebug", "scanGalleryPreviews: gid=$gid, targetIndices=$targetIndices, totalPages=$totalPages")
         if (targetIndices.isEmpty()) return@withContext
 
-        val previewMap = ensureTailPreviews(
+        val previewMap = ensurePreviewsForIndices(
             gid = gid,
             token = token,
             targetIndices = targetIndices,
@@ -130,23 +131,25 @@ object ThumbnailAdScanner {
             gid = gid,
             token = token,
             totalPages = totalPages,
+            initialPreviewPerPage = previewPerPage,
             previewMap = previewMap,
             bypassPages = bypassPages,
         )
     }
 
-    private suspend fun ensureTailPreviews(
+    private suspend fun ensurePreviewsForIndices(
         gid: Long,
         token: String,
         targetIndices: List<Int>,
         initialPreviewPerPage: Int,
-    ): Map<Int, GalleryPreview> {
-        val previewMap = if (token.isNotEmpty()) {
+        existingPreviews: MutableMap<Int, GalleryPreview>? = null,
+    ): MutableMap<Int, GalleryPreview> {
+        val previewMap = existingPreviews ?: if (token.isNotEmpty()) {
             loadReaderPreviewCache(gid, token)?.toMutableMap() ?: mutableMapOf()
         } else {
             mutableMapOf()
         }
-        if (token.isEmpty()) return previewMap
+        if (token.isEmpty() || targetIndices.isEmpty()) return previewMap
 
         val missingIndices = targetIndices.filter { it !in previewMap }
         if (missingIndices.isEmpty()) return previewMap
@@ -227,7 +230,8 @@ object ThumbnailAdScanner {
         gid: Long,
         token: String,
         totalPages: Int,
-        previewMap: Map<Int, GalleryPreview>,
+        initialPreviewPerPage: Int,
+        previewMap: MutableMap<Int, GalleryPreview>,
         bypassPages: Set<Int>,
     ) {
         if (token.isEmpty()) return
@@ -242,6 +246,15 @@ object ThumbnailAdScanner {
         val candidates = ((minBlocked - 2).coerceAtLeast(0) until minBlocked)
             .filter { it !in blockedNow && it !in bypassedNow }
             .reversed()
+        if (candidates.isEmpty()) return
+
+        ensurePreviewsForIndices(
+            gid = gid,
+            token = token,
+            targetIndices = candidates,
+            initialPreviewPerPage = initialPreviewPerPage,
+            existingPreviews = previewMap,
+        )
         for (candIndex in candidates) {
             currentCoroutineContext().ensureActive()
             val preview = previewMap[candIndex] ?: continue
@@ -454,16 +467,27 @@ object ThumbnailAdScanner {
         val request = ImageRequest.Builder(context)
             .data(targetUrl)
             .allowHardware(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .diskCachePolicy(CachePolicy.DISABLED)
             .size(SizeResolver.ORIGINAL)
             .build()
         val result = context.imageLoader.execute(request)
         val image = result.image ?: return@withContext false
+        val ownedBitmap = if (image is BitmapImageWithExtraInfo || image is BitmapImage) {
+            null
+        } else {
+            runCatching { image.toBitmap() }.getOrNull()
+        }
         val bitmap = (image as? BitmapImageWithExtraInfo)?.image?.bitmap
             ?: (image as? BitmapImage)?.bitmap
-            ?: runCatching { image.toBitmap() }.getOrNull()
+            ?: ownedBitmap
             ?: return@withContext false
 
-        if (bitmap.isRecycled) return@withContext false
-        classifyBitmapAsAd(bitmap, "verifyWithFullImage page ${preview.position}")
+        try {
+            if (bitmap.isRecycled) return@withContext false
+            classifyBitmapAsAd(bitmap, "verifyWithFullImage page ${preview.position}")
+        } finally {
+            ownedBitmap?.recycle()
+        }
     }
 }

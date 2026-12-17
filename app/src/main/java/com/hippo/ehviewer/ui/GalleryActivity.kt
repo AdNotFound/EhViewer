@@ -2175,7 +2175,7 @@ class GalleryActivity :
         val items = arrayListOf<CharSequence>(
             getString(R.string.page_menu_refresh),
         )
-        if (provider is EhGalleryProvider && mGalleryInfo?.hasAds == true && Settings.stripExtraneousAds) {
+        if (provider is EhGalleryProvider && (mGalleryInfo?.hasAds == true || provider.hasAds) && Settings.stripExtraneousAds) {
             AdPageInteraction.actionsFor(provider.adPageMode(page)).forEach { action ->
                 items.add(
                     when (action) {
