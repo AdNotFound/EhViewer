@@ -230,6 +230,27 @@ static int scan_min_rgb_lazy(
     return check_qr(qr);
 }
 
+static uint8_t *build_half_from_gray(const uint8_t *base_gray, int width, int height, int sw, int sh) {
+    if ((size_t)sw > SIZE_MAX / (size_t)sh) return NULL;
+    uint8_t *half = (uint8_t *)malloc((size_t)sw * (size_t)sh);
+    if (!half) return NULL;
+    for (int y = 0; y < sh; y++) {
+        int sy0 = y * 2;
+        if (sy0 >= height) sy0 = height - 1;
+        int sy1 = (sy0 + 1 < height) ? (sy0 + 1) : sy0;
+        const uint8_t *row0 = base_gray + (size_t)sy0 * (size_t)width;
+        const uint8_t *row1 = base_gray + (size_t)sy1 * (size_t)width;
+        uint8_t *dst_row = half + (size_t)y * (size_t)sw;
+        for (int x = 0; x < sw; x++) {
+            int sx0 = x * 2;
+            if (sx0 >= width) sx0 = width - 1;
+            int sx1 = (sx0 + 1 < width) ? (sx0 + 1) : sx0;
+            dst_row[x] = (uint8_t)(((unsigned int)row0[sx0] + row0[sx1] + row1[sx0] + row1[sx1] + 2U) >> 2);
+        }
+    }
+    return half;
+}
+
 static void fill_gray_half_box(struct quirc *qr, const uint8_t *base_gray, int width, int height, int invert) {
     int w, h;
     uint8_t *gray = quirc_begin(qr, &w, &h);
@@ -270,22 +291,22 @@ static uint8_t scan_buf_otsu_and_get_inv_th(struct quirc *qr, const uint8_t *buf
     return inv_th;
 }
 
-static void scan_buf_inverted_th(struct quirc *qr, const uint8_t *buf, size_t total, uint8_t inv_th) {
+static void scan_buf_inverted_th(struct quirc *qr, const uint8_t * restrict buf, size_t total, uint8_t inv_th) {
     int w, h;
-    uint8_t *gray = quirc_begin(qr, &w, &h);
+    uint8_t * restrict gray = quirc_begin(qr, &w, &h);
     /* (255 - buf[i]) < inv_th  <=>  buf[i] > 255 - inv_th */
-    unsigned int cutoff = 255U - (unsigned int)inv_th;
+    uint8_t cutoff = (uint8_t)(255U - (unsigned int)inv_th);
     for (size_t i = 0; i < total; i++) {
-        gray[i] = ((unsigned int)buf[i] > cutoff) ? 1 : 0;
+        gray[i] = (uint8_t)(buf[i] > cutoff);
     }
     quirc_end_binarized(qr);
 }
 
-static void scan_buf_fixed_th(struct quirc *qr, const uint8_t *buf, size_t total, uint8_t th) {
+static void scan_buf_fixed_th(struct quirc *qr, const uint8_t * restrict buf, size_t total, uint8_t th) {
     int w, h;
-    uint8_t *gray = quirc_begin(qr, &w, &h);
+    uint8_t * restrict gray = quirc_begin(qr, &w, &h);
     for (size_t i = 0; i < total; i++) {
-        gray[i] = (buf[i] < th) ? 1 : 0;
+        gray[i] = (uint8_t)(buf[i] < th);
     }
     quirc_end_binarized(qr);
 }
@@ -467,10 +488,20 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
         if (sw < 1) sw = 1;
         if (sh < 1) sh = 1;
         if (quirc_resize(qr, sw, sh) >= 0) {
-            fill_gray_half_box(qr, base_gray, width, height, 0);
-            if (check_qr(qr)) { found = JNI_TRUE; goto cleanup; }
-            fill_gray_half_box(qr, base_gray, width, height, 1);
-            if (check_qr(qr)) { found = JNI_TRUE; goto cleanup; }
+            uint8_t *half_gray = build_half_from_gray(base_gray, width, height, sw, sh);
+            if (half_gray) {
+                size_t half_count = (size_t)sw * (size_t)sh;
+                uint8_t inv_th_h = scan_buf_otsu_and_get_inv_th(qr, half_gray, half_count);
+                if (check_qr(qr)) { free(half_gray); found = JNI_TRUE; goto cleanup; }
+                scan_buf_inverted_th(qr, half_gray, half_count, inv_th_h);
+                free(half_gray);
+                if (check_qr(qr)) { found = JNI_TRUE; goto cleanup; }
+            } else {
+                fill_gray_half_box(qr, base_gray, width, height, 0);
+                if (check_qr(qr)) { found = JNI_TRUE; goto cleanup; }
+                fill_gray_half_box(qr, base_gray, width, height, 1);
+                if (check_qr(qr)) { found = JNI_TRUE; goto cleanup; }
+            }
         }
 
         if (quirc_resize(qr, width, height) >= 0) {
