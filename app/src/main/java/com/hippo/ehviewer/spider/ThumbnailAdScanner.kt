@@ -10,11 +10,13 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.size.SizeResolver
 import coil3.toBitmap
+import com.hippo.ehviewer.EhApplication.Companion.imageCache
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryPreview
+import com.hippo.ehviewer.client.getImageKey
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
@@ -25,13 +27,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 data class AdBlockEvent(
     val gid: Long,
@@ -46,6 +52,8 @@ object ThumbnailAdScanner {
     fun notifyAdBlocked(gid: Long, pageIndex: Int, isBlocked: Boolean = true) {
         _adBlockEvents.tryEmit(AdBlockEvent(gid, pageIndex, isBlocked))
     }
+
+    private const val TAIL_SCAN_CONCURRENCY = 4
 
     private val activeScans = ConcurrentHashMap<Long, Job>()
 
@@ -196,32 +204,65 @@ object ThumbnailAdScanner {
         previewMap: Map<Int, GalleryPreview>,
         bypassPages: Set<Int>,
     ) {
-        for (index in targetIndices) {
-            currentCoroutineContext().ensureActive()
-            if (index in initialBypassed || index in initialBlocked) continue
+        val candidates = targetIndices.mapNotNull { index ->
+            if (index in initialBypassed || index in initialBlocked) return@mapNotNull null
             val preview = previewMap[index]
             if (preview == null) {
                 Log.d("AdBlockDebug", "scanGalleryPreviews: preview is null for page $index")
-                continue
+                return@mapNotNull null
             }
-            val isAd = runSuspendCatching {
-                scanPreview(context, preview)
-            }.onFailure {
-                Log.e("AdBlockDebug", "scanPreview failed for page $index", it)
-            }.getOrDefault(false)
+            index to preview
+        }
+        if (candidates.isEmpty()) return
 
-            Log.d("AdBlockDebug", "scanGalleryPreviews: page $index isAd=$isAd")
-            if (isAd && index !in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) {
-                blockTailAdsFrom(
-                    gid = gid,
-                    token = token,
-                    totalPages = totalPages,
-                    startAdIndex = index,
-                    bypassPages = bypassPages,
-                )
-                Log.d("AdBlockDebug", "scanGalleryPreviews: ad detected for page $index, blocked tail and skipped remaining scans")
-                break
+        val earliestHit = AtomicInteger(Int.MAX_VALUE)
+        val semaphore = Semaphore(TAIL_SCAN_CONCURRENCY)
+        val jobs = ArrayList<Pair<Int, Job>>(candidates.size)
+
+        coroutineScope {
+            for ((index, preview) in candidates) {
+                val job = launch(start = CoroutineStart.LAZY) {
+                    if (index >= earliestHit.get()) return@launch
+                    semaphore.withPermit {
+                        if (index >= earliestHit.get()) return@withPermit
+                        val isAd = runSuspendCatching {
+                            scanPreview(context, preview)
+                        }.onFailure {
+                            Log.e("AdBlockDebug", "scanPreview failed for page $index", it)
+                        }.getOrDefault(false)
+
+                        Log.d("AdBlockDebug", "scanGalleryPreviews: page $index isAd=$isAd")
+                        if (isAd && index !in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) {
+                            val prev = earliestHit.getAndAccumulate(index, ::minOf)
+                            if (index < prev) {
+                                // Cancel strictly later pages, while letting earlier pages finish
+                                // so blocking always starts from the earliest ad page.
+                                for ((otherIndex, otherJob) in jobs) {
+                                    if (otherIndex > index) {
+                                        otherJob.cancel()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                jobs.add(index to job)
             }
+            for ((_, job) in jobs) {
+                job.start()
+            }
+        }
+
+        val hitIndex = earliestHit.get()
+        if (hitIndex != Int.MAX_VALUE && hitIndex !in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) {
+            blockTailAdsFrom(
+                gid = gid,
+                token = token,
+                totalPages = totalPages,
+                startAdIndex = hitIndex,
+                bypassPages = bypassPages,
+            )
+            Log.d("AdBlockDebug", "scanGalleryPreviews: ad detected for page $hitIndex, blocked tail and skipped remaining scans")
         }
     }
 
@@ -452,27 +493,20 @@ object ThumbnailAdScanner {
         return false
     }
 
-    private suspend fun verifyWithFullImage(
+    private suspend fun classifyFullImageData(
         context: Context,
-        gid: Long,
-        token: String,
-        preview: GalleryPreview,
-    ): Boolean = withContext(Dispatchers.IO) {
-        val pageUrl = preview.pageUrl?.takeIf { it.isNotBlank() } ?: return@withContext false
-        val pageResult = runCatching {
-            EhEngine.getGalleryPage(pageUrl, gid, token)
-        }.getOrNull() ?: return@withContext false
-        val targetUrl = pageResult.imageUrl.takeIf { it.isNotBlank() } ?: return@withContext false
-
+        data: Any,
+        debugLabel: String,
+    ): Boolean? {
         val request = ImageRequest.Builder(context)
-            .data(targetUrl)
+            .data(data)
             .allowHardware(false)
             .memoryCachePolicy(CachePolicy.DISABLED)
             .diskCachePolicy(CachePolicy.DISABLED)
             .size(SizeResolver.ORIGINAL)
             .build()
         val result = context.imageLoader.execute(request)
-        val image = result.image ?: return@withContext false
+        val image = result.image ?: return null
         val ownedBitmap = if (image is BitmapImageWithExtraInfo || image is BitmapImage) {
             null
         } else {
@@ -481,13 +515,56 @@ object ThumbnailAdScanner {
         val bitmap = (image as? BitmapImageWithExtraInfo)?.image?.bitmap
             ?: (image as? BitmapImage)?.bitmap
             ?: ownedBitmap
-            ?: return@withContext false
+            ?: return null
 
-        try {
-            if (bitmap.isRecycled) return@withContext false
-            classifyBitmapAsAd(bitmap, "verifyWithFullImage page ${preview.position}")
+        return try {
+            if (bitmap.isRecycled) return null
+            classifyBitmapAsAd(bitmap, debugLabel)
         } finally {
             ownedBitmap?.recycle()
         }
+    }
+
+    private suspend fun verifyWithFullImage(
+        context: Context,
+        gid: Long,
+        token: String,
+        preview: GalleryPreview,
+    ): Boolean = withContext(Dispatchers.IO) {
+        // Read-only check against SpiderDen's local image cache / download dir first (zero network).
+        runSuspendCatching {
+            imageCache.openSnapshot(getImageKey(gid, preview.position))?.use { snapshot ->
+                classifyFullImageData(
+                    context = context,
+                    data = snapshot.data.toFile(),
+                    debugLabel = "verifyWithFullImage(cache) page ${preview.position}",
+                )
+            }
+        }.getOrNull()?.let { return@withContext it }
+
+        runSuspendCatching {
+            SpiderDen.getGalleryDownloadDir(gid)
+                ?.takeIf { it.isDirectory }
+                ?.let { SpiderDen.findImageFile(it, preview.position) }
+                ?.let { file ->
+                    classifyFullImageData(
+                        context = context,
+                        data = file.uri,
+                        debugLabel = "verifyWithFullImage(download) page ${preview.position}",
+                    )
+                }
+        }.getOrNull()?.let { return@withContext it }
+
+        val pageUrl = preview.pageUrl?.takeIf { it.isNotBlank() } ?: return@withContext false
+        val pageResult = runSuspendCatching {
+            EhEngine.getGalleryPage(pageUrl, gid, token)
+        }.getOrNull() ?: return@withContext false
+        val targetUrl = pageResult.imageUrl.takeIf { it.isNotBlank() } ?: return@withContext false
+
+        classifyFullImageData(
+            context = context,
+            data = targetUrl,
+            debugLabel = "verifyWithFullImage page ${preview.position}",
+        ) ?: false
     }
 }
