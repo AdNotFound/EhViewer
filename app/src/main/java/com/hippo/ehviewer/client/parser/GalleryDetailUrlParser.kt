@@ -27,6 +27,7 @@ object GalleryDetailUrlParser {
         "https?://(?:" + EhUrl.DOMAIN_EX + "|" + EhUrl.DOMAIN_E + "|" + EhUrl.DOMAIN_LOFI + ")/(?:g|mpv)/(\\d+)/([0-9a-f]{10})",
     )
     private val URL_PATTERN = Pattern.compile("(\\d+)/([0-9a-f]{10})(?:[^0-9a-f]|$)")
+    private val GID_PATTERN = Pattern.compile("^\\d{1,12}$")
 
     fun parse(url: String?, strict: Boolean = true): Result? {
         url ?: return null
@@ -38,6 +39,14 @@ object GalleryDetailUrlParser {
         } else {
             null
         }
+    }
+
+    fun parseGid(text: String?): Long? {
+        val trimmed = text?.trim() ?: return null
+        if (!GID_PATTERN.matcher(trimmed).matches()) {
+            return null
+        }
+        return NumberUtils.parseLongSafely(trimmed, 0).takeIf { it > 0L && it < Long.MAX_VALUE }
     }
 
     class Result(val gid: Long, val token: String)

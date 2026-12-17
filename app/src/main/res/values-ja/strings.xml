@@ -717,4 +717,5 @@
     <string name="my_tags_edit_tag">マイタグを編集</string>
     <string name="my_tags_add_to_my_tags">マイタグに追加</string>
     <string name="my_tags_remove_action">削除</string>
+    <string name="error_gallery_not_found">ギャラリーが見つかりません</string>
 </resources>

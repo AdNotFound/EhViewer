@@ -25,6 +25,11 @@ import androidx.core.content.ContextCompat
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.client.EhClient
 import com.hippo.ehviewer.client.EhRequest
+import com.hippo.ehviewer.client.EhUtils
+import com.hippo.ehviewer.client.data.ListUrlBuilder
+import com.hippo.ehviewer.client.exception.EhException
+import com.hippo.ehviewer.client.parser.GalleryListParser
+import com.hippo.ehviewer.widget.AdvanceSearchTable
 import com.hippo.scene.Announcer
 import com.hippo.util.ExceptionUtils
 import com.hippo.view.ViewTransition
@@ -77,6 +82,27 @@ class ProgressScene :
             request.enqueue()
             return true
         }
+        if (ACTION_GALLERY_GID == mAction) {
+            if (mGid <= 0L || mGid == Long.MAX_VALUE) {
+                return false
+            }
+            val url = ListUrlBuilder().apply {
+                category = EhUtils.ALL_CATEGORY
+                setIndex((mGid + 1).toString(), isNext = true)
+                advanceSearch = AdvanceSearchTable.SH or
+                    AdvanceSearchTable.SFL or
+                    AdvanceSearchTable.SFU or
+                    AdvanceSearchTable.SFT
+            }.build()
+            val request = EhRequest()
+                .setMethod(EhClient.METHOD_GET_GALLERY_LIST)
+                .setArgs(url)
+                .setCallback(
+                    GetGalleryByGidListener(context),
+                )
+            request.enqueue()
+            return true
+        }
         return false
     }
 
@@ -90,6 +116,10 @@ class ProgressScene :
             mPToken = args.getString(KEY_PTOKEN, null)
             mPage = args.getInt(KEY_PAGE, -1)
             return mGid != -1L && mPToken != null && mPage != -1
+        }
+        if (ACTION_GALLERY_GID == mAction) {
+            mGid = args.getLong(KEY_GID, -1)
+            return mGid > 0L && mGid < Long.MAX_VALUE
         }
         return false
     }
@@ -200,9 +230,36 @@ class ProgressScene :
         override fun onCancel() {}
     }
 
+    private inner class GetGalleryByGidListener(
+        context: Context,
+    ) : EhCallback<ProgressScene, GalleryListParser.Result>(context) {
+        override fun onSuccess(result: GalleryListParser.Result) {
+            val scene = this@ProgressScene
+            if (!scene.isAdded) return
+            val matched = result.galleryInfoList.firstOrNull {
+                it.gid == scene.mGid && !it.token.isNullOrEmpty()
+            }
+            if (matched != null) {
+                scene.onGetGalleryTokenSuccess(matched.token!!)
+            } else {
+                scene.onGetGalleryTokenFailure(
+                    EhException(application.getString(R.string.error_gallery_not_found)),
+                )
+            }
+        }
+
+        override fun onFailure(e: Exception) {
+            val scene = this@ProgressScene
+            scene.onGetGalleryTokenFailure(e)
+        }
+
+        override fun onCancel() {}
+    }
+
     companion object {
         const val KEY_ACTION = "action"
         const val ACTION_GALLERY_TOKEN = "gallery_token"
+        const val ACTION_GALLERY_GID = "gallery_gid"
         const val KEY_GID = "gid"
         const val KEY_PTOKEN = "ptoken"
         const val KEY_PAGE = "page"

@@ -767,4 +767,5 @@
     <string name="my_tags_edit_tag">編輯我的標籤</string>
     <string name="my_tags_add_to_my_tags">加入我的標籤</string>
     <string name="my_tags_remove_action">移除</string>
+    <string name="error_gallery_not_found">找不到該畫廊</string>
 </resources>
