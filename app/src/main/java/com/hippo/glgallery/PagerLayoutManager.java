@@ -75,6 +75,7 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
     private GalleryPageView mPreviousSecondary;
     private GalleryPageView mCurrentSecondary;
     private GalleryPageView mNextSecondary;
+    private final GalleryPageView[] mSlotScratch = new GalleryPageView[6];
     private boolean mPendingPairRebind;
     private boolean mDoublePageMode = false;
     private boolean mDoublePageOffset = false;
@@ -197,7 +198,7 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
                 cancelAllAnimations();
                 removeProgress();
                 removeErrorView();
-                removeAllPages();
+                mPendingPairRebind = true;
                 resetParameters();
                 mIndex = newPairStart;
             }
@@ -696,8 +697,8 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
      * Adjust double-page content position to stay within screen bounds.
      * Equivalent to ImageView.adjustPosition() for single-page mode.
      */
-    private void adjustDoublePagePosition() {
-        if (mBaseRectPrimary.isEmpty()) return;
+    private boolean clampDoublePageMatrix() {
+        if (mBaseRectPrimary.isEmpty()) return false;
 
         mPairMatrix.mapRect(mDstRectPrimary, mBaseRectPrimary);
         android.graphics.RectF union = mTempRectF;
@@ -726,6 +727,13 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
 
         if (fixX != 0 || fixY != 0) {
             mPairMatrix.postTranslate(fixX, fixY);
+            return true;
+        }
+        return false;
+    }
+
+    private void adjustDoublePagePosition() {
+        if (clampDoublePageMatrix()) {
             updateDoublePageLayout();
         }
     }
@@ -750,6 +758,21 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
         }
     }
 
+    private static final PairLayoutState STATE_PRIMARY_SPREAD_SEC_GONE =
+            new PairLayoutState(GLView.VISIBLE, 0, GLView.GONE, -1, true, false);
+    private static final PairLayoutState STATE_PRIMARY_LOADED_RTL =
+            new PairLayoutState(GLView.VISIBLE, 2, GLView.VISIBLE, 1, false, true);
+    private static final PairLayoutState STATE_PRIMARY_LOADED_LTR =
+            new PairLayoutState(GLView.VISIBLE, 1, GLView.VISIBLE, 2, false, true);
+    private static final PairLayoutState STATE_SECONDARY_LOADED_RTL =
+            new PairLayoutState(GLView.VISIBLE, 2, GLView.VISIBLE, 1, true, false);
+    private static final PairLayoutState STATE_SECONDARY_LOADED_LTR =
+            new PairLayoutState(GLView.VISIBLE, 1, GLView.VISIBLE, 2, true, false);
+    private static final PairLayoutState STATE_BOTH_VISIBLE =
+            new PairLayoutState(GLView.VISIBLE, -1, GLView.VISIBLE, -1, false, false);
+    private static final PairLayoutState STATE_SECONDARY_GONE =
+            new PairLayoutState(GLView.VISIBLE, -1, GLView.GONE, -1, false, false);
+
     static PairLayoutState resolvePairLayoutState(
             boolean pLoaded, boolean pError,
             boolean sLoaded, boolean sError,
@@ -757,38 +780,18 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             boolean isRTL) {
         if (pLoaded && !sLoaded && hasSecondary) {
             if (secondarySpread) {
-                return new PairLayoutState(
-                        GLView.VISIBLE, 0,
-                        GLView.GONE, -1,
-                        true, false);
+                return STATE_PRIMARY_SPREAD_SEC_GONE;
             }
-            int priPos = isRTL ? 2 : 1;
-            int secPos = isRTL ? 1 : 2;
-            return new PairLayoutState(
-                    GLView.VISIBLE, priPos,
-                    GLView.VISIBLE, secPos,
-                    false, true);
+            return isRTL ? STATE_PRIMARY_LOADED_RTL : STATE_PRIMARY_LOADED_LTR;
         } else if (!pLoaded && sLoaded && hasSecondary) {
-            int priPos = isRTL ? 2 : 1;
-            int secPos = isRTL ? 1 : 2;
-            return new PairLayoutState(
-                    GLView.VISIBLE, priPos,
-                    GLView.VISIBLE, secPos,
-                    true, false);
+            return isRTL ? STATE_SECONDARY_LOADED_RTL : STATE_SECONDARY_LOADED_LTR;
         } else {
-            int secVis = GLView.VISIBLE;
-            if (hasSecondary) {
-                secVis = secondarySpread ? GLView.GONE : GLView.VISIBLE;
-            }
-            return new PairLayoutState(
-                    GLView.VISIBLE, -1,
-                    secVis, -1,
-                    false, false);
+            return (hasSecondary && secondarySpread) ? STATE_SECONDARY_GONE : STATE_BOTH_VISIBLE;
         }
     }
 
     private void applyPagePosition(GalleryPageView page, int position) {
-        if (position < 0) return;
+        if (position < 0 || page.getPagePosition() == position) return;
         page.setPagePosition(position);
         int width = page.getWidth();
         int height = page.getHeight();
@@ -798,6 +801,13 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
                     GLView.MeasureSpec.makeMeasureSpec(width, GLView.MeasureSpec.EXACTLY),
                     GLView.MeasureSpec.makeMeasureSpec(height, GLView.MeasureSpec.EXACTLY));
             page.layout(bounds.left, bounds.top, bounds.right, bounds.bottom);
+        }
+    }
+
+    private void bringPageToFrontIfNeeded(GalleryPageView page) {
+        int count = mGalleryView.getComponentCount();
+        if (count > 0 && mGalleryView.getComponent(count - 1) != page) {
+            mGalleryView.bringComponentToFront(page);
         }
     }
 
@@ -821,10 +831,10 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             applyPagePosition(secondary, state.secondaryPagePosition);
         }
         if (state.bringPrimaryToFront) {
-            mGalleryView.bringComponentToFront(primary);
+            bringPageToFrontIfNeeded(primary);
         }
         if (state.bringSecondaryToFront && secondary != null) {
-            mGalleryView.bringComponentToFront(secondary);
+            bringPageToFrontIfNeeded(secondary);
         }
     }
 
@@ -869,15 +879,96 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
         }
     }
 
+    private static boolean matchesSlot(GalleryPageView page, int expectedIndex) {
+        if (expectedIndex == GalleryPageView.INVALID_INDEX) {
+            return page == null;
+        }
+        return page != null && page.getIndex() == expectedIndex;
+    }
+
+    private GalleryPageView claimMatchingPage(int targetIndex) {
+        if (targetIndex == GalleryPageView.INVALID_INDEX) {
+            return null;
+        }
+        for (int i = 0; i < mSlotScratch.length; i++) {
+            GalleryPageView candidate = mSlotScratch[i];
+            if (candidate != null && candidate.getIndex() == targetIndex) {
+                mSlotScratch[i] = null;
+                candidate.setVisibility(GLView.VISIBLE);
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private GalleryPageView bindIfMissing(
+            GalleryView galleryView,
+            GalleryView.Adapter adapter,
+            GalleryPageView existing,
+            int targetIndex,
+            boolean isVisible) {
+        if (existing != null || targetIndex == GalleryPageView.INVALID_INDEX) {
+            return existing;
+        }
+        GalleryPageView page = obtainPage();
+        galleryView.addComponent(page);
+        adapter.bind(page, targetIndex, isVisible);
+        return page;
+    }
+
+    private void reconcileDoublePageSlots(
+            GalleryView galleryView,
+            GalleryView.Adapter adapter,
+            int currIdx, int currSecIdx,
+            int prevIdx, int prevSecIdx,
+            int nextIdx, int nextSecIdx) {
+        if (!mPendingPairRebind
+                && matchesSlot(mCurrent, currIdx)
+                && matchesSlot(mCurrentSecondary, currSecIdx)
+                && matchesSlot(mPrevious, prevIdx)
+                && matchesSlot(mPreviousSecondary, prevSecIdx)
+                && matchesSlot(mNext, nextIdx)
+                && matchesSlot(mNextSecondary, nextSecIdx)) {
+            return;
+        }
+        mPendingPairRebind = false;
+
+        mSlotScratch[0] = mCurrent;
+        mSlotScratch[1] = mCurrentSecondary;
+        mSlotScratch[2] = mPrevious;
+        mSlotScratch[3] = mPreviousSecondary;
+        mSlotScratch[4] = mNext;
+        mSlotScratch[5] = mNextSecondary;
+
+        mCurrent = claimMatchingPage(currIdx);
+        mCurrentSecondary = claimMatchingPage(currSecIdx);
+        mPrevious = claimMatchingPage(prevIdx);
+        mPreviousSecondary = claimMatchingPage(prevSecIdx);
+        mNext = claimMatchingPage(nextIdx);
+        mNextSecondary = claimMatchingPage(nextSecIdx);
+
+        // Release obsolete slots back to the pool before obtaining new replacements.
+        for (int i = 0; i < mSlotScratch.length; i++) {
+            GalleryPageView obsolete = mSlotScratch[i];
+            if (obsolete != null) {
+                mSlotScratch[i] = null;
+                removePage(obsolete);
+            }
+        }
+
+        mCurrent = bindIfMissing(galleryView, adapter, mCurrent, currIdx, true);
+        mCurrentSecondary = bindIfMissing(galleryView, adapter, mCurrentSecondary, currSecIdx, true);
+        mPrevious = bindIfMissing(galleryView, adapter, mPrevious, prevIdx, false);
+        mPreviousSecondary = bindIfMissing(galleryView, adapter, mPreviousSecondary, prevSecIdx, false);
+        mNext = bindIfMissing(galleryView, adapter, mNext, nextIdx, false);
+        mNextSecondary = bindIfMissing(galleryView, adapter, mNextSecondary, nextSecIdx, false);
+    }
+
     @Override
     public void onFill() {
         GalleryView.Adapter adapter = mAdapter;
         GalleryView galleryView = mGalleryView;
         AssertUtils.assertNotNull("The PagerLayoutManager is not attached", adapter);
-
-        if (mPendingPairRebind) {
-            removeAllPages();
-        }
 
         int width = galleryView.getWidth();
         int height = galleryView.getHeight();
@@ -921,111 +1012,23 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             index = getPairStart(index);
             mIndex = index;
 
-            // Current
-            if (mCurrent == null) {
-                mCurrent = obtainPage();
-                galleryView.addComponent(mCurrent);
-                adapter.bind(mCurrent, index, true);
-            } else if (mCurrent.getIndex() != index) {
-                // Index mismatch due to spread status change - rebind
-                removePage(mCurrent);
-                mCurrent = obtainPage();
-                galleryView.addComponent(mCurrent);
-                adapter.bind(mCurrent, index, true);
-            }
-            if (getPairSize(index) > 1) {
-                if (mCurrentSecondary == null) {
-                    mCurrentSecondary = obtainPage();
-                    galleryView.addComponent(mCurrentSecondary);
-                    adapter.bind(mCurrentSecondary, index + 1, true);
-                } else if (mCurrentSecondary.getIndex() != index + 1) {
-                    removePage(mCurrentSecondary);
-                    mCurrentSecondary = obtainPage();
-                    galleryView.addComponent(mCurrentSecondary);
-                    adapter.bind(mCurrentSecondary, index + 1, true);
-                }
-            } else if (mCurrentSecondary != null) {
-                removePage(mCurrentSecondary);
-                mCurrentSecondary = null;
-            }
+            int currPairSize = getPairSize(index);
+            int currSecIdx = currPairSize > 1 ? index + 1 : GalleryPageView.INVALID_INDEX;
 
-            // Previous
-            if (index > 0) {
-                int previousIndex = getPairStart(index - 1);
-                if (mPrevious == null) {
-                    mPrevious = obtainPage();
-                    galleryView.addComponent(mPrevious);
-                    adapter.bind(mPrevious, previousIndex, false);
-                } else if (mPrevious.getIndex() != previousIndex) {
-                    removePage(mPrevious);
-                    mPrevious = obtainPage();
-                    galleryView.addComponent(mPrevious);
-                    adapter.bind(mPrevious, previousIndex, false);
-                }
-                if (getPairSize(previousIndex) > 1) {
-                    if (mPreviousSecondary == null) {
-                        mPreviousSecondary = obtainPage();
-                        galleryView.addComponent(mPreviousSecondary);
-                        adapter.bind(mPreviousSecondary, previousIndex + 1, false);
-                    } else if (mPreviousSecondary.getIndex() != previousIndex + 1) {
-                        removePage(mPreviousSecondary);
-                        mPreviousSecondary = obtainPage();
-                        galleryView.addComponent(mPreviousSecondary);
-                        adapter.bind(mPreviousSecondary, previousIndex + 1, false);
-                    }
-                } else if (mPreviousSecondary != null) {
-                    removePage(mPreviousSecondary);
-                    mPreviousSecondary = null;
-                }
-            } else {
-                if (mPrevious != null) {
-                    removePage(mPrevious);
-                    mPrevious = null;
-                }
-                if (mPreviousSecondary != null) {
-                    removePage(mPreviousSecondary);
-                    mPreviousSecondary = null;
-                }
-            }
+            int prevIdx = index > 0 ? getPairStart(index - 1) : GalleryPageView.INVALID_INDEX;
+            int prevSecIdx = (prevIdx != GalleryPageView.INVALID_INDEX && getPairSize(prevIdx) > 1)
+                    ? prevIdx + 1 : GalleryPageView.INVALID_INDEX;
 
-            // Next
-            int nextIndex = index + getPairSize(index);
-            if (nextIndex < size) {
-                if (mNext == null) {
-                    mNext = obtainPage();
-                    galleryView.addComponent(mNext);
-                    adapter.bind(mNext, nextIndex, false);
-                } else if (mNext.getIndex() != nextIndex) {
-                    removePage(mNext);
-                    mNext = obtainPage();
-                    galleryView.addComponent(mNext);
-                    adapter.bind(mNext, nextIndex, false);
-                }
-                if (getPairSize(nextIndex) > 1) {
-                    if (mNextSecondary == null) {
-                        mNextSecondary = obtainPage();
-                        galleryView.addComponent(mNextSecondary);
-                        adapter.bind(mNextSecondary, nextIndex + 1, false);
-                    } else if (mNextSecondary.getIndex() != nextIndex + 1) {
-                        removePage(mNextSecondary);
-                        mNextSecondary = obtainPage();
-                        galleryView.addComponent(mNextSecondary);
-                        adapter.bind(mNextSecondary, nextIndex + 1, false);
-                    }
-                } else if (mNextSecondary != null) {
-                    removePage(mNextSecondary);
-                    mNextSecondary = null;
-                }
-            } else {
-                if (mNext != null) {
-                    removePage(mNext);
-                    mNext = null;
-                }
-                if (mNextSecondary != null) {
-                    removePage(mNextSecondary);
-                    mNextSecondary = null;
-                }
-            }
+            int nextIndex = index + currPairSize;
+            int nextIdx = nextIndex < size ? nextIndex : GalleryPageView.INVALID_INDEX;
+            int nextSecIdx = (nextIdx != GalleryPageView.INVALID_INDEX && getPairSize(nextIdx) > 1)
+                    ? nextIdx + 1 : GalleryPageView.INVALID_INDEX;
+
+            reconcileDoublePageSlots(
+                    galleryView, adapter,
+                    index, currSecIdx,
+                    prevIdx, prevSecIdx,
+                    nextIdx, nextSecIdx);
 
             // Set page info positions to avoid overlap
             if (mCurrent != null)
@@ -1089,6 +1092,7 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
 
         } else {
             // Single Page Mode
+            mPendingPairRebind = false;
             if (mPreviousSecondary != null) {
                 removePage(mPreviousSecondary);
                 mPreviousSecondary = null;
@@ -2022,8 +2026,8 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             if (mDoublePageMode) {
                 float dScale = scale / mLastScale;
                 mPairMatrix.postScale(dScale, dScale, mFocusX, mFocusY);
+                clampDoublePageMatrix();
                 updateDoublePageLayout();
-                adjustDoublePagePosition();
                 mLastScale = scale;
                 mScaleValue = scale;
                 return;

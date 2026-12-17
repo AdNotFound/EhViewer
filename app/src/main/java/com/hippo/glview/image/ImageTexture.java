@@ -29,6 +29,7 @@ import com.hippo.glview.glrenderer.GLCanvas;
 import com.hippo.glview.glrenderer.NativeTexture;
 import com.hippo.glview.glrenderer.Texture;
 import com.hippo.glview.view.GLRoot;
+import com.hippo.image.Image;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -50,6 +51,7 @@ public class ImageTexture implements Texture, Animatable {
     // We are targeting at 60fps, so we have 16ms for each frame.
     // In this 16ms, we use about 4~8 ms to upload tiles.
     private static final long UPLOAD_TILE_LIMIT = 4; // ms
+    private static final long ANIM_CALLBACK_GRACE_MS = 50L;
     private static final Object sFreeTileLock = new Object();
     private static Tile sSmallFreeTileHead = null;
     private static Tile sLargeFreeTileHead = null;
@@ -66,15 +68,29 @@ public class ImageTexture implements Texture, Animatable {
     private final AtomicBoolean mFrameDirty = new AtomicBoolean();
     private final AtomicBoolean mReleased = new AtomicBoolean();
     private final Handler mAnimHandler = new Handler(Looper.getMainLooper());
+    private final Object mAnimLock = new Object();
+    private long mWatchdogDeadlineUptimeMs = 0L;
+    private boolean mWatchdogScheduled = false;
     private final Runnable mAnimPoller = new Runnable() {
         @Override
         public void run() {
-            if (mRunning.get()) {
-                mPollerCount++;
-                mFrameDirty.lazySet(true);
-                invalidateSelf();
-                mAnimHandler.postDelayed(this, Math.max(mImage.getDelay(), 16));
+            long now = SystemClock.uptimeMillis();
+            synchronized (mAnimLock) {
+                if (!mRunning.get()) {
+                    mWatchdogScheduled = false;
+                    return;
+                }
+                long remaining = mWatchdogDeadlineUptimeMs - now;
+                if (remaining > 0) {
+                    mAnimHandler.postAtTime(this, mWatchdogDeadlineUptimeMs);
+                    return;
+                }
+                mWatchdogDeadlineUptimeMs = now + getFallbackIntervalMs();
+                mAnimHandler.postAtTime(this, mWatchdogDeadlineUptimeMs);
             }
+            mPollerCount++;
+            mFrameDirty.lazySet(true);
+            invalidateSelf();
         }
     };
     private int mUploadIndex = 0;
@@ -220,6 +236,35 @@ public class ImageTexture implements Texture, Animatable {
         }
     }
 
+    private long getFallbackIntervalMs() {
+        return Math.max(mImage.getDelay(), 16);
+    }
+
+    private void updateWatchdog(long deadlineUptimeMs, boolean pullEarlier, boolean pushLater) {
+        synchronized (mAnimLock) {
+            if (!mRunning.get()) {
+                return;
+            }
+            if (!mWatchdogScheduled || (pullEarlier && deadlineUptimeMs < mWatchdogDeadlineUptimeMs)) {
+                mWatchdogScheduled = true;
+                mWatchdogDeadlineUptimeMs = deadlineUptimeMs;
+                mAnimHandler.removeCallbacks(mAnimPoller);
+                mAnimHandler.postAtTime(mAnimPoller, deadlineUptimeMs);
+            } else if (pushLater && deadlineUptimeMs > mWatchdogDeadlineUptimeMs) {
+                mWatchdogDeadlineUptimeMs = deadlineUptimeMs;
+            }
+        }
+    }
+
+    private void stopAnimationState() {
+        synchronized (mAnimLock) {
+            mRunning.set(false);
+            mWatchdogScheduled = false;
+            mWatchdogDeadlineUptimeMs = 0L;
+            mAnimHandler.removeCallbacks(mAnimPoller);
+        }
+    }
+
     @Override
     public void start() {
         synchronized (mImage) {
@@ -241,7 +286,7 @@ public class ImageTexture implements Texture, Animatable {
             return;
         }
 
-        mRunning.lazySet(true);
+        mRunning.set(true);
         mCbCount = 0;
         mPollerCount = 0;
         mDrawCount = 0;
@@ -250,28 +295,45 @@ public class ImageTexture implements Texture, Animatable {
         mLastFpsTime = 0;
 
         // Primary: event-driven frame notification via Drawable.Callback.
-        mImage.setFrameCallback(() -> {
-            if (mRunning.get()) {
-                mCbCount++;
-                mFrameDirty.lazySet(true);
-                invalidateSelf();
+        mImage.setFrameCallback(new Image.FrameCallback() {
+            @Override
+            public void onFrameInvalidated() {
+                if (mRunning.get()) {
+                    mCbCount++;
+                    mFrameDirty.lazySet(true);
+                    invalidateSelf();
+                    long now = SystemClock.uptimeMillis();
+                    updateWatchdog(now + getFallbackIntervalMs() + ANIM_CALLBACK_GRACE_MS, false, true);
+                }
+            }
+
+            @Override
+            public void onFrameDrawFinished(long scheduledUptimeMs, boolean invalidatedDuringDraw) {
+                if (!mRunning.get()) {
+                    return;
+                }
+                long now = SystemClock.uptimeMillis();
+                if (scheduledUptimeMs > 0) {
+                    long deadline = Math.max(scheduledUptimeMs, now) + ANIM_CALLBACK_GRACE_MS;
+                    updateWatchdog(deadline, true, true);
+                } else if (invalidatedDuringDraw) {
+                    updateWatchdog(now + getFallbackIntervalMs() + ANIM_CALLBACK_GRACE_MS, false, true);
+                } else {
+                    updateWatchdog(now + getFallbackIntervalMs(), true, false);
+                }
             }
         });
         mImage.start();
 
-        // Fallback: periodic polling ensures frame updates continue even if
-        // the drawable's scheduleSelf pipeline stalls. AnimatedImageDrawable advances
-        // frames inside draw() via nDraw(); draw() also uses scheduleSelf to chain
-        // the next draw call. Without scheduleSelf the animation loop breaks, so
-        // this poller provides a self-healing heartbeat: each poll calls draw(),
-        // which advances the frame AND re-establishes the scheduleSelf chain.
-        mAnimHandler.postDelayed(mAnimPoller, Math.max(mImage.getDelay(), 16));
+        // Fallback: stall watchdog waits past the drawable's scheduled frame time when active,
+        // and drops to normal frame-interval polling immediately if draw() failed to schedule.
+        long now = SystemClock.uptimeMillis();
+        updateWatchdog(now + getFallbackIntervalMs() + ANIM_CALLBACK_GRACE_MS, false, true);
     }
 
     @Override
     public void stop() {
-        mAnimHandler.removeCallbacks(mAnimPoller);
-        mRunning.lazySet(false);
+        stopAnimationState();
         mImage.setFrameCallback(null);
         mImage.stop();
     }
@@ -445,8 +507,7 @@ public class ImageTexture implements Texture, Animatable {
     }
 
     public void recycle() {
-        mAnimHandler.removeCallbacks(mAnimPoller);
-        mRunning.lazySet(false);
+        stopAnimationState();
         mImage.setFrameCallback(null);
 
         for (Tile mTile : mTiles) {

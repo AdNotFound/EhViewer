@@ -101,7 +101,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private final GestureRecognizer mGestureRecognizer;
     @Nullable
     private final Listener mListener;
-    private final Pool<GalleryPageView> mGalleryPageViewPool = new Pool<>(5);
+    private final Pool<GalleryPageView> mGalleryPageViewPool = new Pool<>(8);
     private final int mBackgroundColor;
     private final int mPageMinHeight;
     private final int mPageInfoInterval;

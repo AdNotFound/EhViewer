@@ -244,6 +244,10 @@ public class GalleryPageView extends GLFrameLayout {
 
     private int mPagePosition = 0; // 0: Center, 1: Left 1/4, 2: Right 1/4, 3: Left Edge, 4: Right Edge
 
+    int getPagePosition() {
+        return mPagePosition;
+    }
+
     public void setPagePosition(int position) {
         if (mPagePosition != position) {
             mPagePosition = position;

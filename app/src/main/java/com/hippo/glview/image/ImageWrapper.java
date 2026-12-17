@@ -149,9 +149,9 @@ public class ImageWrapper {
     }
 
     /**
-     * @see Image#setFrameCallback(Runnable)
+     * @see Image#setFrameCallback(Image.FrameCallback)
      */
-    public void setFrameCallback(Runnable callback) {
+    public void setFrameCallback(Image.FrameCallback callback) {
         mImage.setFrameCallback(callback);
     }
 

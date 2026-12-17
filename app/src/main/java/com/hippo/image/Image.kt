@@ -71,20 +71,37 @@ class Image private constructor(
     val isOpaque get() = false
     val width get() = image.width
     val height get() = image.height
-    var frameCallback: Runnable? = null
+    interface FrameCallback {
+        fun onFrameInvalidated()
+
+        fun onFrameDrawFinished(scheduledUptimeMs: Long, invalidatedDuringDraw: Boolean)
+    }
+
+    var frameCallback: FrameCallback? = null
         private set
     var frameUpdateAllowed = true
     var isRecycled = false
         private set
 
+    @Volatile
+    private var drawingThread: Thread? = null
+    private var scheduledUptimeDuringDraw = -1L
+    private var invalidatedDuringDraw = false
+
     private val animDrawableCallback = object : Drawable.Callback {
         private val handler = Handler(Looper.getMainLooper())
 
         override fun invalidateDrawable(d: Drawable) {
-            frameCallback?.run()
+            if (Thread.currentThread() === drawingThread) {
+                invalidatedDuringDraw = true
+            }
+            frameCallback?.onFrameInvalidated()
         }
 
         override fun scheduleDrawable(d: Drawable, what: Runnable, `when`: Long) {
+            if (Thread.currentThread() === drawingThread) {
+                scheduledUptimeDuringDraw = `when`
+            }
             handler.postAtTime(what, `when`)
         }
 
@@ -129,7 +146,15 @@ class Image private constructor(
             frameUpdateAllowed = false
             prepareBitmap()
             mCanvas!!.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            image.draw(mCanvas!!)
+            scheduledUptimeDuringDraw = -1L
+            invalidatedDuringDraw = false
+            drawingThread = Thread.currentThread()
+            try {
+                image.draw(mCanvas!!)
+            } finally {
+                drawingThread = null
+            }
+            frameCallback?.onFrameDrawFinished(scheduledUptimeDuringDraw, invalidatedDuringDraw)
         }
     }
 
@@ -154,7 +179,7 @@ class Image private constructor(
         )
     }
 
-    fun setFrameCallback(callback: Runnable?) {
+    fun setFrameCallback(callback: FrameCallback?) {
         frameCallback = callback
         if (image is DrawableImage) {
             if (callback != null) {
