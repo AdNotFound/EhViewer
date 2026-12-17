@@ -348,6 +348,7 @@ object GalleryListParser {
         var prev: String? = null
         var next: String? = null
         var noWatchedTags = false
+        var filteredCount = 0
         val galleryInfoList = mutableListOf<GalleryInfo>()
     }
 }
