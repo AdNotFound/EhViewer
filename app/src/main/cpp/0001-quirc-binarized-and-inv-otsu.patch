@@ -1,0 +1,126 @@
+diff --git a/lib/identify.c b/lib/identify.c
+index fe8301a..eae91be 100644
+--- a/lib/identify.c
++++ b/lib/identify.c
+@@ -288,20 +288,9 @@ static void flood_fill_seed(struct quirc *q,
+  * Adaptive thresholding
+  */
+ 
+-static uint8_t otsu(const struct quirc *q)
++static uint8_t otsu_from_hist(const unsigned int histogram[UINT8_MAX + 1],
++			      unsigned int numPixels)
+ {
+-	unsigned int numPixels = q->w * q->h;
+-
+-	// Calculate histogram
+-	unsigned int histogram[UINT8_MAX + 1];
+-	(void)memset(histogram, 0, sizeof(histogram));
+-	uint8_t* ptr = q->image;
+-	unsigned int length = numPixels;
+-	while (length--) {
+-		uint8_t value = *ptr++;
+-		histogram[value]++;
+-	}
+-
+ 	// Calculate weighted sum of histogram values
+ 	quirc_float_t sum = 0;
+ 	unsigned int i = 0;
+@@ -339,6 +328,36 @@ static uint8_t otsu(const struct quirc *q)
+ 	return threshold;
+ }
+ 
++static uint8_t otsu_and_inv(const struct quirc *q, uint8_t *out_inv)
++{
++	unsigned int numPixels = q->w * q->h;
++
++	// Calculate histogram
++	unsigned int histogram[UINT8_MAX + 1];
++	(void)memset(histogram, 0, sizeof(histogram));
++	uint8_t* ptr = q->image;
++	unsigned int length = numPixels;
++	while (length--) {
++		uint8_t value = *ptr++;
++		histogram[value]++;
++	}
++
++	if (out_inv) {
++		unsigned int inv_hist[UINT8_MAX + 1];
++		for (unsigned int i = 0; i <= UINT8_MAX; ++i) {
++			inv_hist[i] = histogram[UINT8_MAX - i];
++		}
++		*out_inv = otsu_from_hist(inv_hist, numPixels);
++	}
++
++	return otsu_from_hist(histogram, numPixels);
++}
++
++static uint8_t otsu(const struct quirc *q)
++{
++	return otsu_and_inv(q, NULL);
++}
++
+ static void area_count(void *user_data, int y, int left, int right)
+ {
+ 	((struct quirc_region *)user_data)->count += right - left + 1;
+@@ -1101,13 +1120,10 @@ uint8_t *quirc_begin(struct quirc *q, int *w, int *h)
+ 	return q->image;
+ }
+ 
+-void quirc_end(struct quirc *q)
++static void identify_from_pixels(struct quirc *q)
+ {
+ 	int i;
+ 
+-	uint8_t threshold = otsu(q);
+-	pixels_setup(q, threshold);
+-
+ 	for (i = 0; i < q->h; i++)
+ 		finder_scan(q, i);
+ 
+@@ -1115,6 +1131,33 @@ void quirc_end(struct quirc *q)
+ 		test_grouping(q, i);
+ }
+ 
++void quirc_end(struct quirc *q)
++{
++	uint8_t threshold = otsu(q);
++	pixels_setup(q, threshold);
++	identify_from_pixels(q);
++}
++
++void quirc_end_with_inv_threshold(struct quirc *q, uint8_t *out_inv_threshold)
++{
++	uint8_t threshold = otsu_and_inv(q, out_inv_threshold);
++	pixels_setup(q, threshold);
++	identify_from_pixels(q);
++}
++
++void quirc_end_binarized(struct quirc *q)
++{
++	if (QUIRC_PIXEL_ALIAS_IMAGE) {
++		q->pixels = (quirc_pixel_t *)q->image;
++	} else {
++		int length = q->w * q->h;
++		for (int i = 0; i < length; i++) {
++			q->pixels[i] = q->image[i] ? QUIRC_PIXEL_BLACK : QUIRC_PIXEL_WHITE;
++		}
++	}
++	identify_from_pixels(q);
++}
++
+ void quirc_extract(const struct quirc *q, int index,
+ 		   struct quirc_code *code)
+ {
+diff --git a/lib/quirc.h b/lib/quirc.h
+index d8d250d..927dda1 100644
+--- a/lib/quirc.h
++++ b/lib/quirc.h
+@@ -55,6 +55,8 @@ int quirc_resize(struct quirc *q, int w, int h);
+  */
+ uint8_t *quirc_begin(struct quirc *q, int *w, int *h);
+ void quirc_end(struct quirc *q);
++void quirc_end_binarized(struct quirc *q);
++void quirc_end_with_inv_threshold(struct quirc *q, uint8_t *out_inv_threshold);
+ 
+ /* This structure describes a location in the input image buffer. */
+ struct quirc_point {

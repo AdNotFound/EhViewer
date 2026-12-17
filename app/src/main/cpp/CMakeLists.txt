@@ -95,11 +95,15 @@ FetchContent_MakeAvailable(libarchive)
 include_directories(${libarchive_SOURCE_DIR}/libarchive)
 
 # Fetch quirc QR code detection library
+set(QUIRC_PATCH
+        ${CMAKE_CURRENT_LIST_DIR}/0001-quirc-binarized-and-inv-otsu.patch
+)
 FetchContent_Declare(
         quirc
         GIT_REPOSITORY https://github.com/dlbeer/quirc.git
         GIT_TAG v1.2
         GIT_SHALLOW 1
+        PATCH_COMMAND git apply --check -R ${QUIRC_PATCH} || git apply ${QUIRC_PATCH}
 )
 FetchContent_MakeAvailable(quirc)
 include_directories(${quirc_SOURCE_DIR}/lib)
