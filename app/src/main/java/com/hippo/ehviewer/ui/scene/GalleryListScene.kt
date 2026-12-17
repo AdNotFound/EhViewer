@@ -65,6 +65,7 @@ import com.hippo.drawable.DrawerArrowDrawable
 import com.hippo.easyrecyclerview.EasyRecyclerView
 import com.hippo.easyrecyclerview.FastScroller.OnDragHandlerListener
 import com.hippo.easyrecyclerview.LinearDividerItemDecoration
+import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhApplication.Companion.favouriteStatusRouter
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.FavouriteStatusRouter
@@ -102,6 +103,7 @@ import com.hippo.ehviewer.widget.SearchLayout
 import com.hippo.scene.Announcer
 import com.hippo.scene.SceneFragment
 import com.hippo.util.getParcelableCompat
+import com.hippo.util.isAtLeastQ
 import com.hippo.util.launchIO
 import com.hippo.util.toEpochMillis
 import com.hippo.util.withUIContext
@@ -349,6 +351,10 @@ class GalleryListScene :
                             result2.page,
                         ),
                     )
+                }
+                val gid = GalleryDetailUrlParser.parseGid(text)
+                if (gid != null) {
+                    return listOf<Suggestion>(GalleryGidSuggestion(gid))
                 }
                 return null
             }
@@ -1540,7 +1546,8 @@ class GalleryListScene :
             val imageSize = (textView.textSize * 1.25).toInt()
             if (bookImage != null) {
                 bookImage.setBounds(0, 0, imageSize, imageSize)
-                ssb.setSpan(ImageSpan(bookImage), 1, 2, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val alignment = if (isAtLeastQ) ImageSpan.ALIGN_CENTER else ImageSpan.ALIGN_BOTTOM
+                ssb.setSpan(ImageSpan(bookImage, alignment), 1, 2, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             ssb
         } else {
@@ -1583,6 +1590,26 @@ class GalleryListScene :
             args.putLong(ProgressScene.KEY_GID, mGid)
             args.putString(ProgressScene.KEY_PTOKEN, mPToken)
             args.putInt(ProgressScene.KEY_PAGE, mPage)
+            return Announcer(ProgressScene::class.java).setArgs(args)
+        }
+    }
+
+    private inner class GalleryGidSuggestion(
+        private val mGid: Long,
+    ) : UrlSuggestion() {
+        override fun createAnnouncer(): Announcer {
+            val cachedToken = EhApplication.galleryDetailCache[mGid]?.token
+                ?: DownloadManager.getDownloadInfo(mGid)?.token
+            if (!cachedToken.isNullOrEmpty()) {
+                val args = Bundle()
+                args.putString(GalleryDetailScene.KEY_ACTION, GalleryDetailScene.ACTION_GID_TOKEN)
+                args.putLong(GalleryDetailScene.KEY_GID, mGid)
+                args.putString(GalleryDetailScene.KEY_TOKEN, cachedToken)
+                return Announcer(GalleryDetailScene::class.java).setArgs(args)
+            }
+            val args = Bundle()
+            args.putString(ProgressScene.KEY_ACTION, ProgressScene.ACTION_GALLERY_GID)
+            args.putLong(ProgressScene.KEY_GID, mGid)
             return Announcer(ProgressScene::class.java).setArgs(args)
         }
     }
