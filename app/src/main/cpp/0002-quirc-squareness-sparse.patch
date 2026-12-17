@@ -1,0 +1,16 @@
+--- a/lib/identify.c
++++ b/lib/identify.c
+@@ -1112,7 +1112,12 @@
+ 		for (int k = 0; k < vlist->count; k++) {
+ 			const struct neighbour *vn = &vlist->n[k];
+ 			quirc_float_t squareness = fabs(1.0 - hn->distance / vn->distance);
+-			if (squareness < 0.2)
++			/* Relax squareness when finder candidates are sparse: 1px corner
++			 * jitter on a small capstone is amplified by perspective
++			 * extrapolation and can push a true code just past 0.2. Dense
++			 * texture scenes keep 0.2; relaxing there explodes the
++			 * candidate grid count (measured 63ms -> 2.2s on one page). */
++			if (squareness < (q->num_capstones <= 16 ? 0.25 : 0.2))
+ 				record_qr_grid(q, hn->index, i, vn->index);
+ 		}
+ 	}
