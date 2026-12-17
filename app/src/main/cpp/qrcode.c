@@ -25,6 +25,10 @@
 #include <string.h>
 #include "quirc.h"
 
+#define SMALL_IMAGE_MAX_SIDE 600
+#define SMALL_IMAGE_MAX_PIXELS ((size_t)600U * 600U)
+#define LARGE_1X_FALLBACK_MAX_PIXELS ((size_t)1600U * 1600U)
+
 static int check_qr(struct quirc *qr) {
     int count = quirc_count(qr);
     for (int i = 0; i < count; i++) {
@@ -170,9 +174,11 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
     }
 
     jboolean found = JNI_FALSE;
+    size_t pixel_count = (size_t)width * (size_t)height;
 
     // Small image / thumbnail strategy: DO NOT downsample, scan 1.0x and upscale 2.0x
-    if (width < 600 || height < 600) {
+    if ((width < SMALL_IMAGE_MAX_SIDE || height < SMALL_IMAGE_MAX_SIDE) &&
+        pixel_count <= SMALL_IMAGE_MAX_PIXELS) {
         // Pass 1: 1.0x normal
         if (quirc_resize(qr, width, height) >= 0) {
             fill_gray_1x(qr, base_gray, width, height, 0);
@@ -232,8 +238,8 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
             }
         }
 
-        // 1.0x Fallback
-        if (quirc_resize(qr, width, height) >= 0) {
+        // 1.0x Fallback (skip for very large / tall images where 0.5x is already high enough)
+        if (pixel_count <= LARGE_1X_FALLBACK_MAX_PIXELS && quirc_resize(qr, width, height) >= 0) {
             fill_gray_1x(qr, base_gray, width, height, 0);
             if (check_qr(qr)) {
                 found = JNI_TRUE;
