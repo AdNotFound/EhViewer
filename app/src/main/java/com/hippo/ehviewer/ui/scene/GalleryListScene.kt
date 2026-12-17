@@ -1370,6 +1370,7 @@ class GalleryListScene :
             } else {
                 mHelper!!.setEmptyAction(R.string.search) { setState(STATE_SEARCH) }
             }
+            val hasFiltered = result.filteredCount > 0
             if (mIsTopList) {
                 mHelper!!.onGetPageData(
                     taskId,
@@ -1378,6 +1379,7 @@ class GalleryListScene :
                     null,
                     null,
                     result.galleryInfoList,
+                    hasFiltered,
                 )
             } else {
                 mHelper!!.onGetPageData(
@@ -1387,6 +1389,7 @@ class GalleryListScene :
                     result.prev,
                     result.next,
                     result.galleryInfoList,
+                    hasFiltered,
                 )
             }
         }

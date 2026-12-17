@@ -187,8 +187,15 @@ class ContentLayout @JvmOverloads constructor(
         private var mRetryButton: Button? = null
         private var mErrorSnackbar: Snackbar? = null
         private var mShowingEmpty = false
+        private var mShowingFilteredEmpty = false
+        private var mFilteredEmptyForward = true
         private var mEmptyActionLabel = R.string.refresh
         private var mEmptyAction: (() -> Unit)? = null
+        private var mConsecutiveEmptyPages = 0
+        private var mHasFilteredItems = false
+        private var mLastRequestIndex: String? = null
+        private var mLastRequestIsNext = true
+        private var mIsPaddingEmptyPages = false
         private var mRefreshLayout: SwipeRefreshLayout? = null
         private var mBottomProgress: LinearProgressIndicator? = null
         private var mRecyclerView: EasyRecyclerView? = null
@@ -230,9 +237,13 @@ class ContentLayout @JvmOverloads constructor(
         private var mCurrentTaskPage = 0
         private val mOnRefreshListener = OnRefreshListener {
             if (mPrev != null || mStartPage > 0) {
+                mConsecutiveEmptyPages = 0
+                mHasFilteredItems = false
                 mCurrentTaskId = mIdGenerator.nextId()
                 mCurrentTaskType = TYPE_PRE_PAGE_KEEP_POS
                 mCurrentTaskPage = mStartPage - 1
+                mLastRequestIndex = mPrev
+                mLastRequestIsNext = false
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, mPrev, false)
             } else {
                 doRefresh()
@@ -248,22 +259,31 @@ class ContentLayout @JvmOverloads constructor(
                             mBottomProgress!!.show()
                             // Get next page
                             // Fill pages before NextPage with empty list
-                            while (mNextPage > mEndPage && mEndPage < pages) {
-                                mCurrentTaskId = mIdGenerator.nextId()
-                                mCurrentTaskType = TYPE_NEXT_PAGE_KEEP_POS
-                                mCurrentTaskPage = mEndPage
-                                onGetPageData(
-                                    mCurrentTaskId,
-                                    pages,
-                                    mNextPage,
-                                    null,
-                                    null,
-                                    emptyList(),
-                                )
+                            mIsPaddingEmptyPages = true
+                            try {
+                                while (mNextPage > mEndPage && mEndPage < pages) {
+                                    mCurrentTaskId = mIdGenerator.nextId()
+                                    mCurrentTaskType = TYPE_NEXT_PAGE_KEEP_POS
+                                    mCurrentTaskPage = mEndPage
+                                    onGetPageData(
+                                        mCurrentTaskId,
+                                        pages,
+                                        mNextPage,
+                                        null,
+                                        null,
+                                        emptyList(),
+                                    )
+                                }
+                            } finally {
+                                mIsPaddingEmptyPages = false
                             }
+                            mConsecutiveEmptyPages = 0
+                            mHasFilteredItems = false
                             mCurrentTaskId = mIdGenerator.nextId()
                             mCurrentTaskType = TYPE_NEXT_PAGE_KEEP_POS
                             mCurrentTaskPage = mEndPage
+                            mLastRequestIndex = mNext
+                            mLastRequestIsNext = true
                             getPageData(
                                 mCurrentTaskId,
                                 mCurrentTaskType,
@@ -274,9 +294,13 @@ class ContentLayout @JvmOverloads constructor(
                         } else if (mStartPage > 0 && mEndPage == pages) {
                             mBottomProgress!!.show()
                             // Refresh last page
+                            mConsecutiveEmptyPages = 0
+                            mHasFilteredItems = false
                             mCurrentTaskId = mIdGenerator.nextId()
                             mCurrentTaskType = TYPE_REFRESH_PAGE
                             mCurrentTaskPage = mEndPage - 1
+                            mLastRequestIndex = null
+                            mLastRequestIsNext = true
                             getPageData(
                                 mCurrentTaskId,
                                 mCurrentTaskType,
@@ -306,7 +330,11 @@ class ContentLayout @JvmOverloads constructor(
             mRecyclerView!!.addOnScrollListener(mOnScrollListener)
             mRefreshLayout!!.setOnRefreshListener(mOnRefreshListener)
             mRetryButton!!.setOnClickListener {
-                if (mShowingEmpty && mEmptyAction != null) mEmptyAction!!.invoke() else refresh()
+                when {
+                    mShowingFilteredEmpty -> continueLoadingFilteredPages(mFilteredEmptyForward, fromEmptyView = true)
+                    mShowingEmpty && mEmptyAction != null -> mEmptyAction!!.invoke()
+                    else -> refresh()
+                }
             }
         }
 
@@ -349,7 +377,13 @@ class ContentLayout @JvmOverloads constructor(
         }
 
         private fun updateRetryButton() {
-            mRetryButton?.setText(if (mShowingEmpty) mEmptyActionLabel else R.string.ui_retry)
+            mRetryButton?.setText(
+                when {
+                    mShowingFilteredEmpty -> R.string.ui_load_more
+                    mShowingEmpty -> mEmptyActionLabel
+                    else -> R.string.ui_retry
+                },
+            )
         }
 
         fun setEmptyString(str: String) {
@@ -392,8 +426,12 @@ class ContentLayout @JvmOverloads constructor(
             prev: String?,
             next: String?,
             data: List<E>,
+            filtered: Boolean = false,
         ) {
             if (mCurrentTaskId == taskId) {
+                if (filtered) {
+                    mHasFilteredItems = true
+                }
                 val dataSize: Int
                 when (mCurrentTaskType) {
                     TYPE_REFRESH -> {
@@ -410,12 +448,26 @@ class ContentLayout @JvmOverloads constructor(
                             onClearData()
                             notifyDataSetChanged()
 
-                            // Not found
-                            // Ui change, show empty string
-                            mRefreshLayout!!.isRefreshing = false
-                            mBottomProgress!!.hide()
-                            showEmptyString()
+                            if (canAutoLoadNext()) {
+                                mConsecutiveEmptyPages++
+                                if (mConsecutiveEmptyPages <= MAX_AUTO_SKIP_EMPTY_PAGES) {
+                                    startAutoLoadNext(fromEmptyView = false)
+                                } else {
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    showFilteredEmptyString(forward = true)
+                                }
+                            } else {
+                                // Not found
+                                // Ui change, show empty string
+                                mConsecutiveEmptyPages = 0
+                                mRefreshLayout!!.isRefreshing = false
+                                mBottomProgress!!.hide()
+                                showEmptyOrAllFilteredString()
+                            }
                         } else {
+                            mConsecutiveEmptyPages = 0
+                            mHasFilteredItems = false
                             mData.clear()
                             onClearData()
                             mData.addAll(data)
@@ -455,29 +507,49 @@ class ContentLayout @JvmOverloads constructor(
                         mPrev = prev
                         // assert mStartPage >= 0
                         if (data.isEmpty()) {
-                            // OK, that's all
-                            if (mData.isEmpty()) {
-                                // Ui change, show empty string
-                                mRefreshLayout!!.isRefreshing = false
-                                mBottomProgress!!.hide()
-                                showEmptyString()
+                            if (canAutoLoadPrev()) {
+                                mConsecutiveEmptyPages++
+                                if (mConsecutiveEmptyPages <= MAX_AUTO_SKIP_EMPTY_PAGES) {
+                                    startAutoLoadPrev(fromEmptyView = false)
+                                } else {
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    if (mData.isEmpty()) {
+                                        showFilteredEmptyString(forward = false)
+                                    } else {
+                                        showContent()
+                                        showFilteredMoreSnackbar(forward = false)
+                                    }
+                                }
                             } else {
-                                // Ui change, show content
-                                mRefreshLayout!!.isRefreshing = false
-                                mBottomProgress!!.hide()
-                                showContent()
-                                if (mCurrentTaskType == TYPE_PRE_PAGE && mRecyclerView!!.isAttachedToWindow) {
-                                    // RecyclerView scroll, to top
-                                    mRecyclerView!!.stopScroll()
-                                    LayoutManagerUtils.scrollToPositionWithOffset(
-                                        mRecyclerView!!.layoutManager!!,
-                                        0,
-                                        0,
-                                    )
-                                    onScrollToPosition(0)
+                                // OK, that's all
+                                mConsecutiveEmptyPages = 0
+                                if (mData.isEmpty()) {
+                                    // Ui change, show empty string
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    showEmptyOrAllFilteredString()
+                                } else {
+                                    // Ui change, show content
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    showContent()
+                                    if (mCurrentTaskType == TYPE_PRE_PAGE && mRecyclerView!!.isAttachedToWindow) {
+                                        // RecyclerView scroll, to top
+                                        mRecyclerView!!.stopScroll()
+                                        LayoutManagerUtils.scrollToPositionWithOffset(
+                                            mRecyclerView!!.layoutManager!!,
+                                            0,
+                                            0,
+                                        )
+                                        onScrollToPosition(0)
+                                    }
                                 }
                             }
                         } else {
+                            mConsecutiveEmptyPages = 0
+                            mHasFilteredItems = false
+                            val wasEmpty = mData.isEmpty()
                             mData.addAll(0, data)
                             onAddData(data)
                             notifyItemRangeInserted(0, data.size)
@@ -488,7 +560,7 @@ class ContentLayout @JvmOverloads constructor(
                             showContent()
                             if (mRecyclerView!!.isAttachedToWindow) {
                                 // RecyclerView scroll
-                                if (mCurrentTaskType == TYPE_PRE_PAGE_KEEP_POS) {
+                                if (mCurrentTaskType == TYPE_PRE_PAGE_KEEP_POS && !wasEmpty) {
                                     mRecyclerView!!.stopScroll()
                                     LayoutManagerUtils.scrollToPositionProperly(
                                         mRecyclerView!!.layoutManager!!,
@@ -519,29 +591,50 @@ class ContentLayout @JvmOverloads constructor(
                         this.pages = pages.coerceAtLeast(mEndPage)
                         mNext = next
                         if (data.isEmpty()) {
-                            // OK, that's all
-                            if (mData.isEmpty()) {
-                                // Ui change, show empty string
-                                mRefreshLayout!!.isRefreshing = false
-                                mBottomProgress!!.hide()
-                                showEmptyString()
+                            if (!mIsPaddingEmptyPages && canAutoLoadNext()) {
+                                mConsecutiveEmptyPages++
+                                if (mConsecutiveEmptyPages <= MAX_AUTO_SKIP_EMPTY_PAGES) {
+                                    startAutoLoadNext(fromEmptyView = false)
+                                } else {
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    if (mData.isEmpty()) {
+                                        showFilteredEmptyString(forward = true)
+                                    } else {
+                                        showContent()
+                                        showFilteredMoreSnackbar(forward = true)
+                                    }
+                                }
                             } else {
-                                // Ui change, show content
-                                mRefreshLayout!!.isRefreshing = false
-                                mBottomProgress!!.hide()
-                                showContent()
-                                if (mCurrentTaskType == TYPE_NEXT_PAGE && mRecyclerView!!.isAttachedToWindow) {
-                                    // RecyclerView scroll
-                                    mRecyclerView!!.stopScroll()
-                                    LayoutManagerUtils.scrollToPositionWithOffset(
-                                        mRecyclerView!!.layoutManager!!,
-                                        oldDataSize,
-                                        0,
-                                    )
-                                    onScrollToPosition(oldDataSize)
+                                // OK, that's all
+                                if (!mIsPaddingEmptyPages) {
+                                    mConsecutiveEmptyPages = 0
+                                }
+                                if (mData.isEmpty()) {
+                                    // Ui change, show empty string
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    showEmptyOrAllFilteredString()
+                                } else {
+                                    // Ui change, show content
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    showContent()
+                                    if (mCurrentTaskType == TYPE_NEXT_PAGE && mRecyclerView!!.isAttachedToWindow) {
+                                        // RecyclerView scroll
+                                        mRecyclerView!!.stopScroll()
+                                        LayoutManagerUtils.scrollToPositionWithOffset(
+                                            mRecyclerView!!.layoutManager!!,
+                                            oldDataSize,
+                                            0,
+                                        )
+                                        onScrollToPosition(oldDataSize)
+                                    }
                                 }
                             }
                         } else {
+                            mConsecutiveEmptyPages = 0
+                            mHasFilteredItems = false
                             mData.addAll(data)
                             onAddData(data)
                             notifyItemRangeInserted(oldDataSize, dataSize)
@@ -551,7 +644,15 @@ class ContentLayout @JvmOverloads constructor(
                             mBottomProgress!!.hide()
                             showContent()
                             if (mRecyclerView!!.isAttachedToWindow) {
-                                if (mCurrentTaskType == TYPE_NEXT_PAGE_KEEP_POS) {
+                                if (oldDataSize == 0) {
+                                    mRecyclerView!!.stopScroll()
+                                    LayoutManagerUtils.scrollToPositionWithOffset(
+                                        mRecyclerView!!.layoutManager!!,
+                                        0,
+                                        0,
+                                    )
+                                    onScrollToPosition(0)
+                                } else if (mCurrentTaskType == TYPE_NEXT_PAGE_KEEP_POS) {
                                     mRecyclerView!!.stopScroll()
                                     mRecyclerView!!.smoothScrollBy(0, mNextPageScrollSize)
                                 } else {
@@ -581,12 +682,37 @@ class ContentLayout @JvmOverloads constructor(
                             onClearData()
                             notifyDataSetChanged()
 
-                            // Not found
-                            // Ui change, show empty string
-                            mRefreshLayout!!.isRefreshing = false
-                            mBottomProgress!!.hide()
-                            showEmptyString()
+                            val forward = when {
+                                mLastRequestIsNext && canAutoLoadNext() -> true
+                                !mLastRequestIsNext && canAutoLoadPrev() -> false
+                                canAutoLoadNext() -> true
+                                canAutoLoadPrev() -> false
+                                else -> null
+                            }
+                            if (forward != null) {
+                                mConsecutiveEmptyPages++
+                                if (mConsecutiveEmptyPages <= MAX_AUTO_SKIP_EMPTY_PAGES) {
+                                    if (forward) {
+                                        startAutoLoadNext(fromEmptyView = false)
+                                    } else {
+                                        startAutoLoadPrev(fromEmptyView = false)
+                                    }
+                                } else {
+                                    mRefreshLayout!!.isRefreshing = false
+                                    mBottomProgress!!.hide()
+                                    showFilteredEmptyString(forward = forward)
+                                }
+                            } else {
+                                // Not found
+                                // Ui change, show empty string
+                                mConsecutiveEmptyPages = 0
+                                mRefreshLayout!!.isRefreshing = false
+                                mBottomProgress!!.hide()
+                                showEmptyOrAllFilteredString()
+                            }
                         } else {
+                            mConsecutiveEmptyPages = 0
+                            mHasFilteredItems = false
                             mData.clear()
                             onClearData()
                             mData.addAll(data)
@@ -646,10 +772,13 @@ class ContentLayout @JvmOverloads constructor(
                         }
                         if (mData.isEmpty()) {
                             // Ui change, show empty string
+                            mConsecutiveEmptyPages = 0
                             mRefreshLayout!!.isRefreshing = false
                             mBottomProgress!!.hide()
-                            showEmptyString()
+                            showEmptyOrAllFilteredString()
                         } else {
+                            mConsecutiveEmptyPages = 0
+                            mHasFilteredItems = false
                             // Ui change, show content
                             mRefreshLayout!!.isRefreshing = false
                             mBottomProgress!!.hide()
@@ -673,6 +802,8 @@ class ContentLayout @JvmOverloads constructor(
 
         fun onGetException(taskId: Int, e: Exception?) {
             if (mCurrentTaskId == taskId) {
+                mConsecutiveEmptyPages = 0
+                mHasFilteredItems = false
                 mRefreshLayout!!.isRefreshing = false
                 mBottomProgress!!.hide()
                 val readableError = ExceptionUtils.getReadableString(e)
@@ -697,7 +828,70 @@ class ContentLayout @JvmOverloads constructor(
             }
         }
 
+        private fun canAutoLoadNext(): Boolean =
+            (mNext != null && mNext != mLastRequestIndex) || (mNext == null && mEndPage < pages)
+
+        private fun canAutoLoadPrev(): Boolean =
+            (mPrev != null && mPrev != mLastRequestIndex) || (mPrev == null && mStartPage > 0)
+
+        private fun startAutoLoadNext(fromEmptyView: Boolean) {
+            if (fromEmptyView) {
+                showProgressBar()
+            } else if (mViewTransition!!.shownViewIndex == 0 && !mRefreshLayout!!.isRefreshing) {
+                mBottomProgress!!.show()
+            }
+            mCurrentTaskId = mIdGenerator.nextId()
+            mCurrentTaskType = TYPE_NEXT_PAGE_KEEP_POS
+            mCurrentTaskPage = mEndPage
+            mLastRequestIndex = mNext
+            mLastRequestIsNext = true
+            getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, mNext, true)
+        }
+
+        private fun startAutoLoadPrev(fromEmptyView: Boolean) {
+            if (fromEmptyView) {
+                showProgressBar()
+            } else if (mViewTransition!!.shownViewIndex == 0) {
+                mRefreshLayout!!.isRefreshing = true
+            }
+            mCurrentTaskId = mIdGenerator.nextId()
+            mCurrentTaskType = TYPE_PRE_PAGE_KEEP_POS
+            mCurrentTaskPage = mStartPage - 1
+            mLastRequestIndex = mPrev
+            mLastRequestIsNext = false
+            getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, mPrev, false)
+        }
+
+        private fun continueLoadingFilteredPages(forward: Boolean, fromEmptyView: Boolean) {
+            mConsecutiveEmptyPages = 0
+            mErrorSnackbar?.dismiss()
+            if (forward && canAutoLoadNext()) {
+                startAutoLoadNext(fromEmptyView)
+            } else if (!forward && canAutoLoadPrev()) {
+                startAutoLoadPrev(fromEmptyView)
+            } else {
+                refresh()
+            }
+        }
+
+        private fun filteredMoreMessageResId(): Int =
+            if (mHasFilteredItems) R.string.ui_filtered_empty_has_more else R.string.ui_empty_pages_has_more
+
+        private fun showFilteredMoreSnackbar(forward: Boolean) {
+            mErrorSnackbar?.dismiss()
+            mErrorSnackbar = Snackbar.make(
+                mRecyclerView!!,
+                filteredMoreMessageResId(),
+                Snackbar.LENGTH_LONG,
+            ).setAction(R.string.ui_load_more) {
+                continueLoadingFilteredPages(forward, fromEmptyView = false)
+            }
+            mErrorSnackbar!!.show()
+        }
+
         private fun showContent() {
+            mShowingEmpty = false
+            mShowingFilteredEmpty = false
             mErrorSnackbar?.dismiss()
             mViewTransition!!.showView(0)
         }
@@ -706,12 +900,15 @@ class ContentLayout @JvmOverloads constructor(
             get() = mViewTransition!!.shownViewIndex == 0
 
         fun showProgressBar(animation: Boolean = true) {
+            mShowingEmpty = false
+            mShowingFilteredEmpty = false
             mErrorSnackbar?.dismiss()
             mViewTransition!!.showView(1, animation)
         }
 
         private fun showText(text: CharSequence?) {
             mShowingEmpty = false
+            mShowingFilteredEmpty = false
             updateRetryButton()
             mTipView!!.text = text
             mViewTransition!!.showView(2)
@@ -723,10 +920,31 @@ class ContentLayout @JvmOverloads constructor(
             updateRetryButton()
         }
 
+        private fun showEmptyOrAllFilteredString() {
+            if (mHasFilteredItems) {
+                showText(context.getString(R.string.ui_all_filtered_empty))
+                mShowingEmpty = true
+                updateRetryButton()
+            } else {
+                showEmptyString()
+            }
+        }
+
+        private fun showFilteredEmptyString(forward: Boolean) {
+            showText(context.getString(filteredMoreMessageResId()))
+            mShowingFilteredEmpty = true
+            mFilteredEmptyForward = forward
+            updateRetryButton()
+        }
+
         private fun doRefresh() {
+            mConsecutiveEmptyPages = 0
+            mHasFilteredItems = false
             mCurrentTaskId = mIdGenerator.nextId()
             mCurrentTaskType = TYPE_REFRESH
             mCurrentTaskPage = 0
+            mLastRequestIndex = null
+            mLastRequestIsNext = true
             getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
         }
 
@@ -747,6 +965,8 @@ class ContentLayout @JvmOverloads constructor(
         }
 
         private fun cancelCurrentTask() {
+            mConsecutiveEmptyPages = 0
+            mHasFilteredItems = false
             mCurrentTaskId = mIdGenerator.nextId()
             mRefreshLayout!!.isRefreshing = false
             mBottomProgress!!.hide()
@@ -802,35 +1022,51 @@ class ContentLayout @JvmOverloads constructor(
                 )
                 onScrollToPosition(position)
             } else if (page == mStartPage - 1) {
+                mConsecutiveEmptyPages = 0
+                mHasFilteredItems = false
                 mRefreshLayout!!.isRefreshing = true
                 mBottomProgress!!.hide()
                 mCurrentTaskId = mIdGenerator.nextId()
                 mCurrentTaskType = TYPE_PRE_PAGE
                 mCurrentTaskPage = page
+                mLastRequestIndex = null
+                mLastRequestIsNext = false
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
             } else if (page == mEndPage) {
+                mConsecutiveEmptyPages = 0
+                mHasFilteredItems = false
                 mRefreshLayout!!.isRefreshing = false
                 mBottomProgress!!.show()
                 mCurrentTaskId = mIdGenerator.nextId()
                 mCurrentTaskType = TYPE_NEXT_PAGE
                 mCurrentTaskPage = page
+                mLastRequestIndex = null
+                mLastRequestIsNext = true
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
             } else {
+                mConsecutiveEmptyPages = 0
+                mHasFilteredItems = false
                 mRefreshLayout!!.isRefreshing = true
                 mBottomProgress!!.hide()
                 mCurrentTaskId = mIdGenerator.nextId()
                 mCurrentTaskType = TYPE_SOMEWHERE
                 mCurrentTaskPage = page
+                mLastRequestIndex = null
+                mLastRequestIsNext = true
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
             }
         }
 
         fun goTo(index: String?, isNext: Boolean) {
+            mConsecutiveEmptyPages = 0
+            mHasFilteredItems = false
             mRefreshLayout!!.isRefreshing = true
             mBottomProgress!!.hide()
             mCurrentTaskId = mIdGenerator.nextId()
             mCurrentTaskType = TYPE_SOMEWHERE
             mCurrentTaskPage = 0
+            mLastRequestIndex = index
+            mLastRequestIsNext = isNext
             getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, index, isNext)
         }
 
@@ -849,6 +1085,9 @@ class ContentLayout @JvmOverloads constructor(
             bundle.putInt(KEY_SHOWN_VIEW, shownView)
             bundle.putString(KEY_TIP, mTipView!!.text.toString())
             bundle.putBoolean("showing_empty", mShowingEmpty)
+            bundle.putBoolean(KEY_SHOWING_FILTERED_EMPTY, mShowingFilteredEmpty)
+            bundle.putBoolean(KEY_FILTERED_EMPTY_FORWARD, mFilteredEmptyForward)
+            bundle.putBoolean(KEY_HAS_FILTERED_ITEMS, mHasFilteredItems)
 
             // TODO It's a bad design
             if (mSavedDataId != IntIdGenerator.INVALID_ID) {
@@ -873,6 +1112,9 @@ class ContentLayout @JvmOverloads constructor(
             mViewTransition!!.showView(state.getInt(KEY_SHOWN_VIEW), false)
             mTipView!!.text = state.getString(KEY_TIP)
             mShowingEmpty = state.getBoolean("showing_empty")
+            mShowingFilteredEmpty = state.getBoolean(KEY_SHOWING_FILTERED_EMPTY)
+            mFilteredEmptyForward = state.getBoolean(KEY_FILTERED_EMPTY_FORWARD, true)
+            mHasFilteredItems = state.getBoolean(KEY_HAS_FILTERED_ITEMS)
             updateRetryButton()
             mSavedDataId = state.getInt(KEY_DATA)
             var newData: ArrayList<E>? = null
@@ -916,6 +1158,10 @@ class ContentLayout @JvmOverloads constructor(
             const val TYPE_REFRESH_PAGE = 6
             private val TAG = ContentHelper::class.java.simpleName
             private const val CHECK_DUPLICATE_RANGE = 50
+            private const val MAX_AUTO_SKIP_EMPTY_PAGES = 5
+            private const val KEY_SHOWING_FILTERED_EMPTY = "showing_filtered_empty"
+            private const val KEY_FILTERED_EMPTY_FORWARD = "filtered_empty_forward"
+            private const val KEY_HAS_FILTERED_ITEMS = "has_filtered_items"
             private const val KEY_SUPER = "super"
             private const val KEY_SHOWN_VIEW = "shown_view"
             private const val KEY_TIP = "tip"

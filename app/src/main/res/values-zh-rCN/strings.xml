@@ -785,6 +785,10 @@
     <string name="ui_change_theme">切换明暗主题</string>
     <string name="ui_search_help">搜索模式说明</string>
     <string name="ui_search_empty_help">没有找到匹配结果，请减少关键词或调整搜索筛选条件。</string>
+    <string name="ui_all_filtered_empty">所有匹配结果均已被本地过滤规则隐藏。</string>
+    <string name="ui_filtered_empty_has_more">当前连续多页结果均已被本地过滤规则隐藏，后面仍有更多结果。</string>
+    <string name="ui_empty_pages_has_more">当前连续多页无可见结果，后面仍有更多结果。</string>
+    <string name="ui_load_more">继续加载</string>
     <string name="ui_select_all">全选</string>
     <string name="ui_pin_download">置顶下载项</string>
     <string name="ui_move_to_folder">移动到分组</string>

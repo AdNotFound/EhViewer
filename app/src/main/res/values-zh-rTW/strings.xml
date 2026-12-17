@@ -744,6 +744,10 @@
     <string name="ui_change_theme">切換明暗主題</string>
     <string name="ui_search_help">搜尋模式說明</string>
     <string name="ui_search_empty_help">找不到符合的結果，請減少關鍵字或調整搜尋篩選條件。</string>
+    <string name="ui_all_filtered_empty">所有符合的結果均已被本地過濾規則隱藏。</string>
+    <string name="ui_filtered_empty_has_more">目前連續多頁結果均已被本地過濾規則隱藏，後面仍有更多結果。</string>
+    <string name="ui_empty_pages_has_more">目前連續多頁無可見結果，後面仍有更多結果。</string>
+    <string name="ui_load_more">繼續載入</string>
     <string name="ui_select_all">全選</string>
     <string name="ui_pin_download">置頂下載項目</string>
     <string name="ui_move_to_folder">移至分組</string>

@@ -180,7 +180,8 @@ object EhEngine {
         list: MutableList<GalleryInfo>,
         url: String,
         filter: Boolean,
-    ) {
+    ): Int {
+        val beforeFilterSize = list.size
         // Filter title and uploader
         if (filter) {
             list.removeAll { !sEhFilter.filterTitle(it) || !sEhFilter.filterUploader(it) }
@@ -211,13 +212,14 @@ object EhEngine {
                 !sEhFilter.filterUploader(it) || !sEhFilter.filterTag(it) || !sEhFilter.filterTagNamespace(it)
             }
         }
+        return if (filter) (beforeFilterSize - list.size).coerceAtLeast(0) else 0
     }
 
     suspend fun getGalleryList(url: String): GalleryListParser.Result {
         val referer = EhUrl.referer
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(GalleryListParser::parse)
-            .apply { fillGalleryList(galleryInfoList, url, true) }
+            .apply { filteredCount = fillGalleryList(galleryInfoList, url, true) }
     }
 
     suspend fun fillGalleryListByApi(
@@ -714,7 +716,7 @@ object EhEngine {
         return EhRequestBuilder(url, referer, origin)
             .post(builder.build())
             .executeAndParsingWith(GalleryListParser::parse)
-            .apply { fillGalleryList(galleryInfoList, url, true) }
+            .apply { filteredCount = fillGalleryList(galleryInfoList, url, true) }
     }
 
     suspend fun getGalleryPage(

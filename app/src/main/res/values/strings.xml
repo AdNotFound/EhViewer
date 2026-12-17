@@ -862,6 +862,10 @@
     <string name="ui_change_theme">Change color theme</string>
     <string name="ui_search_help">Search mode help</string>
     <string name="ui_search_empty_help">No matches. Try fewer keywords or adjust the search filters.</string>
+    <string name="ui_all_filtered_empty">All matching results were hidden by local filter rules.</string>
+    <string name="ui_filtered_empty_has_more">All results in the scanned pages were hidden by local filter rules, but more pages are available.</string>
+    <string name="ui_empty_pages_has_more">No visible results in the scanned pages, but more pages are available.</string>
+    <string name="ui_load_more">Load more</string>
     <string name="ui_select_all">Select all</string>
     <string name="ui_pin_download">Pin downloads to top</string>
     <string name="ui_move_to_folder">Move to folder</string>
