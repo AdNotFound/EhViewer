@@ -83,11 +83,16 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
     }
 
     override fun stop() {
-        cancel()
-        closeArchive()
-        pfd.close()
-        Log.d(DEBUG_TAG, "Close archive $uri successfully!")
-        super.stop()
+        try {
+            cancel()
+            closeArchive()
+            if (::pfd.isInitialized) {
+                runCatching { pfd.close() }
+            }
+            Log.d(DEBUG_TAG, "Close archive $uri successfully!")
+        } finally {
+            super.stop()
+        }
     }
 
     private val mJobMap = hashMapOf<Int, Job>()
