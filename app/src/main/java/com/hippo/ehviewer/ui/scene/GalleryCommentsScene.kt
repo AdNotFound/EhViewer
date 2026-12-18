@@ -480,7 +480,7 @@ class GalleryCommentsScene :
                 vote,
             )
             .setCallback(VoteCommentListener(context))
-        request.enqueue(this)
+        request.enqueue(activity)
     }
 
     @SuppressLint("InflateParams")
@@ -894,14 +894,12 @@ class GalleryCommentsScene :
     }
 
     private fun onVoteCommentSuccess(result: VoteCommentParser.Result) {
-        if (mAdapter == null || mGalleryDetail!!.comments == null || mGalleryDetail!!.comments!!.comments == null) {
-            return
-        }
+        val comments = mGalleryDetail?.comments?.comments ?: return
         var position = -1
         var i = 0
-        val n = mGalleryDetail!!.comments!!.comments!!.size
+        val n = comments.size
         while (i < n) {
-            val comment = mGalleryDetail!!.comments!!.comments!![i]
+            val comment = comments[i]
             if (comment.id == result.id) {
                 position = i
                 break
@@ -914,7 +912,7 @@ class GalleryCommentsScene :
         }
 
         // Update comment
-        val comment = mGalleryDetail!!.comments!!.comments!![position]
+        val comment = comments[position]
         comment.score = result.score
         if (result.expectVote > 0) {
             comment.voteUpEd = 0 != result.vote
@@ -923,9 +921,10 @@ class GalleryCommentsScene :
             comment.voteDownEd = 0 != result.vote
             comment.voteUpEd = false
         }
-        mAdapter!!.notifyItemChanged(position)
-
-        dispatchCommentListResult(mGalleryDetail!!.comments)
+        if (isAdded) {
+            mAdapter?.notifyItemChanged(position)
+            dispatchCommentListResult(mGalleryDetail!!.comments)
+        }
     }
 
     override fun onRefresh() {

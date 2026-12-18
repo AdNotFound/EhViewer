@@ -995,16 +995,17 @@ class FavoritesScene :
     }
 
     private fun onGetFavoritesSuccess(result: FavoritesParser.Result, taskId: Int) {
+        val cloudSum = result.countArray.sum()
+        Settings.putFavCloudCount(cloudSum)
+        if (!isAdded) {
+            return
+        }
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
             if (mFavCatArray != null) {
                 System.arraycopy(result.catArray, 0, mFavCatArray!!, 0, 10)
             }
             mFavCountArray = result.countArray
-            mFavCountSum = 0
-            for (i in 0..9) {
-                mFavCountSum += mFavCountArray!![i]
-            }
-            Settings.putFavCloudCount(mFavCountSum)
+            mFavCountSum = cloudSum
             updateSearchBar()
             mHelper!!.onGetPageData(taskId, 0, 0, result.prev, result.next, result.galleryInfoList)
             mDrawerAdapter?.notifyDataSetChanged()
@@ -1012,13 +1013,16 @@ class FavoritesScene :
     }
 
     private fun onGetFavoritesFailure(e: Exception, taskId: Int) {
+        if (!isAdded) {
+            return
+        }
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
             mHelper!!.onGetException(taskId, e)
         }
     }
 
     private fun onGetFavoritesLocal(keyword: String?, taskId: Int) {
-        if (mHelper == null || !mHelper!!.isCurrentTask(taskId) || view == null) {
+        if (!isAdded || mHelper == null || !mHelper!!.isCurrentTask(taskId) || view == null) {
             return
         }
         viewLifecycleOwner.lifecycleScope.launch {
@@ -1303,7 +1307,7 @@ class FavoritesScene :
                         ),
                     )
                     request.setArgs(gidArray, tokenArray, mModifyFavCat)
-                    request.enqueue(this@FavoritesScene)
+                    request.enqueue(activity)
                 } else {
                     var i = 0
                     val n = mModifyGiList.size
@@ -1332,7 +1336,7 @@ class FavoritesScene :
                         ),
                     )
                     request.setArgs(url, gidArray, mModifyFavCat)
-                    request.enqueue(this@FavoritesScene)
+                    request.enqueue(activity)
                 }
             } else if (mUrlBuilder!!.favCat == FavListUrlBuilder.FAV_CAT_LOCAL) {
                 val keyword = mUrlBuilder!!.keyword
