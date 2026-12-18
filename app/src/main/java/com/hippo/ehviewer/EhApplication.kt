@@ -47,6 +47,7 @@ import com.hippo.ehviewer.coil.limitConcurrency
 import com.hippo.ehviewer.dao.buildMainDB
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.memory.MemoryGovernor
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.ui.EhActivity
 import com.hippo.ehviewer.ui.keepNoMediaFileStatus
 import com.hippo.ehviewer.widget.SearchDatabase
@@ -155,6 +156,7 @@ class EhApplication :
             }
             launchIO {
                 ehDatabase
+                LocalFavoritesStore.warmAsync()
             }
             launchIO {
                 DownloadManager.isIdle

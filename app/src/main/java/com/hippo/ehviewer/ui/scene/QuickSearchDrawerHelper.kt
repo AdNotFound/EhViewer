@@ -24,16 +24,13 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.hippo.app.EditTextCheckBoxDialogBuilder
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.dao.QuickSearch
-import com.hippo.util.launchIO
-import com.hippo.util.withUIContext
+import com.hippo.ehviewer.store.QuickSearchStore
 import com.hippo.yorozuya.ViewUtils
 
 @SuppressLint("ClickableViewAccessibility")
@@ -58,7 +55,6 @@ class QuickSearchDrawerHolder(
 }
 
 class QuickSearchItemTouchHelperCallback(
-    private val lifecycleScope: LifecycleCoroutineScope,
     private val quickSearchList: () -> MutableList<QuickSearch>,
     private val adapter: RecyclerView.Adapter<*>,
     private val onDisabled: () -> Boolean = { false },
@@ -92,12 +88,13 @@ class QuickSearchItemTouchHelperCallback(
             return false
         }
         val list = quickSearchList()
+        if (fromPosition !in list.indices || toPosition !in list.indices) {
+            return false
+        }
         val item = list.removeAt(fromPosition)
         list.add(toPosition, item)
         adapter.notifyItemMoved(fromPosition, toPosition)
-        lifecycleScope.launchIO {
-            EhDB.moveQuickSearch(fromPosition, toPosition)
-        }
+        QuickSearchStore.move(fromPosition, toPosition)
         return true
     }
 
@@ -130,13 +127,11 @@ object QuickSearchDrawerHelper {
 
     fun showAddDialog(
         context: Context,
-        lifecycleScope: LifecycleCoroutineScope,
-        quickSearchList: MutableList<QuickSearch>,
+        quickSearchList: List<QuickSearch>,
         initialName: String?,
         nextSuffix: String?,
         showSaveProgress: Boolean = true,
         createQuickSearch: (name: String) -> QuickSearch,
-        onAdded: (index: Int) -> Unit,
     ) {
         val builder = EditTextCheckBoxDialogBuilder(
             context,
@@ -150,40 +145,26 @@ object QuickSearchDrawerHelper {
         builder.setPositiveButton(android.R.string.ok, null)
         val dialog = builder.show()
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            lifecycleScope.launchIO {
-                var text = builder.text.trim { it <= ' ' }
-                if (TextUtils.isEmpty(text)) {
-                    withUIContext {
-                        builder.setError(context.getString(R.string.name_is_empty))
-                    }
-                    return@launchIO
-                }
-                if (showSaveProgress) {
-                    val checked = builder.isChecked
-                    Settings.putQSSaveProgress(checked)
-                    if (checked && nextSuffix != null) {
-                        text += nextSuffix
-                    }
-                }
-                for ((_, name) in quickSearchList) {
-                    if (text == name) {
-                        withUIContext {
-                            builder.setError(context.getString(R.string.duplicate_name))
-                        }
-                        return@launchIO
-                    }
-                }
-                withUIContext {
-                    builder.setError(null)
-                }
-                dialog.dismiss()
-                val quickSearch = createQuickSearch(text)
-                quickSearchList.add(quickSearch)
-                EhDB.insertQuickSearch(quickSearch)
-                withUIContext {
-                    onAdded(quickSearchList.size - 1)
+            var text = builder.text.trim { it <= ' ' }
+            if (TextUtils.isEmpty(text)) {
+                builder.setError(context.getString(R.string.name_is_empty))
+                return@setOnClickListener
+            }
+            if (showSaveProgress) {
+                val checked = builder.isChecked
+                Settings.putQSSaveProgress(checked)
+                if (checked && nextSuffix != null) {
+                    text += nextSuffix
                 }
             }
+            if (quickSearchList.any { it.name == text }) {
+                builder.setError(context.getString(R.string.duplicate_name))
+                return@setOnClickListener
+            }
+            builder.setError(null)
+            dialog.dismiss()
+            val quickSearch = createQuickSearch(text)
+            QuickSearchStore.add(quickSearch)
         }
     }
 }

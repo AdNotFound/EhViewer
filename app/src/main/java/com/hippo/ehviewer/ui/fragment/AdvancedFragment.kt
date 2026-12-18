@@ -33,6 +33,7 @@ import com.hippo.ehviewer.AppConfig
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhDB
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.client.EhClient
@@ -385,7 +386,7 @@ class AdvancedFragment : BasePreferenceFragment() {
                             BaseScene.LENGTH_SHORT,
                         )
                         Log.d("LocalFavorites", "now backup page $status")
-                        EhDB.putLocalFavorites(result.galleryInfoList)
+                        LocalFavoritesStore.putAsync(result.galleryInfoList)
                         if (result.next != null) {
                             favIndex++
                             favListUrlBuilder.setIndex(result.next, true)

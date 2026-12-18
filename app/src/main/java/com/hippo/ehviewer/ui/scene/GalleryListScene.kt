@@ -67,7 +67,6 @@ import com.hippo.easyrecyclerview.FastScroller.OnDragHandlerListener
 import com.hippo.easyrecyclerview.LinearDividerItemDecoration
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhApplication.Companion.favouriteStatusRouter
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.FavouriteStatusRouter
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
@@ -90,6 +89,7 @@ import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
+import com.hippo.ehviewer.store.QuickSearchStore
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.ehviewer.ui.dialog.SelectItemWithIconAdapter
@@ -120,6 +120,7 @@ import com.hippo.yorozuya.MathUtils
 import com.hippo.yorozuya.SimpleAnimatorListener
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -217,7 +218,8 @@ class GalleryListScene :
         ) { result: Uri? -> mSearchLayout?.setImageUri(result) }
 
     private lateinit var mUrlBuilder: ListUrlBuilder
-    private lateinit var mQuickSearchList: MutableList<QuickSearch>
+    private var mQuickSearchList: MutableList<QuickSearch> = ArrayList()
+    private var mQuickSearchJob: Job? = null
     private var mRecyclerView: EasyRecyclerView? = null
     private var mAdapter: GalleryListAdapter? = null
     private var mHelper: GalleryListHelper? = null
@@ -563,7 +565,7 @@ class GalleryListScene :
         QuickSearchDrawerHelper.showTipDialog(context)
     }
 
-    private fun showAddQuickSearchDialog(adapter: QsDrawerAdapter) {
+    private fun showAddQuickSearchDialog() {
         val context = context
         if (null == context || null == mHelper) {
             return
@@ -592,16 +594,11 @@ class GalleryListScene :
 
         QuickSearchDrawerHelper.showAddDialog(
             context = context,
-            lifecycleScope = lifecycleScope,
             quickSearchList = mQuickSearchList,
             initialName = getSuitableTitleForUrlBuilder(context.resources, mUrlBuilder, false),
             nextSuffix = next,
             createQuickSearch = { name ->
                 mUrlBuilder.toQuickSearch().apply { this.name = name }
-            },
-            onAdded = { index ->
-                adapter.notifyItemInserted(index)
-                updateDrawerView(true)
             },
         )
     }
@@ -628,19 +625,31 @@ class GalleryListScene :
         qsDrawerAdapter.setHasStableIds(true)
         mItemTouchHelper = ItemTouchHelper(
             QuickSearchItemTouchHelperCallback(
-                lifecycleScope = lifecycleScope,
                 quickSearchList = { mQuickSearchList },
                 adapter = qsDrawerAdapter,
                 onDisabled = { mIsTopList },
             ),
         )
         mItemTouchHelper!!.attachToRecyclerView(recyclerView)
-        lifecycleScope.launchIO {
-            // DB Actions
-            mQuickSearchList = EhDB.allQuickSearch.toMutableList()
-            withUIContext {
-                recyclerView.adapter = qsDrawerAdapter
-                updateDrawerView(false)
+        mQuickSearchList = QuickSearchStore.items.value.toMutableList()
+        recyclerView.adapter = qsDrawerAdapter
+        updateDrawerView(false)
+        if (!mIsTopList) {
+            QuickSearchStore.loadIfNeeded()
+            mQuickSearchJob?.cancel()
+            mQuickSearchJob = lifecycleScope.launch {
+                QuickSearchStore.items.collect { list ->
+                    val sameOrder = mQuickSearchList.size == list.size &&
+                        mQuickSearchList.indices.all {
+                            mQuickSearchList[it].id == list[it].id &&
+                                mQuickSearchList[it].name == list[it].name
+                        }
+                    if (!sameOrder) {
+                        mQuickSearchList = list.toMutableList()
+                        qsDrawerAdapter.notifyDataSetChanged()
+                        updateDrawerView(false)
+                    }
+                }
             }
         }
         tip.setText(R.string.quick_search_tip)
@@ -648,12 +657,20 @@ class GalleryListScene :
         if (!mIsTopList) toolbar.inflateMenu(R.menu.drawer_gallery_list)
         toolbar.setOnMenuItemClickListener { item: MenuItem ->
             when (item.itemId) {
-                R.id.action_add -> showAddQuickSearchDialog(qsDrawerAdapter)
+                R.id.action_add -> showAddQuickSearchDialog()
                 R.id.action_help -> showQuickSearchTipDialog()
             }
             true
         }
         return view
+    }
+
+    override fun onDestroyDrawerView() {
+        super.onDestroyDrawerView()
+        mQuickSearchJob?.cancel()
+        mQuickSearchJob = null
+        mItemTouchHelper = null
+        mDrawerViewTransition = null
     }
 
     private fun checkDoubleClickExit(): Boolean {
@@ -1487,12 +1504,7 @@ class GalleryListScene :
                             override fun onMenuItemClick(item: MenuItem): Boolean {
                                 if (item.itemId == R.id.menu_qs_remove) {
                                     QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
-                                        mQuickSearchList.removeAt(index)
-                                        notifyItemRemoved(index)
-                                        updateDrawerView(true)
-                                        lifecycleScope.launchIO {
-                                            EhDB.deleteQuickSearch(quickSearch)
-                                        }
+                                        QuickSearchStore.delete(quickSearch)
                                     }
                                     return true
                                 }
@@ -1535,7 +1547,7 @@ class GalleryListScene :
             }
         }
 
-        override fun getItemId(position: Int): Long = if (mIsTopList) position.toLong() else mQuickSearchList[position].id!!
+        override fun getItemId(position: Int): Long = if (mIsTopList) position.toLong() else (mQuickSearchList[position].id ?: position.toLong())
 
         override fun getItemCount(): Int = if (mIsTopList) 4 else mQuickSearchList.size
     }
