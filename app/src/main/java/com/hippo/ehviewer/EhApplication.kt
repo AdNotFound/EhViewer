@@ -50,6 +50,8 @@ import com.hippo.ehviewer.memory.MemoryGovernor
 import com.hippo.ehviewer.ui.EhActivity
 import com.hippo.ehviewer.ui.keepNoMediaFileStatus
 import com.hippo.ehviewer.widget.SearchDatabase
+import com.hippo.glview.image.GLTexturePool
+import com.hippo.glview.image.ImageTexture
 import com.hippo.scene.SceneApplication
 import com.hippo.util.ReadableTime
 import com.hippo.util.isAtLeastP
@@ -129,11 +131,19 @@ class EhApplication :
         AppConfig.initialize(this)
         AppCompatDelegate.setDefaultNightMode(Settings.theme)
         MemoryGovernor.install(this)
+        val isLowRamDevice = MemoryGovernor.snapshot().isLowRamDevice
         MemoryGovernor.manage { budget ->
             if (budget.evictTransientCaches) {
                 galleryDetailCache.evictAll()
                 mCoilImageLoader?.memoryCache?.clear()
             }
+            ImageTexture.updateTilePoolBudget(
+                GLTexturePool.computePoolBudgetBytes(
+                    pressure = budget.pressure,
+                    galleryImageBytes = budget.galleryImageBytes,
+                    isLowRamDevice = isLowRamDevice,
+                ),
+            )
         }
 
         launchIO {

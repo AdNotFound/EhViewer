@@ -44,6 +44,7 @@ import com.hippo.glview.glrenderer.GLES11Canvas;
 import com.hippo.glview.glrenderer.GLES20Canvas;
 import com.hippo.image.AnimatedFrameRenderer;
 import com.hippo.glview.glrenderer.UploadedTexture;
+import com.hippo.glview.image.ImageTexture;
 import com.hippo.glview.util.GalleryUtils;
 import com.hippo.glview.view.TopStripSampling.SampleRegion;
 import com.hippo.yorozuya.AssertUtils;
@@ -356,6 +357,9 @@ public class GLRootView extends GLSurfaceView
             }
             mContentView.detachFromRoot();
             BasicTexture.yieldAllTextures();
+            if (content == null) {
+                ImageTexture.drainTilePool();
+            }
         }
         mContentView = content;
         if (content != null) {
@@ -680,6 +684,7 @@ public class GLRootView extends GLSurfaceView
     protected void onDetachedFromWindow() {
         cancelPendingTopStripSample();
         unfreeze();
+        ImageTexture.drainTilePool();
         super.onDetachedFromWindow();
     }
 
@@ -728,6 +733,7 @@ public class GLRootView extends GLSurfaceView
             } finally {
                 mRenderLock.unlock();
             }
+            ImageTexture.onGLContextLost();
 
             if (DEBUG_FPS) {
                 setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);

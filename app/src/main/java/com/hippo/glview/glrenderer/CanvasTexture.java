@@ -42,9 +42,7 @@ abstract class CanvasTexture extends UploadedTexture {
 
     @Override
     protected void onFreeBitmap(Bitmap bitmap) {
-        if (!inFinalizer()) {
-            bitmap.recycle();
-        }
+        bitmap.recycle();
     }
 
     abstract protected void onDraw(Canvas canvas, Bitmap backing);
