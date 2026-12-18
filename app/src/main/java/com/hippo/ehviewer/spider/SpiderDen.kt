@@ -41,12 +41,22 @@ import okio.buffer
 import okio.sink
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import com.hippo.ehviewer.EhApplication.Companion.imageCache as sCache
 
 class SpiderDen(private val mGalleryInfo: GalleryInfo) {
     private val fileHashRegex = Regex("/h/([0-9a-f]{40})")
     private val mGid = mGalleryInfo.gid
+    private val downloadDirIndex = DownloadDirIndex()
+
+    @Volatile
     var downloadDir: UniFile? = null
+        set(value) {
+            if (field !== value) {
+                field = value
+                downloadDirIndex.invalidate()
+            }
+        }
 
     @Volatile
     @SpiderQueen.Mode
@@ -67,7 +77,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
 
     private fun containInDownloadDir(index: Int): Boolean {
         val dir = downloadDir ?: return false
-        return findImageFile(dir, index) != null
+        return downloadDirIndex.find(dir, index) != null
     }
 
     private fun copyFromCacheToDownloadDir(index: Int, skip: Boolean): Boolean {
@@ -85,6 +95,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                 // Copy from cache to download dir
                 val file = dir.createFile(perFilename(index, extension)) ?: return false
                 UniFile.fromFile(data.toFile())!! sendTo file
+                downloadDirIndex.put(dir, index, file, extension)
             }
         }.getOrElse {
             it.printStackTrace()
@@ -99,6 +110,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             val extension = oldFile.name.let { name -> FileUtils.getExtensionFromFilename(name) }
             val file = dir.createFile(perFilename(index, ".$extension")) ?: return false
             oldFile sendTo file
+            extension?.let { downloadDirIndex.put(dir, index, file, ".$it") }
             true
         }.getOrElse {
             it.printStackTrace()
@@ -125,14 +137,24 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         return sCache.remove(key)
     }
 
-    private fun removeFromDownloadDir(index: Int): Boolean = downloadDir?.let { findImageFile(it, index)?.delete() } == true
+    private fun removeFromDownloadDir(index: Int): Boolean {
+        val dir = downloadDir ?: return false
+        val file = downloadDirIndex.find(dir, index)?.file ?: return false
+        val deleted = file.delete()
+        if (deleted || !file.exists()) {
+            downloadDirIndex.remove(dir, index, file)
+        }
+        return deleted
+    }
 
     fun remove(index: Int): Boolean = removeFromCache(index) or removeFromDownloadDir(index)
 
     private fun findDownloadFileForIndex(index: Int, extension: String): UniFile? {
         val dir = downloadDir ?: return null
         val ext = fixExtension(".$extension")
-        return dir.createFile(perFilename(index, ext))
+        return dir.createFile(perFilename(index, ext))?.also { file ->
+            downloadDirIndex.put(dir, index, file, ext)
+        }
     }
 
     @Throws(IOException::class)
@@ -218,7 +240,8 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         }
 
         findDownloadFileForIndex(index, extension)?.runSuspendCatching {
-            return doSave(this) == length
+            val received = doSave(this)
+            return length < 0 || received == length
         }?.onFailure {
             it.printStackTrace()
             return false
@@ -228,16 +251,13 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         if (mode == SpiderQueen.MODE_READ) {
             val key = getImageKey(mGid, index)
             var received: Long = 0
-            runSuspendCatching {
+            val success = runSuspendCatching {
                 sCache.edit(key) {
                     metadata.toFile().writeText(extension)
                     received = doSave(UniFile.fromFile(data.toFile())!!)
                 }
-            }.onFailure {
-                it.printStackTrace()
-            }.onSuccess {
-                return length < 0 || received == length
-            }
+            }.getOrDefault(false)
+            if (success) return length < 0 || received == length
         }
 
         return false
@@ -258,9 +278,14 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         }
 
         // Read from download dir
+        val dir = downloadDir ?: return false
+        val cached = downloadDirIndex.find(dir, index)?.file ?: return false
         runCatching {
-            findImageFile(downloadDir!!, index)!! sendTo file
+            cached sendTo file
         }.onFailure {
+            if (!cached.exists()) {
+                downloadDirIndex.remove(dir, index, cached)
+            }
             it.printStackTrace()
             return false
         }.onSuccess {
@@ -272,8 +297,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
     fun getExtension(index: Int): String? {
         val key = getImageKey(mGid, index)
         return sCache.openSnapshot(key)?.use { it.metadata.toFile().readText() }
-            ?: downloadDir?.let { findImageFile(it, index) }
-                ?.name.let { FileUtils.getExtensionFromFilename(it) }
+            ?: downloadDir?.let { downloadDirIndex.find(it, index)?.extension }
     }
 
     fun getImageSource(index: Int): UniFileSource? {
@@ -287,10 +311,163 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             }
         }
         val dir = downloadDir ?: return null
-        val source = findImageFile(dir, index) ?: return null
+        val source = downloadDirIndex.find(dir, index)?.file ?: return null
         return object : UniFileSource {
             override val source = source
             override fun close() {}
+        }
+    }
+
+    private class IndexedFile(
+        val file: UniFile,
+        val extension: String?,
+        val rank: Int,
+    )
+
+    private class ParsedIndexedFile(
+        val index: Int,
+        val entry: IndexedFile,
+    )
+
+    private class DirIndexSnapshot(
+        val dir: UniFile,
+        val files: ConcurrentHashMap<Int, IndexedFile>,
+    )
+
+    /**
+     * Thread-safe lazy index of image files inside [downloadDir].
+     *
+     * Avoids repeated per-extension `UniFile.findFile()` SAF Binder IPCs by indexing
+     * `dir.listFiles()` once into a [ConcurrentHashMap] keyed by 0-based page index.
+     * Filenames are extracted from `file.uri.path` rather than `file.name` so indexing
+     * does not trigger a per-file `DocumentsContractApi19.getName()` Binder IPC on SAF.
+     *
+     * Stale-handle trade-off: cached lookups do not call `UniFile.exists()` (which is a
+     * SAF Binder IPC on `TreeDocumentFile`). External deletions are handled on read/delete
+     * failure paths by evicting the stale entry only when `!file.exists()`.
+     */
+    private class DownloadDirIndex {
+        private sealed class PendingMutation {
+            class Put(val entry: IndexedFile) : PendingMutation()
+            class Remove(val expected: UniFile?) : PendingMutation()
+        }
+
+        private val buildLock = Any()
+        private val stateLock = Any()
+        private var dirGeneration = 0L
+        private var pendingDir: UniFile? = null
+        private val pendingMutations = HashMap<Int, PendingMutation>()
+
+        @Volatile
+        private var snapshot: DirIndexSnapshot? = null
+
+        fun invalidate() {
+            synchronized(stateLock) {
+                dirGeneration++
+                snapshot = null
+                pendingDir = null
+                pendingMutations.clear()
+            }
+        }
+
+        fun find(dir: UniFile, index: Int): IndexedFile? {
+            val current = getOrBuild(dir)
+            if (current != null) {
+                return current.files[index]
+            }
+            val file = findImageFile(dir, index) ?: return null
+            val ext = FileUtils.getExtensionFromFilename(extractFilename(file))
+            return IndexedFile(file, ext, ext?.let { extensionRank(".$it") } ?: Int.MAX_VALUE)
+        }
+
+        fun put(dir: UniFile, index: Int, file: UniFile, extensionWithDot: String) {
+            val rank = extensionRank(extensionWithDot)
+            if (rank < 0) return
+            val entry = IndexedFile(file, extensionWithDot.substring(1), rank)
+            synchronized(stateLock) {
+                val current = snapshot
+                if (current != null) {
+                    if (current.dir === dir) {
+                        current.files[index] = entry
+                    }
+                } else if (pendingDir == null || pendingDir === dir) {
+                    pendingDir = dir
+                    pendingMutations[index] = PendingMutation.Put(entry)
+                }
+            }
+        }
+
+        fun remove(dir: UniFile, index: Int, expected: UniFile? = null) {
+            synchronized(stateLock) {
+                val current = snapshot
+                if (current != null) {
+                    if (current.dir === dir) {
+                        val existing = current.files[index]
+                        if (existing != null && (expected == null || existing.file === expected)) {
+                            current.files.remove(index, existing)
+                        }
+                    }
+                } else if (pendingDir == null || pendingDir === dir) {
+                    pendingDir = dir
+                    val existingPending = pendingMutations[index]
+                    if (existingPending is PendingMutation.Put) {
+                        if (expected == null || existingPending.entry.file === expected) {
+                            pendingMutations[index] = PendingMutation.Remove(expected)
+                        }
+                    } else {
+                        pendingMutations[index] = PendingMutation.Remove(expected)
+                    }
+                }
+            }
+        }
+
+        private fun getOrBuild(dir: UniFile): DirIndexSnapshot? {
+            snapshot?.let { current ->
+                if (current.dir === dir) return current
+            }
+            return synchronized(buildLock) {
+                snapshot?.let { current ->
+                    if (current.dir === dir) return@synchronized current
+                }
+                val gen = synchronized(stateLock) {
+                    if (pendingDir !== dir) {
+                        pendingDir = dir
+                        pendingMutations.clear()
+                    }
+                    dirGeneration
+                }
+                val listed = dir.listFiles() ?: return@synchronized null
+                val map = ConcurrentHashMap<Int, IndexedFile>(listed.size)
+                for (file in listed) {
+                    val parsed = parseIndexedFile(file) ?: continue
+                    val existing = map[parsed.index]
+                    if (existing == null || parsed.entry.rank < existing.rank) {
+                        map[parsed.index] = parsed.entry
+                    }
+                }
+                val built = DirIndexSnapshot(dir, map)
+                synchronized(stateLock) {
+                    if (dirGeneration == gen) {
+                        if (pendingDir === dir) {
+                            for ((index, mutation) in pendingMutations) {
+                                when (mutation) {
+                                    is PendingMutation.Put -> map[index] = mutation.entry
+                                    is PendingMutation.Remove -> {
+                                        val existing = map[index]
+                                        if (existing != null && (mutation.expected == null || existing.file === mutation.expected || existing.file.uri == mutation.expected.uri)) {
+                                            map.remove(index, existing)
+                                        }
+                                    }
+                                }
+                            }
+                            pendingMutations.clear()
+                            pendingDir = null
+                        }
+                        snapshot = built
+                    }
+                }
+                built
+            }
         }
     }
 
@@ -303,6 +480,41 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
          */
         private fun fixExtension(extension: String): String = extension.takeIf { SUPPORT_IMAGE_EXTENSIONS.contains(it) }
             ?: SUPPORT_IMAGE_EXTENSIONS[0]
+
+        private fun extractFilename(file: UniFile): String? {
+            val path = file.uri.path ?: return file.name
+            val slash = path.lastIndexOf('/')
+            return if (slash >= 0 && slash < path.length - 1) path.substring(slash + 1) else file.name
+        }
+
+        private fun extensionRank(extensionWithDot: String): Int {
+            val exact = COMPAT_IMAGE_EXTENSIONS.indexOf(extensionWithDot)
+            if (exact >= 0) return exact * 2
+            val lower = COMPAT_IMAGE_EXTENSIONS.indexOf(extensionWithDot.lowercase(Locale.US))
+            return if (lower >= 0) lower * 2 + 1 else -1
+        }
+
+        private fun parseIndexedFile(file: UniFile): ParsedIndexedFile? {
+            val filename = extractFilename(file) ?: return null
+            val dot = filename.indexOf('.')
+            if (dot < 8) return null
+            if (dot > 8 && filename[0] == '0') return null
+            var pageNumber = 0L
+            for (i in 0 until dot) {
+                val c = filename[i]
+                if (c !in '0'..'9') return null
+                pageNumber = pageNumber * 10L + (c - '0')
+                if (pageNumber > Int.MAX_VALUE) return null
+            }
+            if (pageNumber <= 0L) return null
+            val extWithDot = filename.substring(dot)
+            val rank = extensionRank(extWithDot)
+            if (rank < 0) return null
+            return ParsedIndexedFile(
+                index = (pageNumber - 1L).toInt(),
+                entry = IndexedFile(file, extWithDot.substring(1), rank),
+            )
+        }
 
         fun findImageFile(dir: UniFile, index: Int): UniFile? = COMPAT_IMAGE_EXTENSIONS.firstNotNullOfOrNull { dir.findFile(perFilename(index, it)) }
 
