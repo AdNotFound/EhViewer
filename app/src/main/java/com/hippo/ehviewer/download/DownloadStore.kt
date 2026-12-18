@@ -17,18 +17,11 @@
  */
 package com.hippo.ehviewer.download
 
-import android.util.Log
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.dao.DownloadDirname
 import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.dao.DownloadLabel
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import com.hippo.ehviewer.store.SerialDbWriteQueue
 
 data class DownloadInfoSnapshot(
     val gid: Long,
@@ -104,138 +97,70 @@ data class DownloadLabelSnapshot(
     }
 }
 
-interface DownloadStoreAdapter {
-    fun upsertDownloads(items: List<DownloadInfoSnapshot>)
-    fun deleteDownloads(gids: List<Long>, removeDirnames: Boolean)
-    fun putDownloadDirname(gid: Long, dirname: String?)
-    fun removeDownloadDirnames(gids: List<Long>)
-    fun addLabel(label: DownloadLabelSnapshot)
-    fun updateLabels(labels: List<DownloadLabelSnapshot>)
-    fun renameLabel(from: String, to: String)
-    fun deleteLabel(label: String)
-    fun putHistory(item: DownloadInfoSnapshot)
-}
-
-object RoomDownloadStoreAdapter : DownloadStoreAdapter {
-    private const val SQLITE_BIND_CHUNK_SIZE = 500
-
-    override fun upsertDownloads(items: List<DownloadInfoSnapshot>) {
-        if (items.isEmpty()) return
-        EhDB.withDbTransaction { db ->
-            db.downloadsDao().upsert(items.map { it.toDownloadInfo() })
-        }
-    }
-
-    override fun deleteDownloads(gids: List<Long>, removeDirnames: Boolean) {
-        if (gids.isEmpty()) return
-        EhDB.withDbTransaction { db ->
-            val downloadsDao = db.downloadsDao()
-            val dirnameDao = if (removeDirnames) db.downloadDirnameDao() else null
-            gids.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-                downloadsDao.deleteByGids(chunk)
-                dirnameDao?.deleteByGids(chunk)
-            }
-        }
-    }
-
-    override fun putDownloadDirname(gid: Long, dirname: String?) {
-        EhDB.withDbTransaction { db ->
-            db.downloadDirnameDao().upsert(DownloadDirname(gid, dirname))
-        }
-    }
-
-    override fun removeDownloadDirnames(gids: List<Long>) {
-        if (gids.isEmpty()) return
-        EhDB.withDbTransaction { db ->
-            val dirnameDao = db.downloadDirnameDao()
-            gids.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
-                dirnameDao.deleteByGids(chunk)
-            }
-        }
-    }
-
-    override fun addLabel(label: DownloadLabelSnapshot) {
-        EhDB.withDbTransaction { db ->
-            db.downloadLabelDao().insert(label.toDownloadLabel())
-        }
-    }
-
-    override fun updateLabels(labels: List<DownloadLabelSnapshot>) {
-        if (labels.isEmpty()) return
-        EhDB.withDbTransaction { db ->
-            val labelDao = db.downloadLabelDao()
-            labels.forEach { snapshot ->
-                labelDao.updateTimeByLabel(snapshot.label, snapshot.time)
-            }
-        }
-    }
-
-    override fun renameLabel(from: String, to: String) {
-        EhDB.withDbTransaction { db ->
-            db.downloadLabelDao().renameLabel(from, to)
-            db.downloadsDao().renameLabel(from, to)
-        }
-    }
-
-    override fun deleteLabel(label: String) {
-        EhDB.withDbTransaction { db ->
-            db.downloadLabelDao().deleteByLabel(label)
-            db.downloadsDao().clearLabel(label)
-        }
-    }
-
-    override fun putHistory(item: DownloadInfoSnapshot) {
-        EhDB.putHistoryInfo(item.toDownloadInfo())
-    }
-}
-
 class DownloadStore(
-    private val adapter: DownloadStoreAdapter = RoomDownloadStoreAdapter,
-    dispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val queue: SerialDbWriteQueue = SerialDbWriteQueue(TAG),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-
     fun upsertDownload(item: DownloadInfo) {
         val snapshot = DownloadInfoSnapshot.from(item)
-        enqueue("upsertDownloads") {
-            adapter.upsertDownloads(listOf(snapshot))
+        queue.enqueue("upsertDownloads") {
+            EhDB.withDbTransaction { db ->
+                db.downloadsDao().upsert(listOf(snapshot.toDownloadInfo()))
+            }
         }
     }
 
     fun upsertDownloads(items: List<DownloadInfo>) {
         if (items.isEmpty()) return
         val snapshots = items.map { DownloadInfoSnapshot.from(it) }
-        enqueue("upsertDownloads") {
-            adapter.upsertDownloads(snapshots)
+        queue.enqueue("upsertDownloads") {
+            EhDB.withDbTransaction { db ->
+                db.downloadsDao().upsert(snapshots.map { it.toDownloadInfo() })
+            }
         }
     }
 
     fun deleteDownloads(gids: List<Long>, removeDirnames: Boolean) {
         if (gids.isEmpty()) return
         val gidCopy = gids.toList()
-        enqueue("deleteDownloads") {
-            adapter.deleteDownloads(gidCopy, removeDirnames)
+        queue.enqueue("deleteDownloads") {
+            EhDB.withDbTransaction { db ->
+                val downloadsDao = db.downloadsDao()
+                val dirnameDao = if (removeDirnames) db.downloadDirnameDao() else null
+                gidCopy.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                    downloadsDao.deleteByGids(chunk)
+                    dirnameDao?.deleteByGids(chunk)
+                }
+            }
         }
     }
 
     fun putDownloadDirname(gid: Long, dirname: String?) {
-        enqueue("putDownloadDirname") {
-            adapter.putDownloadDirname(gid, dirname)
+        queue.enqueue("putDownloadDirname") {
+            EhDB.withDbTransaction { db ->
+                db.downloadDirnameDao().upsert(DownloadDirname(gid, dirname))
+            }
         }
     }
 
     fun removeDownloadDirnames(gids: List<Long>) {
         if (gids.isEmpty()) return
         val gidCopy = gids.toList()
-        enqueue("removeDownloadDirnames") {
-            adapter.removeDownloadDirnames(gidCopy)
+        queue.enqueue("removeDownloadDirnames") {
+            EhDB.withDbTransaction { db ->
+                val dirnameDao = db.downloadDirnameDao()
+                gidCopy.chunked(SQLITE_BIND_CHUNK_SIZE).forEach { chunk ->
+                    dirnameDao.deleteByGids(chunk)
+                }
+            }
         }
     }
 
     fun addLabel(label: DownloadLabel) {
         val snapshot = DownloadLabelSnapshot.from(label) ?: return
-        enqueue("addLabel") {
-            adapter.addLabel(snapshot)
+        queue.enqueue("addLabel") {
+            EhDB.withDbTransaction { db ->
+                db.downloadLabelDao().insert(snapshot.toDownloadLabel())
+            }
         }
     }
 
@@ -243,53 +168,46 @@ class DownloadStore(
         if (labels.isEmpty()) return
         val snapshots = labels.mapNotNull { DownloadLabelSnapshot.from(it) }
         if (snapshots.isEmpty()) return
-        enqueue("updateLabels") {
-            adapter.updateLabels(snapshots)
+        queue.enqueue("updateLabels") {
+            EhDB.withDbTransaction { db ->
+                val labelDao = db.downloadLabelDao()
+                snapshots.forEach { snapshot ->
+                    labelDao.updateTimeByLabel(snapshot.label, snapshot.time)
+                }
+            }
         }
     }
 
     fun renameLabel(from: String, to: String) {
-        enqueue("renameLabel") {
-            adapter.renameLabel(from, to)
+        queue.enqueue("renameLabel") {
+            EhDB.withDbTransaction { db ->
+                db.downloadLabelDao().renameLabel(from, to)
+                db.downloadsDao().renameLabel(from, to)
+            }
         }
     }
 
     fun deleteLabel(label: String) {
-        enqueue("deleteLabel") {
-            adapter.deleteLabel(label)
+        queue.enqueue("deleteLabel") {
+            EhDB.withDbTransaction { db ->
+                db.downloadLabelDao().deleteByLabel(label)
+                db.downloadsDao().clearLabel(label)
+            }
         }
     }
 
     fun putHistory(info: DownloadInfo) {
         val snapshot = DownloadInfoSnapshot.from(info)
-        enqueue("putHistory") {
-            adapter.putHistory(snapshot)
+        queue.enqueue("putHistory") {
+            EhDB.putHistoryInfo(snapshot.toDownloadInfo())
         }
     }
 
-    fun flushBlocking(timeoutMs: Long = DEFAULT_FLUSH_TIMEOUT_MS): Boolean {
-        val latch = CountDownLatch(1)
-        scope.launch {
-            latch.countDown()
-        }
-        return try {
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            false
-        }
-    }
-
-    private fun enqueue(opName: String, block: () -> Unit) {
-        scope.launch {
-            runCatching(block).onFailure {
-                Log.e(TAG, "DownloadStore operation failed: $opName", it)
-            }
-        }
-    }
+    fun flushBlocking(timeoutMs: Long = DEFAULT_FLUSH_TIMEOUT_MS): Boolean = queue.flushBlocking(timeoutMs)
 
     companion object {
         private const val TAG = "DownloadStore"
-        const val DEFAULT_FLUSH_TIMEOUT_MS = 10_000L
+        private const val SQLITE_BIND_CHUNK_SIZE = 500
+        const val DEFAULT_FLUSH_TIMEOUT_MS = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS
     }
 }

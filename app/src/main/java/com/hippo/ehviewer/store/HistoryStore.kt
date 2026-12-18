@@ -20,68 +20,33 @@ package com.hippo.ehviewer.store
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.dao.HistoryInfo
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 object HistoryStore {
-    private sealed interface Op {
-        class Record(val info: HistoryInfo) : Op
-        class UpdateSlot(val gid: Long, val slot: Int) : Op
-        class UpdateSlots(val gids: LongArray, val slot: Int) : Op
-        class Flush(val latch: CountDownLatch) : Op
-    }
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val ops = Channel<Op>(Channel.UNLIMITED)
-
-    init {
-        scope.launch {
-            for (op in ops) {
-                when (op) {
-                    is Op.Flush -> op.latch.countDown()
-                    else -> runCatching {
-                        when (op) {
-                            is Op.Record -> EhDB.upsertHistoryInfo(op.info)
-                            is Op.UpdateSlot -> EhDB.updateHistoryFavSlot(op.gid, op.slot)
-                            is Op.UpdateSlots -> EhDB.updateHistoryFavSlots(op.gids, op.slot)
-                            is Op.Flush -> Unit
-                        }
-                    }.onFailure {
-                        it.printStackTrace()
-                    }
-                }
-            }
-        }
-    }
+    private val queue = SerialDbWriteQueue("HistoryStore")
 
     fun recordHistory(info: GalleryInfo) {
         val snapshot = HistoryInfo(info).apply {
             time = System.currentTimeMillis()
         }
-        ops.trySend(Op.Record(snapshot))
+        queue.enqueue("recordHistory") {
+            EhDB.upsertHistoryInfo(snapshot)
+        }
     }
 
     fun updateFavoriteSlot(gid: Long, slot: Int) {
-        ops.trySend(Op.UpdateSlot(gid, slot))
+        queue.enqueue("updateFavoriteSlot") {
+            EhDB.updateHistoryFavSlot(gid, slot)
+        }
     }
 
     fun updateFavoriteSlots(gids: LongArray, slot: Int) {
-        if (gids.isEmpty()) {
-            return
+        if (gids.isEmpty()) return
+        val gidsCopy = gids.copyOf()
+        queue.enqueue("updateFavoriteSlots") {
+            EhDB.updateHistoryFavSlots(gidsCopy, slot)
         }
-        ops.trySend(Op.UpdateSlots(gids.copyOf(), slot))
     }
 
-    fun flushBlocking(timeoutMs: Long = 10_000L): Boolean {
-        val latch = CountDownLatch(1)
-        ops.trySend(Op.Flush(latch))
-        return runCatching {
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        }.getOrDefault(false)
-    }
+    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean =
+        queue.flushBlocking(timeoutMs)
 }
