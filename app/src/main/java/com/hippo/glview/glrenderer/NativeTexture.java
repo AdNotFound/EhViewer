@@ -17,24 +17,13 @@
 package com.hippo.glview.glrenderer;
 
 import android.opengl.GLES20;
-import android.util.Log;
 
 import javax.microedition.khronos.opengles.GL11;
 
 public abstract class NativeTexture extends BasicTexture {
-    private static final String TAG = NativeTexture.class.getSimpleName();
-
     private boolean mContentValid = true;
 
     private boolean mOpaque = true;
-
-    public static void checkError() {
-        int error = GLES20.glGetError();
-        if (error != 0) {
-            Throwable t = new Throwable();
-            Log.e(TAG, "GL error: " + error, t);
-        }
-    }
 
     public void invalidateContent() {
         mContentValid = false;
@@ -51,9 +40,9 @@ public abstract class NativeTexture extends BasicTexture {
 
         // Call glTexImage2D
         GLES20.glBindTexture(getTarget(), mId);
-        checkError();
+        GLES20Canvas.checkError();
         texImage(true);
-        checkError();
+        GLES20Canvas.checkError();
 
         setAssociatedCanvas(canvas);
         mState = STATE_LOADED;
@@ -66,9 +55,9 @@ public abstract class NativeTexture extends BasicTexture {
         } else if (!mContentValid) {
             // Call glTexSubImage2D
             GLES20.glBindTexture(getTarget(), mId);
-            checkError();
+            GLES20Canvas.checkError();
             texImage(false);
-            checkError();
+            GLES20Canvas.checkError();
             mContentValid = true;
         }
     }

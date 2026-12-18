@@ -25,6 +25,7 @@ import android.opengl.GLUtils;
 import android.opengl.Matrix;
 import android.util.Log;
 
+import com.hippo.ehviewer.BuildConfig;
 import com.hippo.yorozuya.MathUtils;
 import com.hippo.yorozuya.collect.IntList;
 
@@ -319,6 +320,7 @@ public class GLES20Canvas implements GLCanvas {
     }
 
     public static void checkError() {
+        if (!BuildConfig.DEBUG) return;
         int error = GLES20.glGetError();
         if (error != 0) {
             Throwable t = new Throwable();
