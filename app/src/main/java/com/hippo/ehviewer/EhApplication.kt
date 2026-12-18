@@ -16,7 +16,6 @@
 package com.hippo.ehviewer
 
 import android.app.Activity
-import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.StrictMode
 import android.text.method.LinkMovementMethod
@@ -50,6 +49,7 @@ import com.hippo.ehviewer.coil.MergeInterceptor
 import com.hippo.ehviewer.coil.limitConcurrency
 import com.hippo.ehviewer.dao.buildMainDB
 import com.hippo.ehviewer.download.DownloadManager
+import com.hippo.ehviewer.memory.MemoryGovernor
 import com.hippo.ehviewer.ui.EhActivity
 import com.hippo.ehviewer.ui.keepNoMediaFileStatus
 import com.hippo.ehviewer.widget.SearchDatabase
@@ -97,6 +97,9 @@ class EhApplication :
     SceneApplication(),
     SingletonImageLoader.Factory {
     private val mActivityList = ArrayList<Activity>()
+
+    @Volatile
+    private var mCoilImageLoader: ImageLoader? = null
     val topActivity: EhActivity?
         get() = if (mActivityList.isNotEmpty()) {
             mActivityList[mActivityList.size - 1] as EhActivity
@@ -128,6 +131,13 @@ class EhApplication :
         ReadableTime.initialize(this)
         AppConfig.initialize(this)
         AppCompatDelegate.setDefaultNightMode(Settings.theme)
+        MemoryGovernor.install(this)
+        MemoryGovernor.manage { budget ->
+            if (budget.evictTransientCaches) {
+                galleryDetailCache.evictAll()
+                mCoilImageLoader?.memoryCache?.clear()
+            }
+        }
 
         launchIO {
             launchIO {
@@ -212,13 +222,6 @@ class EhApplication :
         }
     }
 
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            galleryDetailCache.evictAll()
-        }
-    }
-
     fun registerActivity(activity: Activity) {
         mActivityList.add(activity)
     }
@@ -249,7 +252,7 @@ class EhApplication :
         crossfade(300)
         diskCache(thumbCache)
         if (BuildConfig.DEBUG) logger(DebugLogger())
-    }.build()
+    }.build().also { mCoilImageLoader = it }
 
     companion object {
         lateinit var application: EhApplication

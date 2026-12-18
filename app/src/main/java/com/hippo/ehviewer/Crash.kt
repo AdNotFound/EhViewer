@@ -17,9 +17,9 @@ package com.hippo.ehviewer
 
 import android.os.Build
 import android.os.Debug
+import com.hippo.ehviewer.memory.MemoryGovernor
 import com.hippo.util.ReadableTime
 import com.hippo.yorozuya.FileUtils
-import com.hippo.yorozuya.OSUtils
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
@@ -28,6 +28,12 @@ private fun joinIfStringArray(any: Any?): String = if (any is Array<*>) any.join
 
 private fun collectClassStaticInfo(clazz: Class<*>): String = clazz.declaredFields.joinToString("\n") {
     "${it.name}=${joinIfStringArray(it.get(null))}"
+}
+
+private fun formatBytesOrUnknown(bytes: Long): String = if (bytes >= 0L) {
+    FileUtils.humanReadableByteCount(bytes, false)
+} else {
+    "unknown"
 }
 
 object Crash {
@@ -49,18 +55,22 @@ object Crash {
         fw.write("======== DeviceInfo ========\n")
         fw.write("${collectClassStaticInfo(Build::class.java)}\n")
         fw.write("${collectClassStaticInfo(Build.VERSION::class.java)}\n")
-        fw.write("MEMORY=")
-        fw.write(FileUtils.humanReadableByteCount(OSUtils.getAppAllocatedMemory(), false))
-        fw.write("\n")
-        fw.write("MEMORY_NATIVE=")
-        fw.write(FileUtils.humanReadableByteCount(Debug.getNativeHeapAllocatedSize(), false))
-        fw.write("\n")
-        fw.write("MEMORY_MAX=")
-        fw.write(FileUtils.humanReadableByteCount(OSUtils.getAppMaxMemory(), false))
-        fw.write("\n")
-        fw.write("MEMORY_TOTAL=")
-        fw.write(FileUtils.humanReadableByteCount(OSUtils.getTotalMemory(), false))
-        fw.write("\n")
+        val mem = runCatching { MemoryGovernor.snapshot() }.getOrNull()
+        if (mem != null) {
+            fw.write("MEMORY=${formatBytesOrUnknown(mem.appAllocatedBytes)}\n")
+            fw.write("MEMORY_NATIVE=${formatBytesOrUnknown(mem.nativeAllocatedBytes)}\n")
+            fw.write("MEMORY_MAX=${formatBytesOrUnknown(mem.appMaxBytes)}\n")
+            fw.write("MEMORY_TOTAL=${formatBytesOrUnknown(mem.totalRamBytes)}\n")
+            fw.write("MEMORY_AVAIL=${formatBytesOrUnknown(mem.availRamBytes)}\n")
+            val pressure = mem.budget.pressure
+            fw.write("MEMORY_PRESSURE=$pressure (lowRam=${mem.isLowRamDevice}, lowMemory=${mem.isLowMemory})\n")
+        } else {
+            val runtime = Runtime.getRuntime()
+            val appAllocated = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0L)
+            fw.write("MEMORY=${formatBytesOrUnknown(appAllocated)}\n")
+            fw.write("MEMORY_NATIVE=${formatBytesOrUnknown(Debug.getNativeHeapAllocatedSize())}\n")
+            fw.write("MEMORY_MAX=${formatBytesOrUnknown(runtime.maxMemory())}\n")
+        }
         fw.write("\n")
     }
 

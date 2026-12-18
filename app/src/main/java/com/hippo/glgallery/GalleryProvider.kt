@@ -15,41 +15,44 @@
  */
 package com.hippo.glgallery
 
-import android.content.ComponentCallbacks2
 import androidx.annotation.CallSuper
 import androidx.annotation.IntDef
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.memory.CacheBudget
+import com.hippo.ehviewer.memory.MemoryGovernor
+import com.hippo.ehviewer.memory.PressureLevel
 import com.hippo.glview.glrenderer.GLCanvas
 import com.hippo.glview.image.ImageWrapper
 import com.hippo.glview.view.GLRoot
 import com.hippo.glview.view.GLRoot.OnGLIdleListener
 import com.hippo.image.Image
-import com.hippo.util.isAtLeastO
 import com.hippo.yorozuya.ConcurrentPool
 import com.hippo.yorozuya.MathUtils
-import com.hippo.yorozuya.OSUtils
 import com.hippo.yorozuya.collect.SieveCache
 
 abstract class GalleryProvider {
     private val mNotifyTaskPool = ConcurrentPool<NotifyTask>(5)
-    private val mImageCacheMaxSize = if (isAtLeastO) {
-        (OSUtils.getTotalMemory() / 8).toInt().coerceIn(MIN_CACHE_SIZE, MAX_CACHE_SIZE)
-    } else {
-        (OSUtils.getAppMaxMemory() / 3 * 2).toInt()
-    }
-    private val mAnimatedCacheMaxBytes = if (isAtLeastO) {
-        (OSUtils.getTotalMemory() / 48L).coerceIn(MIN_ANIMATED_CACHE_BYTES, MAX_ANIMATED_CACHE_BYTES)
-    } else {
-        (mImageCacheMaxSize / 4L).coerceIn(MIN_ANIMATED_CACHE_BYTES, MAX_ANIMATED_CACHE_BYTES)
-    }
+    @Volatile
+    private var mImageCacheSizeCap = 1
+
+    @Volatile
+    private var mAnimatedCacheLimitBytes = 0L
+
+    @Volatile
+    private var mCriticalPressure = false
+
+    @Volatile
+    private var mStopped = false
+
     private val mAnimatedCacheLock = Any()
     private val mAnimatedCacheEntries = LinkedHashMap<Int, Long>(16, 0.75f, true)
     private var mAnimatedCacheBytes = 0L
 
     private val mImageCache = SieveCache<Int, ImageWrapper>(
-        maxSize = mImageCacheMaxSize,
+        maxSize = mImageCacheSizeCap,
         sizeOf = { _, v ->
-            v.estimatedNativeBytes.coerceIn(1L, mImageCacheMaxSize.toLong()).toInt()
+            val cap = mImageCacheSizeCap.coerceAtLeast(1).toLong()
+            v.estimatedNativeBytes.coerceIn(1L, cap).toInt()
         },
         onEntryRemoved = { k, o, _, _ ->
             if (o.animated) {
@@ -63,6 +66,7 @@ abstract class GalleryProvider {
             o.release()
         },
     )
+    private val mBudgetHandle: AutoCloseable = MemoryGovernor.manage(::applyBudget)
     private val mPreloads = MathUtils.clamp(Settings.preloadImage, 0, 100)
 
     @Volatile
@@ -79,6 +83,8 @@ abstract class GalleryProvider {
 
     @CallSuper
     open fun stop() {
+        mStopped = true
+        mBudgetHandle.close()
         mImageCache.evictAll()
     }
 
@@ -102,7 +108,9 @@ abstract class GalleryProvider {
                     mAnimatedCacheEntries[index]
                 }
             }
-            notifyPageSucceed(index, it)
+            if (it.obtain()) {
+                notifyPageSucceed(index, it)
+            }
         } ?: onRequest(index, isVisible)
     }
 
@@ -173,18 +181,26 @@ abstract class GalleryProvider {
         mListener = listener
     }
 
-    fun onTrimMemory(level: Int) {
-        when {
-            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> mImageCache.evictAll()
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
-                mImageCache.resize((mImageCacheMaxSize * 0.25).toInt())
-                trimAnimatedCache(mAnimatedCacheMaxBytes / 4L, keepIndex = -1)
-            }
-            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
-                mImageCache.resize((mImageCacheMaxSize * 0.5).toInt())
-                trimAnimatedCache(mAnimatedCacheMaxBytes / 2L, keepIndex = -1)
-            }
+    fun onTrimMemory(@Suppress("UNUSED_PARAMETER") level: Int) {
+        // Memory pressure and foreground restoration are coordinated by MemoryGovernor.
+    }
+
+    private fun applyBudget(budget: CacheBudget) {
+        if (mStopped) return
+        if (budget.pressure == PressureLevel.CRITICAL || budget.galleryImageBytes <= 0L) {
+            mCriticalPressure = true
+            mAnimatedCacheLimitBytes = 0L
+            mImageCache.evictAll()
+            return
         }
+        val targetImageSize = budget.galleryImageBytes.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+        mCriticalPressure = false
+        mAnimatedCacheLimitBytes = budget.galleryAnimatedBytes
+        synchronized(mImageCache) {
+            mImageCacheSizeCap = targetImageSize
+            mImageCache.resize(targetImageSize)
+        }
+        trimAnimatedCache(budget.galleryAnimatedBytes, keepIndex = -1)
     }
 
     fun notifyDataChanged(index: Int) {
@@ -200,36 +216,53 @@ abstract class GalleryProvider {
     }
 
     fun notifyPageSucceed(index: Int, image: Image) {
+        if (mStopped) {
+            image.recycle()
+            return
+        }
         val imageWrapper = ImageWrapper(image)
+        var stoppedDuringPut = false
+        var shouldTrimAnimated = false
+        synchronized(mImageCache) {
+            if (mStopped) {
+                stoppedDuringPut = true
+            } else if (!mCriticalPressure && imageWrapper.obtain()) {
+                mImageCache.put(index, imageWrapper)
+                if (imageWrapper.animated) {
+                    val bytes = imageWrapper.estimatedNativeBytes
+                    synchronized(mAnimatedCacheLock) {
+                        val prev = mAnimatedCacheEntries.put(index, bytes)
+                        if (prev != null) {
+                            mAnimatedCacheBytes = (mAnimatedCacheBytes - prev).coerceAtLeast(0L)
+                        }
+                        mAnimatedCacheBytes += bytes
+                    }
+                    shouldTrimAnimated = true
+                }
+            }
+        }
+        if (stoppedDuringPut) {
+            image.recycle()
+            return
+        }
+        if (shouldTrimAnimated) {
+            trimAnimatedCache(mAnimatedCacheLimitBytes, keepIndex = index)
+        }
         if (imageWrapper.obtain()) {
-            mImageCache.put(index, imageWrapper)
-            if (imageWrapper.animated) {
-                trackAndTrimAnimatedCache(index, imageWrapper.estimatedNativeBytes)
-            }
+            notifyPageSucceed(index, imageWrapper)
         }
-        notifyPageSucceed(index, imageWrapper)
-    }
-
-    private fun trackAndTrimAnimatedCache(index: Int, bytes: Long) {
-        synchronized(mAnimatedCacheLock) {
-            val prev = mAnimatedCacheEntries.put(index, bytes)
-            if (prev != null) {
-                mAnimatedCacheBytes = (mAnimatedCacheBytes - prev).coerceAtLeast(0L)
-            }
-            mAnimatedCacheBytes += bytes
-        }
-        trimAnimatedCache(mAnimatedCacheMaxBytes, keepIndex = index)
     }
 
     private fun trimAnimatedCache(maxBytes: Long, keepIndex: Int) {
         val toEvict = ArrayList<Int>()
+        val minCount = if (keepIndex >= 0 && maxBytes > 0L) MIN_ANIMATED_CACHE_COUNT else 0
         synchronized(mAnimatedCacheLock) {
             var projectedCount = mAnimatedCacheEntries.size
             var projectedBytes = mAnimatedCacheBytes
             val it = mAnimatedCacheEntries.entries.iterator()
             while (it.hasNext() && (
                     projectedCount > MAX_ANIMATED_CACHE_COUNT ||
-                        (projectedCount > MIN_ANIMATED_CACHE_COUNT && projectedBytes > maxBytes)
+                        (projectedCount > minCount && projectedBytes > maxBytes)
                     )
             ) {
                 val oldest = it.next()
@@ -240,7 +273,14 @@ abstract class GalleryProvider {
             }
         }
         for (evictIndex in toEvict) {
-            mImageCache.remove(evictIndex)
+            if (mImageCache.remove(evictIndex) == null) {
+                synchronized(mAnimatedCacheLock) {
+                    val orphanBytes = mAnimatedCacheEntries.remove(evictIndex)
+                    if (orphanBytes != null) {
+                        mAnimatedCacheBytes = (mAnimatedCacheBytes - orphanBytes).coerceAtLeast(0L)
+                    }
+                }
+            }
         }
     }
 
@@ -263,8 +303,12 @@ abstract class GalleryProvider {
         image: ImageWrapper?,
         error: String?,
     ) {
-        val listener = mListener ?: return
-        val glRoot = mGLRoot ?: return
+        val listener = mListener
+        val glRoot = mGLRoot
+        if (listener == null || glRoot == null) {
+            image?.release()
+            return
+        }
         val task = mNotifyTaskPool.pop() ?: NotifyTask(listener, mNotifyTaskPool)
         task.setData(type, index, percent, image, error)
         glRoot.addOnGLIdleListener(task)
@@ -316,7 +360,11 @@ abstract class GalleryProvider {
 
                 TYPE_PERCENT -> mListener.onPagePercent(mIndex, mPercent)
 
-                TYPE_SUCCEED -> mListener.onPageSucceed(mIndex, mImage)
+                TYPE_SUCCEED -> try {
+                    mListener.onPageSucceed(mIndex, mImage)
+                } finally {
+                    mImage?.release()
+                }
 
                 TYPE_FAILED -> mListener.onPageFailed(mIndex, mMessage)
 
@@ -347,10 +395,6 @@ abstract class GalleryProvider {
     }
 
     companion object {
-        private const val MAX_CACHE_SIZE = 512 * 1024 * 1024
-        private const val MIN_CACHE_SIZE = 256 * 1024 * 1024
-        private const val MIN_ANIMATED_CACHE_BYTES = 64L * 1024 * 1024
-        private const val MAX_ANIMATED_CACHE_BYTES = 192L * 1024 * 1024
         private const val MAX_ANIMATED_CACHE_COUNT = 24
         private const val MIN_ANIMATED_CACHE_COUNT = 2
     }
