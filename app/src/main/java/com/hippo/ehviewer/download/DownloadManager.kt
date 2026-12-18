@@ -27,6 +27,7 @@ import com.hippo.ehviewer.dao.DownloadLabel
 import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.OnSpiderListener
+import com.hippo.ehviewer.store.HistoryStore
 import com.hippo.ehviewer.spider.readFromUniFile
 import com.hippo.ehviewer.spider.saveToUniFile
 import com.hippo.image.Image
@@ -287,7 +288,7 @@ object DownloadManager : OnSpiderListener {
             ensureDownload()
 
             // Add it to history
-            mStore.putHistory(info)
+            HistoryStore.recordHistory(info)
         }
     }
 

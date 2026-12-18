@@ -22,6 +22,7 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 
 @Dao
@@ -37,6 +38,20 @@ interface HistoryDao : BasicDao<HistoryInfo> {
 
     @Query("SELECT * FROM HISTORY ORDER BY TIME DESC")
     fun listLazy(): PagingSource<Int, HistoryInfo>
+
+    @Query("UPDATE HISTORY SET MODE = :mode WHERE GID = :gid")
+    fun updateFavoriteMode(gid: Long, mode: Int)
+
+    @Query("UPDATE HISTORY SET MODE = :mode WHERE GID IN (:gids)")
+    fun updateFavoriteModes(gids: List<Long>, mode: Int)
+
+    @Transaction
+    fun updateFavoriteSlots(gids: LongArray, slot: Int) {
+        val mode = slot + 2
+        gids.asList().chunked(500).forEach { chunk ->
+            updateFavoriteModes(chunk, mode)
+        }
+    }
 
     @Update
     fun update(historyInfo: HistoryInfo)

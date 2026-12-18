@@ -27,6 +27,9 @@ interface LocalFavoritesDao : BasicDao<LocalFavoriteInfo> {
     @Query("SELECT * FROM LOCAL_FAVORITES ORDER BY TIME DESC")
     override fun list(): List<LocalFavoriteInfo>
 
+    @Query("SELECT GID FROM LOCAL_FAVORITES")
+    fun listGids(): List<Long>
+
     @Query("SELECT * FROM LOCAL_FAVORITES WHERE TITLE LIKE :title ORDER BY TIME DESC")
     fun list(title: String): List<LocalFavoriteInfo>
 

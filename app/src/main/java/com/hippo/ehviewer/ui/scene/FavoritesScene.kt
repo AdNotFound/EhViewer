@@ -56,7 +56,6 @@ import com.hippo.easyrecyclerview.EasyRecyclerView
 import com.hippo.easyrecyclerview.EasyRecyclerView.CustomChoiceListener
 import com.hippo.easyrecyclerview.FastScroller.OnDragHandlerListener
 import com.hippo.easyrecyclerview.LinearDividerItemDecoration
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.WindowInsetsAnimationHelper
@@ -67,16 +66,17 @@ import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.exception.AddFavoritesRangeException
 import com.hippo.ehviewer.client.parser.FavoritesParser
+import com.hippo.ehviewer.dao.QuickSearch
+import com.hippo.ehviewer.store.HistoryStore
+import com.hippo.ehviewer.store.LocalFavoritesStore
+import com.hippo.ehviewer.store.QuickSearchStore
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.widget.GalleryInfoContentHelper
-import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.ehviewer.widget.SearchBar
 import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.scene.Announcer
 import com.hippo.util.getParcelableCompat
-import com.hippo.util.launchIO
 import com.hippo.util.toEpochMillis
-import com.hippo.util.withUIContext
 import com.hippo.view.ViewTransition
 import com.hippo.widget.ContentLayout
 import com.hippo.widget.FabLayout
@@ -87,6 +87,8 @@ import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ObjectUtils
 import com.hippo.yorozuya.SimpleHandler
 import com.hippo.yorozuya.ViewUtils
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -121,6 +123,7 @@ class FavoritesScene :
     private var mDrawerAdapter: FavDrawerAdapter? = null
     private var mQsDrawerAdapter: QsDrawerAdapter? = null
     private var mQuickSearchList: MutableList<QuickSearch> = ArrayList()
+    private var mQuickSearchJob: Job? = null
     private var mItemTouchHelper: ItemTouchHelper? = null
     private var mDrawerViewTransition: ViewTransition? = null
     private var mDrawerToolbar: Toolbar? = null
@@ -492,18 +495,27 @@ class FavoritesScene :
         }
         mItemTouchHelper = ItemTouchHelper(
             QuickSearchItemTouchHelperCallback(
-                lifecycleScope = lifecycleScope,
                 quickSearchList = { mQuickSearchList },
                 adapter = mQsDrawerAdapter!!,
             ),
         )
+        mQuickSearchList = QuickSearchStore.items.value.toMutableList()
         updateDrawerMode()
-        lifecycleScope.launchIO {
-            mQuickSearchList = EhDB.allQuickSearch.toMutableList()
-            withUIContext {
-                if (mDrawerQuickSearch) {
-                    mQsDrawerAdapter?.notifyDataSetChanged()
-                    updateDrawerEmptyState(false)
+        QuickSearchStore.loadIfNeeded()
+        mQuickSearchJob?.cancel()
+        mQuickSearchJob = lifecycleScope.launch {
+            QuickSearchStore.items.collect { list ->
+                val sameOrder = mQuickSearchList.size == list.size &&
+                    mQuickSearchList.indices.all {
+                        mQuickSearchList[it].id == list[it].id &&
+                            mQuickSearchList[it].name == list[it].name
+                    }
+                if (!sameOrder) {
+                    mQuickSearchList = list.toMutableList()
+                    if (mDrawerQuickSearch) {
+                        mQsDrawerAdapter?.notifyDataSetChanged()
+                        updateDrawerEmptyState(false)
+                    }
                 }
             }
         }
@@ -553,7 +565,6 @@ class FavoritesScene :
         }
         QuickSearchDrawerHelper.showAddDialog(
             context = context,
-            lifecycleScope = lifecycleScope,
             quickSearchList = mQuickSearchList,
             initialName = keyword ?: "",
             nextSuffix = next,
@@ -563,10 +574,6 @@ class FavoritesScene :
                     this.name = name
                     this.keyword = keyword ?: name.substringBefore("@")
                 }
-            },
-            onAdded = { index ->
-                mQsDrawerAdapter?.notifyItemInserted(index)
-                updateDrawerEmptyState(true)
             },
         )
     }
@@ -594,6 +601,8 @@ class FavoritesScene :
 
     override fun onDestroyDrawerView() {
         super.onDestroyDrawerView()
+        mQuickSearchJob?.cancel()
+        mQuickSearchJob = null
         mDrawerAdapter = null
         mQsDrawerAdapter = null
         mItemTouchHelper = null
@@ -1009,21 +1018,23 @@ class FavoritesScene :
     }
 
     private fun onGetFavoritesLocal(keyword: String?, taskId: Int) {
-        if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
-            val list: List<GalleryInfo> = if (keyword.isNullOrEmpty()) {
-                // DB Actions
-                EhDB.allLocalFavorites
-            } else {
-                // DB Actions
-                EhDB.searchLocalFavorites(keyword)
+        if (mHelper == null || !mHelper!!.isCurrentTask(taskId) || view == null) {
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            val snapshot = LocalFavoritesStore.query(keyword)
+            val helper = mHelper ?: return@launch
+            if (!helper.isCurrentTask(taskId)) {
+                return@launch
             }
+            val list = snapshot.items
             if (list.isEmpty()) {
-                mHelper!!.onGetPageData(taskId, 0, 0, null, null, list)
+                helper.onGetPageData(taskId, 0, 0, null, null, list)
             } else {
-                mHelper!!.onGetPageData(taskId, 1, 0, null, null, list)
+                helper.onGetPageData(taskId, 1, 0, null, null, list)
             }
-            if (TextUtils.isEmpty(keyword)) {
-                mFavLocalCount = list.size
+            snapshot.totalCount?.let { count ->
+                mFavLocalCount = count
                 Settings.putFavLocalCount(mFavLocalCount)
                 mDrawerAdapter?.notifyDataSetChanged()
             }
@@ -1032,11 +1043,8 @@ class FavoritesScene :
 
     // Update fav cat on history
     private fun updateHistoryFavSlot(gidArray: LongArray?, slot: Int) {
-        if (gidArray != null) {
-            for (gid in gidArray) {
-                // DB Actions
-                EhDB.updateHistoryFavSlot(gid, slot)
-            }
+        if (gidArray != null && gidArray.isNotEmpty()) {
+            HistoryStore.updateFavoriteSlots(gidArray, slot)
         }
     }
 
@@ -1049,24 +1057,27 @@ class FavoritesScene :
         context: Context,
         private val mTaskId: Int,
         private val mKeyword: String?,
-        private val mBackup: List<GalleryInfo>,
         private val mGidArray: LongArray?,
         private val mSlot: Int,
     ) : EhCallback<FavoritesScene?, Void?>(context) {
         override fun onSuccess(result: Void?) {
             val scene = this@FavoritesScene
-            scene.updateHistoryFavSlot(mGidArray, mSlot)
+            val gids = mGidArray
+            if (gids != null && gids.isNotEmpty()) {
+                LocalFavoritesStore.removeAsync(gids)
+                scene.updateHistoryFavSlot(gids, mSlot)
+            }
             scene.onGetFavoritesLocal(mKeyword, mTaskId)
         }
 
         override fun onFailure(e: Exception) {
             val scene = this@FavoritesScene
             val completedCount = (e as? AddFavoritesRangeException)?.completedCount ?: 0
-            if (completedCount < mBackup.size) {
-                EhDB.putLocalFavorites(mBackup.drop(completedCount))
-            }
-            if (completedCount > 0 && mGidArray != null) {
-                scene.updateHistoryFavSlot(mGidArray.copyOfRange(0, completedCount), mSlot)
+            val gids = mGidArray
+            if (completedCount > 0 && gids != null) {
+                val completedGids = gids.copyOfRange(0, minOf(completedCount, gids.size))
+                LocalFavoritesStore.removeAsync(completedGids)
+                scene.updateHistoryFavSlot(completedGids, mSlot)
             }
             scene.onGetFavoritesLocal(mKeyword, mTaskId)
         }
@@ -1168,8 +1179,7 @@ class FavoritesScene :
                     gidArray[i] = mModifyGiList[i].gid
                     i++
                 }
-                // DB Actions
-                EhDB.removeLocalFavorites(gidArray)
+                LocalFavoritesStore.removeAsync(gidArray)
                 updateHistoryFavSlot(gidArray, mFavSlot)
                 mModifyGiList.clear()
                 mHelper!!.refresh()
@@ -1204,23 +1214,13 @@ class FavoritesScene :
             }
             mRecyclerView!!.outOfCustomChoiceMode()
             if (srcCat == FavListUrlBuilder.FAV_CAT_LOCAL) { // Move from local to cloud
-                val gidArray = LongArray(mModifyGiList.size)
-                var i = 0
-                val n = mModifyGiList.size
-                while (i < n) {
-                    gidArray[i] = mModifyGiList[i].gid
-                    i++
-                }
-                // DB Actions
-                EhDB.removeLocalFavorites(gidArray)
                 mEnableModify = true
                 mModifyFavCat = dstCat
                 mModifyAdd = true
                 mFavSlot = dstCat
                 mHelper!!.refresh()
             } else if (dstCat == FavListUrlBuilder.FAV_CAT_LOCAL) { // Move from cloud to local
-                // DB Actions
-                EhDB.putLocalFavorites(mModifyGiList)
+                LocalFavoritesStore.putAsync(ArrayList(mModifyGiList))
                 mEnableModify = true
                 mModifyFavCat = -1
                 mModifyAdd = false
@@ -1290,7 +1290,6 @@ class FavoritesScene :
                         tokenArray[i] = gi.token
                         i++
                     }
-                    val modifyGiListBackup: List<GalleryInfo> = ArrayList(mModifyGiList)
                     mModifyGiList.clear()
                     val request = EhRequest()
                     request.setMethod(EhClient.METHOD_ADD_FAVORITES_RANGE)
@@ -1299,7 +1298,6 @@ class FavoritesScene :
                             context,
                             taskId,
                             mUrlBuilder!!.keyword,
-                            modifyGiListBackup,
                             gidArray,
                             mFavSlot,
                         ),
@@ -1338,7 +1336,7 @@ class FavoritesScene :
                 }
             } else if (mUrlBuilder!!.favCat == FavListUrlBuilder.FAV_CAT_LOCAL) {
                 val keyword = mUrlBuilder!!.keyword
-                SimpleHandler.getInstance().post { onGetFavoritesLocal(keyword, taskId) }
+                onGetFavoritesLocal(keyword, taskId)
             } else {
                 mUrlBuilder!!.setIndex(index, isNext)
                 mUrlBuilder!!.jumpTo = jumpTo
@@ -1414,12 +1412,7 @@ class FavoritesScene :
                 popupMenu.setOnMenuItemClickListener { item ->
                     if (item.itemId == R.id.menu_qs_remove) {
                         QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
-                            mQuickSearchList.removeAt(index)
-                            notifyItemRemoved(index)
-                            updateDrawerEmptyState(true)
-                            lifecycleScope.launchIO {
-                                EhDB.deleteQuickSearch(quickSearch)
-                            }
+                            QuickSearchStore.delete(quickSearch)
                         }
                         true
                     } else {

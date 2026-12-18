@@ -24,7 +24,6 @@ import com.hippo.app.EditTextCheckBoxDialogBuilder
 import com.hippo.app.ListCheckBoxDialogBuilder
 import com.hippo.ehviewer.EhApplication.Companion.application
 import com.hippo.ehviewer.EhApplication.Companion.favouriteStatusRouter
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhClient
@@ -32,6 +31,8 @@ import com.hippo.ehviewer.client.EhRequest
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadService
+import com.hippo.ehviewer.store.HistoryStore
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.ui.scene.BaseScene
 import com.hippo.unifile.UniFile
 import com.hippo.util.isAtLeastT
@@ -63,7 +64,7 @@ object CommonOperations {
     ) {
         when (slot) {
             -1 -> {
-                EhDB.putLocalFavorites(galleryInfo)
+                LocalFavoritesStore.putAsync(galleryInfo)
                 listener.onSuccess(Unit)
             }
 
@@ -150,9 +151,9 @@ object CommonOperations {
         listener: EhClient.Callback<Unit>,
         isLocal: Boolean = false,
     ) {
-        EhDB.removeLocalFavorites(galleryInfo.gid)
+        LocalFavoritesStore.removeAsync(galleryInfo.gid)
         if (isLocal) {
-            EhDB.updateHistoryFavSlot(galleryInfo.gid, -2)
+            HistoryStore.updateFavoriteSlot(galleryInfo.gid, -2)
             listener.onSuccess(Unit)
         } else {
             val request = EhRequest()
@@ -277,7 +278,7 @@ object CommonOperations {
         private val slot: Int,
     ) : EhClient.Callback<Unit> {
         override fun onSuccess(result: Unit) {
-            EhDB.updateHistoryFavSlot(info.gid, slot)
+            HistoryStore.updateFavoriteSlot(info.gid, slot)
             info.favoriteName = newFavoriteName
             info.favoriteSlot = slot
             delegate.onSuccess(result)

@@ -88,7 +88,6 @@ import com.hippo.ehviewer.EhApplication.Companion.imageCache
 import com.hippo.ehviewer.EhApplication.Companion.nonCacheOkHttpClient
 import com.hippo.ehviewer.EhApplication.Companion.okHttpClient
 import com.hippo.ehviewer.EhApplication.Companion.thumbCache
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import android.graphics.Typeface
@@ -140,6 +139,8 @@ import com.hippo.ehviewer.spider.SpiderQueen.Companion.MODE_READ
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.SPIDER_INFO_FILENAME
 import com.hippo.ehviewer.spider.ThumbnailAdScanner
 import com.hippo.ehviewer.spider.saveToUniFile
+import com.hippo.ehviewer.store.HistoryStore
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.ehviewer.util.SidebarWidthUtils
@@ -157,6 +158,7 @@ import com.hippo.util.getParcelableCompat
 import com.hippo.util.isAtLeastQ
 import com.hippo.util.isAtLeastS
 import com.hippo.util.launchIO
+import com.hippo.util.launchNonCancellable
 import com.hippo.util.loadHtml
 import com.hippo.util.runSuspendCatching
 import com.hippo.util.withIOContext
@@ -323,8 +325,7 @@ class GalleryDetailScene :
         if (ACTION_GALLERY_INFO == action) {
             mGalleryInfo = args.getParcelableCompat(KEY_GALLERY_INFO)
             // Add history
-            // DB Actions
-            mGalleryInfo?.let { EhDB.putHistoryInfo(it) }
+            mGalleryInfo?.let { HistoryStore.recordHistory(it) }
         } else if (ACTION_GID_TOKEN == action) {
             mGid = args.getLong(KEY_GID)
             mToken = args.getString(KEY_TOKEN)
@@ -715,6 +716,13 @@ class GalleryDetailScene :
         mPreviews!!.setOnClickListener(this)
         mProgress = ViewUtils.`$$`(view, R.id.progress)
         mViewTransition2 = ViewTransition(mBelowHeader, mProgress)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                LocalFavoritesStore.updates.collect {
+                    updateFavoriteDrawable()
+                }
+            }
+        }
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 galleryDetailPreviewUpdates.collect { updatedGid ->
@@ -1125,8 +1133,7 @@ class GalleryDetailScene :
         if (mHeart == null || mHeartOutline == null) {
             return
         }
-        // DB Actions
-        if (gd.isFavorited || EhDB.containLocalFavorites(gd.gid)) {
+        if (gd.isFavorited || LocalFavoritesStore.contains(gd.gid)) {
             mHeart!!.visibility = View.VISIBLE
             if (gd.favoriteName == null) {
                 mHeart!!.setText(R.string.local_favorites)
@@ -1593,11 +1600,10 @@ class GalleryDetailScene :
             }
 
             mHeartGroup -> {
-                // DB Actions
                 // CommonOperations Actions
                 if (!mModifyingFavorites) {
                     mModifyingFavorites = true
-                    val isLocalFavorites = EhDB.containLocalFavorites(galleryDetail.gid)
+                    val isLocalFavorites = LocalFavoritesStore.contains(galleryDetail.gid)
                     val isOnlineFavorites = galleryDetail.isFavorited
                     if (isLocalFavorites || isOnlineFavorites) {
                         CommonOperations.removeFromFavorites(
@@ -1614,8 +1620,6 @@ class GalleryDetailScene :
                             false,
                         )
                     }
-                    // Update UI
-                    updateFavoriteDrawable()
                 }
             }
 
@@ -1843,11 +1847,11 @@ class GalleryDetailScene :
                                 showTip(R.string.added_to_download_list, LENGTH_SHORT)
                             } else {
                                 showTip(R.string.download_state_failed, LENGTH_SHORT)
-                                launchIO {
-                                    SpiderDen.getGalleryDownloadDir(newerVersion.gid)?.takeIf { it.exists() }?.delete()
-                                    EhDownloadManager.removeDownloadDirname(newerVersion.gid)
-                                }
                             }
+                        }
+                        if (!success) {
+                            SpiderDen.getGalleryDownloadDir(newerVersion.gid)?.takeIf { it.exists() }?.delete()
+                            EhDownloadManager.removeDownloadDirname(newerVersion.gid)
                         }
                     }
                 }
@@ -2306,11 +2310,10 @@ class GalleryDetailScene :
             }
             return true
         } else if (mHeartGroup == v) {
-            // DB Actions
             // CommonOperations Actions
             if (mGalleryDetail != null && !mModifyingFavorites) {
                 mModifyingFavorites = true
-                if (EhDB.containLocalFavorites(mGalleryDetail!!.gid)) {
+                if (LocalFavoritesStore.contains(mGalleryDetail!!.gid)) {
                     CommonOperations.removeFromFavorites(
                         activity,
                         mGalleryDetail!!,
@@ -2325,8 +2328,6 @@ class GalleryDetailScene :
                         true,
                     )
                 }
-                // Update UI
-                updateFavoriteDrawable()
             }
         } else {
             val tag = v.getTag(R.id.tag) as? String
@@ -2636,13 +2637,14 @@ class GalleryDetailScene :
             // Delete image files
             val checked = mBuilder.isChecked
             if (checked) {
-                val file = SpiderDen.getGalleryDownloadDir(mGalleryInfo.gid)
-                // DB Actions
-                EhDownloadManager.removeDownloadDirname(mGalleryInfo.gid)
-                // Other Actions
-                lifecycleScope.launchIO {
-                    runCatching {
-                        file?.delete()
+                val gid = mGalleryInfo.gid
+                val dirname = EhDownloadManager.getDownloadDirname(gid)
+                EhDownloadManager.removeDownloadDirname(gid)
+                if (dirname != null) {
+                    lifecycleScope.launchNonCancellable {
+                        runCatching {
+                            Settings.downloadLocation?.subFile(dirname)?.delete()
+                        }
                     }
                 }
             }
@@ -2654,8 +2656,7 @@ class GalleryDetailScene :
             // Put gallery detail to cache
             galleryDetailCache.put(result.gid, result)
             // Add history
-            // DB Actions
-            EhDB.putHistoryInfo(result)
+            HistoryStore.recordHistory(result)
             // Notify success
             val scene = this@GalleryDetailScene
             scene.onGetGalleryDetailSuccess(result)

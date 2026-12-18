@@ -32,6 +32,9 @@ import com.hippo.ehviewer.dao.HistoryInfo
 import com.hippo.ehviewer.dao.LocalFavoriteInfo
 import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.ehviewer.download.DownloadManager
+import com.hippo.ehviewer.store.HistoryStore
+import com.hippo.ehviewer.store.LocalFavoritesStore
+import com.hippo.ehviewer.store.QuickSearchStore
 import com.hippo.unifile.UniFile
 import com.hippo.util.sendTo
 import java.util.concurrent.locks.ReentrantLock
@@ -162,6 +165,9 @@ object EhDB {
             ArrayList<GalleryInfo>(list)
         }
 
+    val allLocalFavoriteGids: List<Long>
+        get() = accessDb { db.localFavoritesDao().listGids() }
+
     fun searchLocalFavorites(query: String): List<GalleryInfo> = accessDb {
         val dao = db.localFavoritesDao()
         val list = dao.list("%$query%")
@@ -269,12 +275,22 @@ object EhDB {
         }
     }
 
-    fun updateHistoryFavSlot(gid: Long, slot: Int) = accessDb {
+    fun upsertHistoryInfo(info: HistoryInfo) = accessDb {
         val dao = db.historyDao()
-        val info = dao.load(gid)
-        if (null != info) {
-            info.favoriteSlot = slot
+        if (null != dao.load(info.gid)) {
             dao.update(info)
+        } else {
+            dao.insert(info)
+        }
+    }
+
+    fun updateHistoryFavSlot(gid: Long, slot: Int) = accessDb {
+        db.historyDao().updateFavoriteMode(gid, slot + 2)
+    }
+
+    fun updateHistoryFavSlots(gidArray: LongArray, slot: Int) = accessDb {
+        if (gidArray.isNotEmpty()) {
+            db.historyDao().updateFavoriteSlots(gidArray, slot)
         }
     }
 
@@ -331,6 +347,9 @@ object EhDB {
 
     fun exportDB(context: Context, uri: Uri): Boolean {
         DownloadManager.flushPersistence()
+        LocalFavoritesStore.flushBlocking()
+        HistoryStore.flushBlocking()
+        QuickSearchStore.flushBlocking()
         return accessDb {
             val ehExportName = "eh.export.db"
             runCatching {
@@ -613,7 +632,7 @@ object EhDB {
                                 val gid = c.getLongOrNull("GID") ?: continue
                                 val dirname = c.getStringOrNull("DIRNAME")
                                 if (dirname != null) {
-                                    manager.putDownloadDirname(gid, dirname)
+                                    DownloadManager.putDownloadDirname(gid, dirname)
                                 }
                             }
                         }
@@ -685,5 +704,9 @@ object EhDB {
         } else {
             null
         }
+    }.also {
+        DownloadManager.flushPersistence()
+        LocalFavoritesStore.invalidateAndReload()
+        QuickSearchStore.invalidateAndReload()
     }
 }
