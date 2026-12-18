@@ -36,6 +36,14 @@ class ReaderSidebarPreviewLayout @JvmOverloads constructor(
             }
         }
 
+    var isHorizontalStrip = false
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
     private lateinit var primarySlot: View
     private lateinit var secondarySlot: View
     private lateinit var primaryImage: ReaderSidebarThumb
@@ -56,6 +64,25 @@ class ReaderSidebarPreviewLayout @JvmOverloads constructor(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (isHorizontalStrip) {
+            val contentHeight = (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
+            val layout = ReaderSidebarLayoutUtils.calculateHorizontal(
+                height = contentHeight,
+                gap = imageGap.layoutParams.width,
+                primaryAspect = primaryImage.aspect,
+                secondaryAspect = secondaryImage.aspect.takeIf { secondarySlot.visibility != GONE },
+            )
+            setChildWidth(primarySlot, layout.primaryWidth)
+            setChildWidth(secondarySlot, layout.secondaryWidth)
+            setChildWidth(leadingSpace, 0)
+            setChildWidth(trailingSpace, 0)
+            val width = resolveSize(layout.width + paddingLeft + paddingRight, widthMeasureSpec)
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(layout.height + paddingTop + paddingBottom, MeasureSpec.EXACTLY),
+            )
+            return
+        }
         val contentWidth = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
         val layout = ReaderSidebarLayoutUtils.calculate(
             width = contentWidth,

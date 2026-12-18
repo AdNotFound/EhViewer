@@ -21,6 +21,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -29,6 +31,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.util.SidebarWidthUtils
 import kotlin.math.abs
@@ -42,13 +45,21 @@ class SidebarResizeHandle(context: Context, attrs: AttributeSet?) : View(context
         it.recycle()
         color
     }
+    private val activeHandleColor = TypedValue().let { tv ->
+        if (context.theme.resolveAttribute(androidx.appcompat.R.attr.colorPrimary, tv, true)) {
+            if (tv.resourceId != 0) ContextCompat.getColor(context, tv.resourceId) else tv.data
+        } else {
+            handleColor
+        }
+    }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private var downX = 0f
-    private var startWidth = 0
+    private var downCoord = 0f
+    private var startSize = 0
     private var originalPercent = 0
     private var previewPercent = 0
     private var dragging = false
     private var tracking = false
+    private var longPressTriggered = false
     private var dialog: AlertDialog? = null
     private var getPercent: () -> Int = { 0 }
     private var getPaneWidth: () -> Int = { 0 }
@@ -58,6 +69,33 @@ class SidebarResizeHandle(context: Context, attrs: AttributeSet?) : View(context
     private var commit: (Int) -> Unit = {}
     private var percentRange = 0..0
     private var titleRes = 0
+
+    var subtleIdleHandle: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    var openDialogOnLongClick: Boolean = false
+
+    var isHorizontalDivider: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    private val longPressRunnable = Runnable {
+        if (tracking && !dragging) {
+            longPressTriggered = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            finishTracking()
+            showWidthDialog()
+        }
+    }
 
     init {
         isClickable = true
@@ -88,43 +126,92 @@ class SidebarResizeHandle(context: Context, attrs: AttributeSet?) : View(context
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        paint.color = handleColor
-        paint.alpha = 50
-        val centerX = width / 2f
-        canvas.drawRect(centerX - density / 2, 0f, centerX + density / 2, height.toFloat(), paint)
-        paint.alpha = if (isPressed || isFocused) 255 else 160
-        val centerY = height / 2f
-        canvas.drawRoundRect(centerX - 2 * density, centerY - 24 * density, centerX + 2 * density, centerY + 24 * density, 2 * density, 2 * density, paint)
+        val active = isPressed || isFocused || dragging
+        paint.color = if (active && subtleIdleHandle) activeHandleColor else handleColor
+        paint.alpha = when {
+            active && subtleIdleHandle -> 120
+            subtleIdleHandle -> 38
+            else -> 50
+        }
+        if (isHorizontalDivider) {
+            val centerY = height / 2f
+            canvas.drawRect(0f, centerY - density / 2, width.toFloat(), centerY + density / 2, paint)
+            if (!subtleIdleHandle || active) {
+                paint.color = if (active && subtleIdleHandle) activeHandleColor else handleColor
+                paint.alpha = if (active) 255 else 160
+                val centerX = width / 2f
+                val halfH = if (subtleIdleHandle) 1.5f * density else 2f * density
+                canvas.drawRoundRect(
+                    centerX - 24 * density,
+                    centerY - halfH,
+                    centerX + 24 * density,
+                    centerY + halfH,
+                    halfH,
+                    halfH,
+                    paint,
+                )
+            }
+        } else {
+            val centerX = width / 2f
+            canvas.drawRect(centerX - density / 2, 0f, centerX + density / 2, height.toFloat(), paint)
+            if (!subtleIdleHandle || active) {
+                paint.color = if (active && subtleIdleHandle) activeHandleColor else handleColor
+                paint.alpha = if (active) 255 else 160
+                val centerY = height / 2f
+                val halfW = if (subtleIdleHandle) 1.5f * density else 2f * density
+                canvas.drawRoundRect(
+                    centerX - halfW,
+                    centerY - 24 * density,
+                    centerX + halfW,
+                    centerY + 24 * density,
+                    halfW,
+                    halfW,
+                    paint,
+                )
+            }
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val rawCoord = if (isHorizontalDivider) event.rawY else event.rawX
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = event.rawX
-                startWidth = getPaneWidth()
+                downCoord = rawCoord
+                startSize = getPaneWidth()
                 originalPercent = getPercent()
                 previewPercent = originalPercent
                 dragging = false
                 tracking = true
+                longPressTriggered = false
                 isPressed = true
                 invalidate()
                 parent?.requestDisallowInterceptTouchEvent(true)
+                if (openDialogOnLongClick) {
+                    removeCallbacks(longPressRunnable)
+                    postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout().toLong())
+                }
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (tracking) {
-                    val deltaX = event.rawX - downX
-                    if (abs(deltaX) > touchSlop) dragging = true
-                    if (dragging) updatePreview(deltaX)
+                    val delta = rawCoord - downCoord
+                    if (!dragging && abs(delta) > touchSlop) {
+                        dragging = true
+                        removeCallbacks(longPressRunnable)
+                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        invalidate()
+                    }
+                    if (dragging) updatePreview(delta)
                 }
             }
 
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPressRunnable)
                 if (tracking) {
                     if (dragging) {
-                        updatePreview(event.rawX - downX)
+                        updatePreview(rawCoord - downCoord)
                         commit(previewPercent)
-                    } else {
+                    } else if (!openDialogOnLongClick && !longPressTriggered) {
                         performClick()
                     }
                 }
@@ -132,6 +219,7 @@ class SidebarResizeHandle(context: Context, attrs: AttributeSet?) : View(context
             }
 
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                removeCallbacks(longPressRunnable)
                 if (tracking && dragging) preview(originalPercent)
                 finishTracking()
             }
@@ -149,8 +237,8 @@ class SidebarResizeHandle(context: Context, attrs: AttributeSet?) : View(context
         invalidate()
     }
 
-    private fun updatePreview(deltaX: Float) {
-        val percent = SidebarWidthUtils.draggedPercent(startWidth, deltaX, getAvailableWidth(), getDirection(), percentRange)
+    private fun updatePreview(delta: Float) {
+        val percent = SidebarWidthUtils.draggedPercent(startSize, delta, getAvailableWidth(), getDirection(), percentRange)
         if (percent != previewPercent) {
             previewPercent = percent
             preview(percent)
@@ -158,6 +246,7 @@ class SidebarResizeHandle(context: Context, attrs: AttributeSet?) : View(context
     }
 
     private fun finishTracking() {
+        removeCallbacks(longPressRunnable)
         tracking = false
         dragging = false
         isPressed = false
@@ -216,6 +305,7 @@ class SidebarResizeHandle(context: Context, attrs: AttributeSet?) : View(context
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(longPressRunnable)
         if (tracking && dragging) preview(originalPercent)
         finishTracking()
         dialog?.dismiss()
