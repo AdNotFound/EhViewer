@@ -38,6 +38,7 @@ import com.hippo.yorozuya.collect.LongList
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.LinkedList
+import java.util.concurrent.ConcurrentHashMap
 
 object DownloadManager : OnSpiderListener {
     // All download info list
@@ -50,7 +51,7 @@ object DownloadManager : OnSpiderListener {
     private val mMap: MutableMap<String?, LinkedList<DownloadInfo>>
 
     // All download dirname
-    private val mAllDownloadDirname = mutableMapOf<Long, String>()
+    private val mAllDownloadDirname = ConcurrentHashMap<Long, String>()
 
     // All labels without default label
     private val mLabelList: MutableList<DownloadLabel>
@@ -64,6 +65,9 @@ object DownloadManager : OnSpiderListener {
     private val mDownloadInfoListeners: MutableList<DownloadInfoListener?>
     private val mNotifyTaskPool = ConcurrentPool<NotifyTask?>(5)
     private var mDownloadListener: DownloadListener? = null
+    private val mStore = DownloadStore()
+    private val mPendingOrderDownloads = LinkedHashSet<DownloadInfo>()
+    private val mPendingOrderLabels = LinkedHashSet<DownloadLabel>()
     private var mCurrentTask: DownloadInfo? = null
     private var mCurrentSpider: SpiderQueen? = null
 
@@ -112,7 +116,9 @@ object DownloadManager : OnSpiderListener {
                 map[label] = list
                 if (!containLabel(label)) {
                     // Add label to DB and list
-                    labels.add(EhDB.addDownloadLabel(label!!))
+                    val raw = DownloadLabel(label = label!!, time = System.currentTimeMillis())
+                    labels.add(raw)
+                    mStore.addLabel(raw)
                 }
             }
             list.add(info)
@@ -122,16 +128,18 @@ object DownloadManager : OnSpiderListener {
         mDownloadInfoListeners = ArrayList()
     }
 
+    fun flushPersistence(timeoutMs: Long = DownloadStore.DEFAULT_FLUSH_TIMEOUT_MS): Boolean = mStore.flushBlocking(timeoutMs)
+
     fun getDownloadDirname(gid: Long): String? = mAllDownloadDirname[gid]
 
     fun putDownloadDirname(gid: Long, dirname: String) {
         mAllDownloadDirname.put(gid, dirname)
-        EhDB.putDownloadDirname(gid, dirname)
+        mStore.putDownloadDirname(gid, dirname)
     }
 
     fun removeDownloadDirname(gid: Long) {
         mAllDownloadDirname.remove(gid)
-        EhDB.removeDownloadDirname(gid)
+        mStore.removeDownloadDirnames(listOf(gid))
     }
 
     private fun getInfoListForLabel(label: String?): LinkedList<DownloadInfo>? = if (label == null) {
@@ -203,7 +211,7 @@ object DownloadManager : OnSpiderListener {
             info.downloaded = 0
             info.legacy = -1
             // Update in DB
-            EhDB.putDownloadInfo(info)
+            mStore.upsertDownload(info)
             // Start speed count
             mSpeedReminder.start()
             // Notify start downloading
@@ -235,7 +243,7 @@ object DownloadManager : OnSpiderListener {
                 // Add to wait list
                 mWaitList.add(info)
                 // Update in DB
-                EhDB.putDownloadInfo(info)
+                mStore.upsertDownload(info)
                 // Notify state update
                 val list: List<DownloadInfo>? = getInfoListForLabel(info.label)
                 if (list != null) {
@@ -268,8 +276,8 @@ object DownloadManager : OnSpiderListener {
             // Add to wait list
             mWaitList.add(info)
 
-            // Save to
-            EhDB.putDownloadInfo(info)
+            // Save to DB
+            mStore.upsertDownload(info)
 
             // Notify
             for (l in mDownloadInfoListeners) {
@@ -279,12 +287,12 @@ object DownloadManager : OnSpiderListener {
             ensureDownload()
 
             // Add it to history
-            EhDB.putHistoryInfo(info)
+            mStore.putHistory(info)
         }
     }
 
     fun startRangeDownload(gidList: LongList) {
-        var update = false
+        val updated = ArrayList<DownloadInfo>()
         for (i in 0 until gidList.size) {
             val gid = gidList[i]
             val info = mAllInfoMap[gid]
@@ -293,16 +301,16 @@ object DownloadManager : OnSpiderListener {
                 continue
             }
             if (info.state == DownloadInfo.STATE_NONE || info.state == DownloadInfo.STATE_FAILED || info.state == DownloadInfo.STATE_FINISH) {
-                update = true
                 // Set state DownloadInfo.STATE_WAIT
                 info.state = DownloadInfo.STATE_WAIT
                 // Add to wait list
                 mWaitList.add(info)
-                // Update in DB
-                EhDB.putDownloadInfo(info)
+                updated.add(info)
             }
         }
-        if (update) {
+        if (updated.isNotEmpty()) {
+            // Update in DB
+            mStore.upsertDownloads(updated)
             // Notify Listener
             for (l in mDownloadInfoListeners) {
                 l!!.onUpdateAll()
@@ -313,20 +321,20 @@ object DownloadManager : OnSpiderListener {
     }
 
     fun startAllDownload() {
-        var update = false
+        val updated = ArrayList<DownloadInfo>()
         // Start all STATE_NONE and STATE_FAILED item
         for (info in mAllInfoList) {
             if (info.state == DownloadInfo.STATE_NONE || info.state == DownloadInfo.STATE_FAILED) {
-                update = true
                 // Set state DownloadInfo.STATE_WAIT
                 info.state = DownloadInfo.STATE_WAIT
                 // Add to wait list
                 mWaitList.add(info)
-                // Update in DB
-                EhDB.putDownloadInfo(info)
+                updated.add(info)
             }
         }
-        if (update) {
+        if (updated.isNotEmpty()) {
+            // Update in DB
+            mStore.upsertDownloads(updated)
             // Notify Listener
             for (l in mDownloadInfoListeners) {
                 l!!.onUpdateAll()
@@ -337,10 +345,12 @@ object DownloadManager : OnSpiderListener {
     }
 
     fun addDownload(downloadInfoList: List<DownloadInfo>, notify: Boolean = true) {
+        val added = ArrayList<DownloadInfo>(downloadInfoList.size)
+        val affectedLists = HashSet<MutableList<DownloadInfo>>()
         for (info in downloadInfoList) {
             if (containDownloadInfo(info.gid)) {
                 // Contain
-                return
+                continue
             }
 
             // Ensure download state
@@ -358,23 +368,29 @@ object DownloadManager : OnSpiderListener {
                 mMap[info.label] = list
                 if (!containLabel(info.label)) {
                     // Add label to DB and list
-                    mLabelList.add(EhDB.addDownloadLabel(info.label!!))
+                    val raw = DownloadLabel(label = info.label!!, time = System.currentTimeMillis())
+                    mLabelList.add(raw)
+                    mStore.addLabel(raw)
                 }
             }
             list.add(info)
-            // Sort
-            list.sortByDateDescending()
+            affectedLists.add(list)
 
             // Add to all download list and map
             mAllInfoList.add(info)
             mAllInfoMap.put(info.gid, info)
-
-            // Save to
-            EhDB.putDownloadInfo(info)
+            added.add(info)
         }
 
-        // Sort all download list
-        mAllInfoList.sortByDateDescending()
+        if (added.isNotEmpty()) {
+            for (list in affectedLists) {
+                list.sortByDateDescending()
+            }
+            // Sort all download list
+            mAllInfoList.sortByDateDescending()
+            // Save to DB
+            mStore.upsertDownloads(added)
+        }
 
         // Notify
         if (notify) {
@@ -387,9 +403,11 @@ object DownloadManager : OnSpiderListener {
     fun addDownloadLabel(downloadLabelList: List<DownloadLabel>) {
         for (label in downloadLabelList) {
             val labelString = label.label
-            if (!containLabel(labelString)) {
+            if (labelString != null && !containLabel(labelString)) {
+                label.id = null
                 mMap[labelString] = LinkedList()
-                mLabelList.add(EhDB.addDownloadLabel(label))
+                mLabelList.add(label)
+                mStore.addLabel(label)
             }
         }
     }
@@ -418,8 +436,8 @@ object DownloadManager : OnSpiderListener {
         mAllInfoList.addFirst(info)
         mAllInfoMap.put(galleryInfo.gid, info)
 
-        // Save to
-        EhDB.putDownloadInfo(info)
+        // Save to DB
+        mStore.upsertDownload(info)
 
         // Notify
         for (l in mDownloadInfoListeners) {
@@ -470,16 +488,20 @@ object DownloadManager : OnSpiderListener {
     }
 
     fun stopAllDownload() {
+        val stopped = ArrayList<DownloadInfo>(mWaitList.size + 1)
         // Stop all in wait list
         for (info in mWaitList) {
             info.state = DownloadInfo.STATE_NONE
-            // Update in DB
-            EhDB.putDownloadInfo(info)
+            stopped.add(info)
         }
         mWaitList.clear()
 
         // Stop current
-        stopCurrentDownloadInternal()
+        stopCurrentDownloadInternal(persist = false)?.let { stopped.add(it) }
+
+        if (stopped.isNotEmpty()) {
+            mStore.upsertDownloads(stopped)
+        }
 
         // Notify mDownloadInfoListener
         for (l in mDownloadInfoListeners) {
@@ -488,15 +510,16 @@ object DownloadManager : OnSpiderListener {
     }
 
     fun deleteDownload(gid: Long) {
-        stopDownloadInternal(gid)
+        stopDownloadInternal(gid, persist = false)
         val info = mAllInfoMap[gid]
         if (info != null) {
-            // Remove from DB
-            EhDB.removeDownloadInfo(info)
-
-            // Remove all list and map
+            // Remove from pending drag state, all list and map
+            mPendingOrderDownloads.remove(info)
             mAllInfoList.remove(info)
             mAllInfoMap.remove(info.gid)
+
+            // Remove from DB
+            mStore.deleteDownloads(listOf(gid), removeDirnames = false)
 
             // Remove label list
             val list = getInfoListForLabel(info.label)
@@ -516,8 +539,9 @@ object DownloadManager : OnSpiderListener {
         }
     }
 
-    fun deleteRangeDownload(gidList: LongList) {
-        stopRangeDownloadInternal(gidList)
+    fun deleteRangeDownload(gidList: LongList, removeDirname: Boolean = false) {
+        stopRangeDownloadInternal(gidList, persist = false)
+        val deletedGids = ArrayList<Long>(gidList.size)
         for (i in 0 until gidList.size) {
             val gid = gidList[i]
             val info = mAllInfoMap[gid]
@@ -526,16 +550,23 @@ object DownloadManager : OnSpiderListener {
                 continue
             }
 
-            // Remove from DB
-            EhDB.removeDownloadInfo(info)
+            deletedGids.add(gid)
 
-            // Remove from all info map
+            // Remove from pending drag state, all info list and map
+            mPendingOrderDownloads.remove(info)
             mAllInfoList.remove(info)
             mAllInfoMap.remove(info.gid)
+            if (removeDirname) {
+                mAllDownloadDirname.remove(gid)
+            }
 
             // Remove from label list
             val list = getInfoListForLabel(info.label)
             list?.remove(info)
+        }
+
+        if (deletedGids.isNotEmpty()) {
+            mStore.deleteDownloads(deletedGids, removeDirnames = removeDirname)
         }
 
         // Update listener
@@ -547,8 +578,29 @@ object DownloadManager : OnSpiderListener {
         ensureDownload()
     }
 
-    fun moveDownload(fromPosition: Int, toPosition: Int) {
-        if (fromPosition > toPosition) {
+    fun pinDownloads(infos: List<DownloadInfo>) {
+        if (infos.isEmpty()) {
+            return
+        }
+        val nowTimeStamp = System.currentTimeMillis()
+        val affectedLists = HashSet<MutableList<DownloadInfo>>()
+        for (i in infos.indices) {
+            val info = infos[i]
+            info.time = nowTimeStamp + i
+            getInfoListForLabel(info.label)?.let { affectedLists.add(it) }
+        }
+        mAllInfoList.sortByDateDescending()
+        for (list in affectedLists) {
+            list.sortByDateDescending()
+        }
+        mStore.upsertDownloads(infos)
+    }
+
+    fun moveDownload(fromPosition: Int, toPosition: Int, persist: Boolean = true) {
+        if (fromPosition == toPosition) {
+            return
+        }
+        val slice = if (fromPosition > toPosition) {
             val time = mAllInfoList[toPosition].time
             for (i in toPosition until fromPosition) {
                 val aTime = mAllInfoList[i].time
@@ -556,7 +608,7 @@ object DownloadManager : OnSpiderListener {
                 mAllInfoList[i].time = if (aTime == bTime) bTime + 1 else bTime
             }
             mAllInfoList[fromPosition].time = time
-            EhDB.updateDownloadInfo(mAllInfoList.slice(toPosition..fromPosition))
+            mAllInfoList.slice(toPosition..fromPosition)
         } else {
             val time = mAllInfoList[fromPosition].time
             for (i in fromPosition until toPosition) {
@@ -565,7 +617,12 @@ object DownloadManager : OnSpiderListener {
                 mAllInfoList[i].time = if (aTime == bTime) bTime - 1 else bTime
             }
             mAllInfoList[toPosition].time = time
-            EhDB.updateDownloadInfo(mAllInfoList.slice(fromPosition..toPosition))
+            mAllInfoList.slice(fromPosition..toPosition)
+        }
+        if (persist) {
+            mStore.upsertDownloads(slice)
+        } else {
+            mPendingOrderDownloads.addAll(slice)
         }
         val label = mAllInfoList[fromPosition].label
         mAllInfoList.sortByDateDescending()
@@ -573,12 +630,20 @@ object DownloadManager : OnSpiderListener {
         list.sortByDateDescending()
     }
 
-    fun moveDownload(label: String?, fromPosition: Int, toPosition: Int) {
+    fun moveDownload(label: String?, fromPosition: Int, toPosition: Int, persist: Boolean = true) {
         val list = getInfoListForLabel(label)
         list?.let {
             val absFromPosition = mAllInfoList.indexOf(it[fromPosition])
             val absToPosition = mAllInfoList.indexOf(it[toPosition])
-            moveDownload(absFromPosition, absToPosition)
+            moveDownload(absFromPosition, absToPosition, persist)
+        }
+    }
+
+    fun commitDownloadOrder() {
+        if (mPendingOrderDownloads.isNotEmpty()) {
+            val dirty = mPendingOrderDownloads.toList()
+            mPendingOrderDownloads.clear()
+            mStore.upsertDownloads(dirty)
         }
     }
 
@@ -605,11 +670,11 @@ object DownloadManager : OnSpiderListener {
     // Update in DB
     // Update listener
     // No ensureDownload
-    private fun stopDownloadInternal(gid: Long): DownloadInfo? {
+    private fun stopDownloadInternal(gid: Long, persist: Boolean = true): DownloadInfo? {
         // Check current task
         if (mCurrentTask != null && mCurrentTask!!.gid == gid) {
             // Stop current
-            return stopCurrentDownloadInternal()
+            return stopCurrentDownloadInternal(persist)
         }
         val iterator = mWaitList.iterator()
         while (iterator.hasNext()) {
@@ -620,7 +685,9 @@ object DownloadManager : OnSpiderListener {
                 // Update state
                 info.state = DownloadInfo.STATE_NONE
                 // Update in DB
-                EhDB.putDownloadInfo(info)
+                if (persist) {
+                    mStore.upsertDownload(info)
+                }
                 return info
             }
         }
@@ -629,7 +696,7 @@ object DownloadManager : OnSpiderListener {
 
     // Update in DB
     // Update mDownloadListener
-    private fun stopCurrentDownloadInternal(): DownloadInfo? {
+    private fun stopCurrentDownloadInternal(persist: Boolean = true): DownloadInfo? {
         val info = mCurrentTask
         val spider = mCurrentSpider
         // Release spider
@@ -648,7 +715,9 @@ object DownloadManager : OnSpiderListener {
         // Update state
         info.state = DownloadInfo.STATE_NONE
         // Update in DB
-        EhDB.putDownloadInfo(info)
+        if (persist) {
+            mStore.upsertDownload(info)
+        }
         // Listener
         if (mDownloadListener != null) {
             mDownloadListener!!.onCancel(info)
@@ -658,17 +727,18 @@ object DownloadManager : OnSpiderListener {
 
     // Update in DB
     // Update mDownloadListener
-    private fun stopRangeDownloadInternal(gidList: LongList) {
+    private fun stopRangeDownloadInternal(gidList: LongList, persist: Boolean = true) {
+        val stopped = if (persist) ArrayList<DownloadInfo>() else null
         // Two way
         if (gidList.size < mWaitList.size) {
             for (i in 0 until gidList.size) {
-                stopDownloadInternal(gidList[i])
+                stopDownloadInternal(gidList[i], persist = false)?.let { stopped?.add(it) }
             }
         } else {
             // Check current task
             if (mCurrentTask != null && gidList.contains(mCurrentTask!!.gid)) {
                 // Stop current
-                stopCurrentDownloadInternal()
+                stopCurrentDownloadInternal(persist = false)?.let { stopped?.add(it) }
             }
 
             // Check all in wait list
@@ -680,10 +750,12 @@ object DownloadManager : OnSpiderListener {
                     iterator.remove()
                     // Update state
                     info.state = DownloadInfo.STATE_NONE
-                    // Update in DB
-                    EhDB.putDownloadInfo(info)
+                    stopped?.add(info)
                 }
             }
+        }
+        if (stopped != null && stopped.isNotEmpty()) {
+            mStore.upsertDownloads(stopped)
         }
     }
 
@@ -700,6 +772,7 @@ object DownloadManager : OnSpiderListener {
             Log.e(TAG, "Can't find label with label: $label")
             return
         }
+        val changed = ArrayList<DownloadInfo>(list.size)
         for (info in list) {
             if (ObjectUtils.equal(info.label, label)) {
                 continue
@@ -712,10 +785,12 @@ object DownloadManager : OnSpiderListener {
             srcList.remove(info)
             dstList.add(info)
             info.label = label
+            changed.add(info)
+        }
+        if (changed.isNotEmpty()) {
             dstList.sortByDateDescending()
-
             // Save to DB
-            EhDB.putDownloadInfo(info)
+            mStore.upsertDownloads(changed)
         }
         for (l in mDownloadInfoListeners) {
             l!!.onReload()
@@ -726,19 +801,61 @@ object DownloadManager : OnSpiderListener {
         if (label == null || containLabel(label)) {
             return
         }
-        mLabelList.add(EhDB.addDownloadLabel(label))
+        val raw = DownloadLabel(label = label, time = System.currentTimeMillis())
+        mLabelList.add(raw)
         mMap[label] = LinkedList()
+        mStore.addLabel(raw)
         for (l in mDownloadInfoListeners) {
             l!!.onUpdateLabels()
         }
     }
 
-    fun moveLabel(fromPosition: Int, toPosition: Int) {
+    fun moveLabel(fromPosition: Int, toPosition: Int, persist: Boolean = true) {
+        if (fromPosition == toPosition ||
+            fromPosition !in mLabelList.indices ||
+            toPosition !in mLabelList.indices
+        ) {
+            return
+        }
+        val slice = if (fromPosition > toPosition) {
+            val toTime = mLabelList[toPosition].time
+            for (i in toPosition until fromPosition) {
+                val aTime = mLabelList[i].time
+                val bTime = mLabelList[i + 1].time
+                mLabelList[i].time = if (aTime == bTime) bTime + 1 else bTime
+            }
+            mLabelList[fromPosition].time = toTime
+            mLabelList.slice(toPosition..fromPosition)
+        } else {
+            val toTime = mLabelList[toPosition].time
+            for (i in toPosition downTo fromPosition + 1) {
+                val aTime = mLabelList[i].time
+                val bTime = mLabelList[i - 1].time
+                mLabelList[i].time = if (aTime == bTime) bTime - 1 else bTime
+            }
+            mLabelList[fromPosition].time = toTime
+            mLabelList.slice(fromPosition..toPosition)
+        }
         val item = mLabelList.removeAt(fromPosition)
         mLabelList.add(toPosition, item)
-        EhDB.moveDownloadLabel(fromPosition, toPosition)
-        for (l in mDownloadInfoListeners) {
-            l!!.onUpdateLabels()
+        if (persist) {
+            mStore.updateLabels(slice)
+            for (l in mDownloadInfoListeners) {
+                l!!.onUpdateLabels()
+            }
+        } else {
+            mPendingOrderLabels.addAll(slice)
+        }
+    }
+
+    fun commitLabelOrder() {
+        if (mPendingOrderLabels.isNotEmpty()) {
+            val dirty = mPendingOrderLabels.toList()
+            mPendingOrderLabels.clear()
+            mStore.updateLabels(dirty)
+            for (l in mDownloadInfoListeners) {
+                l!!.onUpdateLabels()
+            }
         }
     }
 
@@ -749,8 +866,6 @@ object DownloadManager : OnSpiderListener {
             if (from == raw.label) {
                 found = true
                 raw.label = to
-                // Update in DB
-                EhDB.updateDownloadLabel(raw)
                 break
             }
         }
@@ -762,11 +877,12 @@ object DownloadManager : OnSpiderListener {
         // Update info label
         for (info in list) {
             info.label = to
-            // Update in DB
-            EhDB.putDownloadInfo(info)
         }
         // Put list back with new label
         mMap[to] = list
+
+        // Update in DB
+        mStore.renameLabel(from, to)
 
         // Notify listener
         for (l in mDownloadInfoListeners) {
@@ -783,7 +899,7 @@ object DownloadManager : OnSpiderListener {
             if (label == raw.label) {
                 found = true
                 iterator.remove()
-                EhDB.removeDownloadLabel(raw)
+                mPendingOrderLabels.remove(raw)
                 break
             }
         }
@@ -795,13 +911,14 @@ object DownloadManager : OnSpiderListener {
         // Update info label
         for (info in list) {
             info.label = null
-            // Update in DB
-            EhDB.putDownloadInfo(info)
             mDefaultInfoList.add(info)
         }
 
         // Sort
         mDefaultInfoList.sortByDateDescending()
+
+        // Update in DB
+        mStore.deleteLabel(label)
 
         // Notify listener
         for (l in mDownloadInfoListeners) {
@@ -1121,7 +1238,7 @@ object DownloadManager : OnSpiderListener {
                             info.state = DownloadInfo.STATE_FAILED
                         }
                         // Update in DB
-                        EhDB.putDownloadInfo(info)
+                        mStore.upsertDownload(info)
                         // Notify
                         if (mDownloadListener != null) {
                             mDownloadListener!!.onFinish(info)

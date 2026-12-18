@@ -19,6 +19,7 @@ package com.hippo.ehviewer.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 
@@ -33,8 +34,14 @@ interface DownloadDirnameDao : BasicDao<DownloadDirname> {
     @Insert
     override fun insert(t: DownloadDirname): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsert(downloadDirname: DownloadDirname)
+
     @Query("DELETE FROM DOWNLOAD_DIRNAME WHERE GID = :gid")
     fun deleteByKey(gid: Long)
+
+    @Query("DELETE FROM DOWNLOAD_DIRNAME WHERE GID IN (:gids)")
+    fun deleteByGids(gids: List<Long>)
 
     @Query("DELETE FROM DOWNLOAD_DIRNAME")
     fun deleteAll()

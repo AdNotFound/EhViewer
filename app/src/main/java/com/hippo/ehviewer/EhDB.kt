@@ -43,6 +43,10 @@ object EhDB {
 
     private inline fun <T> accessDb(crossinline block: () -> T): T = dbLock.withLock { block() }
 
+    internal fun withDbTransaction(block: (EhDatabase) -> Unit) = accessDb {
+        db.runInTransaction(Runnable { block(db) })
+    }
+
     // Fix state
     val allDownloadInfo: List<DownloadInfo>
         get() = accessDb {
@@ -325,34 +329,37 @@ object EhDB {
         for (item in list) to.insert(item)
     }
 
-    fun exportDB(context: Context, uri: Uri): Boolean = accessDb {
-        val ehExportName = "eh.export.db"
-        runCatching {
-            // Delete old export db
-            context.deleteDatabase(ehExportName)
-            val newDb =
-                databaseBuilder(context, EhDatabase::class.java, ehExportName).build()
+    fun exportDB(context: Context, uri: Uri): Boolean {
+        DownloadManager.flushPersistence()
+        return accessDb {
+            val ehExportName = "eh.export.db"
+            runCatching {
+                // Delete old export db
+                context.deleteDatabase(ehExportName)
+                val newDb =
+                    databaseBuilder(context, EhDatabase::class.java, ehExportName).build()
 
-            // Copy data to a export db
-            copyDao(db.downloadsDao(), newDb.downloadsDao())
-            copyDao(db.downloadLabelDao(), newDb.downloadLabelDao())
-            copyDao(db.downloadDirnameDao(), newDb.downloadDirnameDao())
-            copyDao(db.historyDao(), newDb.historyDao())
-            copyDao(db.quickSearchDao(), newDb.quickSearchDao())
-            copyDao(db.localFavoritesDao(), newDb.localFavoritesDao())
-            copyDao(db.filterDao(), newDb.filterDao())
-            copyDao(db.bookmarksBao(), newDb.bookmarksBao())
+                // Copy data to a export db
+                copyDao(db.downloadsDao(), newDb.downloadsDao())
+                copyDao(db.downloadLabelDao(), newDb.downloadLabelDao())
+                copyDao(db.downloadDirnameDao(), newDb.downloadDirnameDao())
+                copyDao(db.historyDao(), newDb.historyDao())
+                copyDao(db.quickSearchDao(), newDb.quickSearchDao())
+                copyDao(db.localFavoritesDao(), newDb.localFavoritesDao())
+                copyDao(db.filterDao(), newDb.filterDao())
+                copyDao(db.bookmarksBao(), newDb.bookmarksBao())
 
-            // Close export db so we can copy it
-            newDb.close()
+                // Close export db so we can copy it
+                newDb.close()
 
-            // Copy export db to data dir
-            val dbFile = context.getDatabasePath(ehExportName)
-            UniFile.fromFile(dbFile)!! sendTo UniFile.fromUri(context, uri)!!
-            true
-        }.onFailure {
-            it.printStackTrace()
-        }.getOrDefault(false)
+                // Copy export db to data dir
+                val dbFile = context.getDatabasePath(ehExportName)
+                UniFile.fromFile(dbFile)!! sendTo UniFile.fromUri(context, uri)!!
+                true
+            }.onFailure {
+                it.printStackTrace()
+            }.getOrDefault(false)
+        }
     }
 
     /**
@@ -387,7 +394,7 @@ object EhDB {
             // Download dirname
             runCatching {
                 importDb.downloadDirnameDao().list().forEach {
-                    putDownloadDirname(it.gid, it.dirname)
+                    it.dirname?.let { dir -> manager.putDownloadDirname(it.gid, dir) }
                 }
             }.onFailure { errorList.add("Download dirname: " + it.message) }
             // History
@@ -606,7 +613,7 @@ object EhDB {
                                 val gid = c.getLongOrNull("GID") ?: continue
                                 val dirname = c.getStringOrNull("DIRNAME")
                                 if (dirname != null) {
-                                    putDownloadDirname(gid, dirname)
+                                    manager.putDownloadDirname(gid, dirname)
                                 }
                             }
                         }

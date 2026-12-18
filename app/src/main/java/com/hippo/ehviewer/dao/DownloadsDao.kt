@@ -20,6 +20,7 @@ package com.hippo.ehviewer.dao
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 
@@ -40,6 +41,18 @@ interface DownloadsDao : BasicDao<DownloadInfo> {
     @Insert
     override fun insert(t: DownloadInfo): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsert(downloadInfos: List<DownloadInfo>)
+
     @Delete
     fun delete(downloadInfo: DownloadInfo)
+
+    @Query("DELETE FROM DOWNLOADS WHERE GID IN (:gids)")
+    fun deleteByGids(gids: List<Long>)
+
+    @Query("UPDATE DOWNLOADS SET LABEL = :to WHERE LABEL = :from")
+    fun renameLabel(from: String, to: String)
+
+    @Query("UPDATE DOWNLOADS SET LABEL = NULL WHERE LABEL = :label")
+    fun clearLabel(label: String)
 }

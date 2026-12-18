@@ -42,4 +42,13 @@ interface DownloadLabelDao : BasicDao<DownloadLabel> {
 
     @Delete
     fun delete(downloadLabel: DownloadLabel)
+
+    @Query("UPDATE DOWNLOAD_LABELS SET TIME = :time WHERE LABEL = :label")
+    fun updateTimeByLabel(label: String, time: Long)
+
+    @Query("UPDATE DOWNLOAD_LABELS SET LABEL = :to WHERE LABEL = :from")
+    fun renameLabel(from: String, to: String)
+
+    @Query("DELETE FROM DOWNLOAD_LABELS WHERE LABEL = :label")
+    fun deleteByLabel(label: String)
 }
