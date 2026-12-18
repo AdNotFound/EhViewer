@@ -89,6 +89,8 @@ import com.hippo.app.EditTextDialogBuilder
 import com.hippo.ehviewer.AnimationConstants
 import com.hippo.ehviewer.AppConfig
 import com.hippo.ehviewer.BuildConfig
+import com.hippo.ehviewer.debug.DevDiagnostics
+import com.hippo.ehviewer.ui.debug.DevHudOverlayView
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhEngine
@@ -252,6 +254,8 @@ class GalleryActivity :
     private var mReaderSidebarDivider: View? = null
     private var mReaderSidebarToggle: ImageView? = null
     private var mReaderContentContainer: View? = null
+    private var mDevHudOverlay: DevHudOverlayView? = null
+    private var mShowDevHud = false
     private var mReaderSidebarAdapter: ReaderSidebarAdapter? = null
     private var mReaderSidebarPreviewMap = linkedMapOf<Int, GalleryPreview>()
     private var mInitialReaderPreviews: ArrayList<GalleryPreview>? = null
@@ -777,7 +781,8 @@ class GalleryActivity :
             .setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size))
             .setEmptyString(resources.getString(R.string.error_empty))
             .build()
-        mGalleryView!!.setShowHud(Settings.developerMode)
+        mShowDevHud = Settings.developerMode
+        setupDevHudOverlay()
         mGLRootView!!.setContentPane(mGalleryView)
         mGalleryProvider!!.setListener(mGalleryAdapter)
         mGalleryProvider!!.setGLRoot(mGLRootView!!)
@@ -875,6 +880,8 @@ class GalleryActivity :
             mGalleryProvider!!.stop()
             mGalleryProvider = null
         }
+        mDevHudOverlay?.stop()
+        mDevHudOverlay = null
         mMaskView = null
         mClock = null
         mProgress = null
@@ -913,11 +920,15 @@ class GalleryActivity :
 
     override fun onPause() {
         super.onPause()
+        mDevHudOverlay?.stop()
         mGLRootView?.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        if (Settings.developerMode && mShowDevHud) {
+            mDevHudOverlay?.start()
+        }
         mGLRootView?.onResume()
         mReaderSidebarRecyclerView?.let { rv ->
             rv.post { mReaderSidebarAdapter?.restoreVisiblePreviews(rv) }
@@ -1860,6 +1871,7 @@ class GalleryActivity :
             sliderPanel.translationY = sliderPanel.height.toFloat()
             sliderPanel.visibility = View.VISIBLE
         }
+        mDevHudOverlay?.setBottomObstruction(sliderPanel.height)
         mSeekBarPanelAnimator = ObjectAnimator.ofFloat(sliderPanel, "translationY", 0.0f)
         mSeekBarPanelAnimator!!.duration = AnimationConstants.SLIDER_ANIM_DURATION
         mSeekBarPanelAnimator!!.interpolator = AnimationUtils.FAST_SLOW_INTERPOLATOR
@@ -1878,6 +1890,7 @@ class GalleryActivity :
             ObjectAnimator.ofFloat(sliderPanel, "translationY", sliderPanel.height.toFloat())
         mSeekBarPanelAnimator!!.duration = AnimationConstants.SLIDER_ANIM_DURATION
         mSeekBarPanelAnimator!!.interpolator = AnimationUtils.SLOW_FAST_INTERPOLATOR
+        mDevHudOverlay?.setBottomObstruction(0)
         mSeekBarPanelAnimator!!.addUpdateListener(mUpdateSliderListener)
         mSeekBarPanelAnimator!!.addListener(mHideSliderListener)
         mSeekBarPanelAnimator!!.start()
@@ -2158,6 +2171,67 @@ class GalleryActivity :
         }
     }
 
+    private fun setupDevHudOverlay() {
+        if (!Settings.developerMode) {
+            mGalleryView?.setCollectHudStats(false)
+            return
+        }
+        val host = (mReaderContentContainer ?: findViewById<View>(R.id.main)) as? ViewGroup ?: return
+        mDevHudOverlay?.let { existing ->
+            existing.stop()
+            (existing.parent as? ViewGroup)?.removeView(existing)
+        }
+        val overlay = DevHudOverlayView(
+            context = this,
+            gidProvider = { mGalleryInfo?.gid ?: -1L },
+            totalPagesProvider = { mSize },
+            statsProvider = { mGalleryView?.readerStats },
+            onCopyReport = { copyPageDiagnostics(mCurrentIndex) },
+            onHideRequested = { updateDevHudVisibility(false) },
+        )
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START,
+        )
+        host.addView(overlay, lp)
+        mDevHudOverlay = overlay
+        overlay.setHudVisible(mShowDevHud)
+        mGalleryView?.setCollectHudStats(mShowDevHud)
+        if (mShowDevHud) {
+            overlay.start()
+        }
+    }
+
+    private fun updateDevHudVisibility(show: Boolean) {
+        mShowDevHud = show && Settings.developerMode
+        if (mShowDevHud && mDevHudOverlay == null) {
+            setupDevHudOverlay()
+        } else {
+            mDevHudOverlay?.setHudVisible(mShowDevHud)
+            mGalleryView?.setCollectHudStats(mShowDevHud)
+            if (mShowDevHud) {
+                mDevHudOverlay?.start()
+            } else {
+                mDevHudOverlay?.stop()
+            }
+        }
+    }
+
+    private fun copyPageDiagnostics(page: Int) {
+        val report = DevDiagnostics.formatPageReport(
+            gid = mGalleryInfo?.gid ?: -1L,
+            pageIndex = page,
+            readerStats = mGalleryView?.readerStats,
+            imageUrl = if (page >= 0) mGalleryProvider?.getImageUrl(page) else null,
+        )
+        val clipboardManager = getSystemService(ClipboardManager::class.java)
+        if (clipboardManager != null) {
+            clipboardManager.setPrimaryClip(ClipData.newPlainText("ehviewer_diagnostics", report))
+            Toast.makeText(this, getString(R.string.dev_diagnostics_copied), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showPageDialog(page: Int) {
         val resources = this@GalleryActivity.resources
         val builder = AlertDialog.Builder(this@GalleryActivity)
@@ -2172,6 +2246,9 @@ class GalleryActivity :
         if (ACTION_EH == mAction && !Settings.getDownloadOriginImage(false)) {
             items.add(getString(R.string.page_menu_download_original))
         }
+        if (Settings.developerMode) {
+            items.add(getString(R.string.page_menu_copy_diagnostics))
+        }
         pageDialogListener(builder, items.toTypedArray(), page)
         builder.create().applyAmoledBlack()
     }
@@ -2183,6 +2260,10 @@ class GalleryActivity :
     ) {
         builder.setItems(items) { _: DialogInterface?, which: Int ->
             if (mGalleryProvider == null) {
+                return@setItems
+            }
+            if (Settings.developerMode && which == items.lastIndex) {
+                copyPageDiagnostics(page)
                 return@setItems
             }
             when (which) {
@@ -2200,6 +2281,7 @@ class GalleryActivity :
                 4 -> saveImageTo(page)
 
                 5 -> saveImageTo(page, true)
+
             }
         }
     }
@@ -2224,6 +2306,7 @@ class GalleryActivity :
         private val mShowClock: SwitchCompat = view.findViewById(R.id.show_clock)
         private val mShowProgress: SwitchCompat = view.findViewById(R.id.show_progress)
         private val mShowBattery: SwitchCompat = view.findViewById(R.id.show_battery)
+        private val mShowDevHudSwitch: SwitchCompat = view.findViewById(R.id.show_dev_hud)
         private val mShowPageInterval: SwitchCompat = view.findViewById(R.id.show_page_interval)
         private val mTurnPageInterval: SeekBar = view.findViewById(R.id.turn_page_interval)
         private val mVolumePage: SwitchCompat = view.findViewById(R.id.volume_page)
@@ -2259,6 +2342,10 @@ class GalleryActivity :
             mShowClock.isChecked = Settings.showClock
             mShowProgress.isChecked = Settings.showProgress
             mShowBattery.isChecked = Settings.showBattery
+            if (Settings.developerMode) {
+                mShowDevHudSwitch.visibility = View.VISIBLE
+                mShowDevHudSwitch.isChecked = mShowDevHud
+            }
             mShowPageInterval.isChecked = Settings.showPageInterval
             mTurnPageInterval.progress = Settings.turnPageInterval - 1
             mVolumePage.isChecked = Settings.volumePage
@@ -2326,6 +2413,9 @@ class GalleryActivity :
             Settings.putShowClock(showClock)
             Settings.putShowProgress(showProgress)
             Settings.putShowBattery(showBattery)
+            if (Settings.developerMode) {
+                updateDevHudVisibility(mShowDevHudSwitch.isChecked)
+            }
             Settings.putShowPageInterval(showPageInterval)
             Settings.putTurnPageInterval(turnPageInterval)
             Settings.putVolumePage(volumePage)

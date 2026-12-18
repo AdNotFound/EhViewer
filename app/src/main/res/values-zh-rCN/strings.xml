@@ -839,4 +839,7 @@
     <string name="my_tags_add_to_my_tags">加入我的标签</string>
     <string name="my_tags_remove_action">移除</string>
     <string name="error_gallery_not_found">未找到该画廊</string>
+    <string name="page_menu_copy_diagnostics">复制页面诊断</string>
+    <string name="dev_diagnostics_copied">诊断已复制</string>
+    <string name="settings_read_show_dev_hud">显示开发者 HUD</string>
 </resources>

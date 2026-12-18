@@ -915,4 +915,7 @@
     <string name="my_tags_edit_tag">Edit in My tags</string>
     <string name="my_tags_add_to_my_tags">Add to My tags</string>
     <string name="my_tags_remove_action">Remove</string>
+    <string name="page_menu_copy_diagnostics">Copy page diagnostics</string>
+    <string name="dev_diagnostics_copied">Diagnostics copied</string>
+    <string name="settings_read_show_dev_hud">Show developer HUD</string>
 </resources>
