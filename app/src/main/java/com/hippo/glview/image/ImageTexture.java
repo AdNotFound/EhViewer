@@ -56,9 +56,32 @@ public class ImageTexture implements Texture, Animatable {
     private static final long UPLOAD_TILE_LIMIT = 4; // ms
     private static final long ANIM_CALLBACK_GRACE_MS = 50L;
     private static final long ANIM_STALL_WATCHDOG_MS = 300L;
-    private static final Object sFreeTileLock = new Object();
-    private static Tile sSmallFreeTileHead = null;
-    private static Tile sLargeFreeTileHead = null;
+    private static final GLTexturePool<Tile> sTilePool = new GLTexturePool<>(
+            new TilePoolAdapter<Tile>() {
+                @NonNull
+                @Override
+                public Tile create(@NonNull TileSizeClass sizeClass) {
+                    return new Tile();
+                }
+
+                @Override
+                public void resetForIdle(@NonNull Tile tile) {
+                    tile.invalidate();
+                }
+
+                @Override
+                public void recycle(@NonNull Tile tile) {
+                    tile.invalidate();
+                    tile.recycle();
+                }
+
+                @Override
+                public void discardOnContextLost(@NonNull Tile tile) {
+                    tile.invalidate();
+                    tile.discardAfterContextLoss();
+                }
+            }
+    );
 
     private final ImageWrapper mImage;
     private final Tile[] mTiles;  // Can be modified in different threads.
@@ -187,30 +210,24 @@ public class ImageTexture implements Texture, Animatable {
         mTiles = list.toArray(new Tile[0]);
     }
 
+    public static void updateTilePoolBudget(long budgetBytes) {
+        sTilePool.updateBudget(budgetBytes);
+    }
+
+    public static void drainTilePool() {
+        sTilePool.drain();
+    }
+
+    public static void onGLContextLost() {
+        sTilePool.onContextLost();
+    }
+
     private static Tile obtainSmallTile() {
-        synchronized (sFreeTileLock) {
-            Tile result = sSmallFreeTileHead;
-            if (result == null) {
-                return new Tile();
-            } else {
-                sSmallFreeTileHead = result.nextFreeTile;
-                result.nextFreeTile = null;
-            }
-            return result;
-        }
+        return sTilePool.acquire(TileSizeClass.SMALL);
     }
 
     private static Tile obtainLargeTile() {
-        synchronized (sFreeTileLock) {
-            Tile result = sLargeFreeTileHead;
-            if (result == null) {
-                return new Tile();
-            } else {
-                sLargeFreeTileHead = result.nextFreeTile;
-                result.nextFreeTile = null;
-            }
-            return result;
-        }
+        return sTilePool.acquire(TileSizeClass.LARGE);
     }
 
     // We want to draw the "source" on the "target".
@@ -684,28 +701,11 @@ public class ImageTexture implements Texture, Animatable {
         public int offsetX;
         public int offsetY;
         public volatile ImageWrapper image;
-        public Tile nextFreeTile;
         public int contentWidth;
         public int contentHeight;
         public int borderSize;
         @TileType
         private int mTileType;
-
-        private static void freeSmallTile(Tile tile) {
-            tile.invalidate();
-            synchronized (sFreeTileLock) {
-                tile.nextFreeTile = sSmallFreeTileHead;
-                sSmallFreeTileHead = tile;
-            }
-        }
-
-        private static void freeLargeTile(Tile tile) {
-            tile.invalidate();
-            synchronized (sFreeTileLock) {
-                tile.nextFreeTile = sLargeFreeTileHead;
-                sLargeFreeTileHead = tile;
-            }
-        }
 
         public void setSize(@TileType int tileType, int width, int height) {
             mTileType = tileType;
@@ -751,10 +751,10 @@ public class ImageTexture implements Texture, Animatable {
         public void free() {
             switch (mTileType) {
                 case TILE_SMALL:
-                    freeSmallTile(this);
+                    sTilePool.release(TileSizeClass.SMALL, this);
                     break;
                 case TILE_LARGE:
-                    freeLargeTile(this);
+                    sTilePool.release(TileSizeClass.LARGE, this);
                     break;
                 default:
                     throw new IllegalStateException("Not support tile type: " + mTileType);

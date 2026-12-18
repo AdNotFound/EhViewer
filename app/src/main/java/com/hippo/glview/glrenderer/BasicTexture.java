@@ -21,6 +21,7 @@ import android.util.Log;
 
 import com.hippo.yorozuya.MathUtils;
 
+import java.util.ArrayList;
 import java.util.WeakHashMap;
 
 // BasicTexture is a Texture corresponds to a real GL texture.
@@ -35,14 +36,13 @@ public abstract class BasicTexture implements Texture {
     // Log a warning if a texture is larger along a dimension
     private static final int MAX_TEXTURE_SIZE = 4096;
     private final static WeakHashMap<BasicTexture, Object> sAllTextures = new WeakHashMap<>();
-    private static final ThreadLocal<Class<?>> sInFinalizer = new ThreadLocal<>();
     protected int mId = -1;
-    protected int mState;
+    protected volatile int mState;
     protected int mWidth = UNSPECIFIED;
     protected int mHeight = UNSPECIFIED;
     protected int mTextureWidth;
     protected int mTextureHeight;
-    protected GLCanvas mCanvasRef = null;
+    protected volatile GLCanvas mCanvasRef = null;
     private boolean mHasBorder;
 
     protected BasicTexture(GLCanvas canvas, int id, int state) {
@@ -58,16 +58,13 @@ public abstract class BasicTexture implements Texture {
         this(null, 0, STATE_UNLOADED);
     }
 
-    // This is for deciding if we can call Bitmap's recycle().
-    // We cannot call Bitmap's recycle() in finalizer because at that point
-    // the finalizer of Bitmap may already be called so recycle() will crash.
-    public static boolean inFinalizer() {
-        return sInFinalizer.get() != null;
-    }
-
     public static void yieldAllTextures() {
+        ArrayList<BasicTexture> snapshot;
         synchronized (sAllTextures) {
-            for (BasicTexture t : sAllTextures.keySet()) {
+            snapshot = new ArrayList<>(sAllTextures.keySet());
+        }
+        for (BasicTexture t : snapshot) {
+            if (t != null) {
                 t.yield();
             }
         }
@@ -80,10 +77,13 @@ public abstract class BasicTexture implements Texture {
     }
 
     public static void invalidateAllTextures() {
+        ArrayList<BasicTexture> snapshot;
         synchronized (sAllTextures) {
-            for (BasicTexture t : sAllTextures.keySet()) {
-                t.mState = STATE_UNLOADED;
-                t.setAssociatedCanvas(null);
+            snapshot = new ArrayList<>(sAllTextures.keySet());
+        }
+        for (BasicTexture t : snapshot) {
+            if (t != null) {
+                t.discardAfterContextLoss();
             }
         }
     }
@@ -195,7 +195,17 @@ public abstract class BasicTexture implements Texture {
         freeResource();
     }
 
-    private void freeResource() {
+    /**
+     * Resets texture state after an EGL context loss without queuing a GL delete
+     * against a destroyed {@link GLCanvas}.
+     */
+    public synchronized void discardAfterContextLoss() {
+        mId = -1;
+        mState = STATE_UNLOADED;
+        setAssociatedCanvas(null);
+    }
+
+    private synchronized void freeResource() {
         GLCanvas canvas = mCanvasRef;
         if (canvas != null && mId != -1) {
             canvas.unloadTexture(this);
