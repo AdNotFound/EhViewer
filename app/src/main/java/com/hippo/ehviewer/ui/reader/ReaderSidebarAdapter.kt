@@ -19,11 +19,18 @@ package com.hippo.ehviewer.ui.reader
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import androidx.core.content.ContextCompat
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.hippo.ehviewer.R
@@ -37,6 +44,14 @@ class ReaderSidebarAdapter(
 ) : RecyclerView.Adapter<ReaderSidebarHolder>() {
     private val inflater = LayoutInflater.from(context)
     private val res = context.resources
+    private val density = res.displayMetrics.density
+    private val colorPrimary = resolveThemeColor(context, androidx.appcompat.R.attr.colorPrimary, Color.WHITE)
+    private val textColorSecondary = resolveThemeColor(context, android.R.attr.textColorSecondary, Color.LTGRAY)
+    private val selectedContainerColor = ColorUtils.setAlphaComponent(colorPrimary, 36)
+    private val activePagePillColor = ColorUtils.setAlphaComponent(colorPrimary, 46)
+    private val containerCornerRadiusPx = 8f * density
+    private val pagePillCornerRadiusPx = 999f * density
+
     private var pageCount = 0
     private var currentIndex = -1
     private var previews: Map<Int, GalleryPreview> = emptyMap()
@@ -47,6 +62,8 @@ class ReaderSidebarAdapter(
     init {
         setHasStableIds(true)
     }
+
+    var isHorizontalStrip: Boolean = false
 
     interface Callbacks {
         val galleryView: GalleryView?
@@ -68,8 +85,10 @@ class ReaderSidebarAdapter(
     override fun onViewRecycled(holder: ReaderSidebarHolder) {
         holder.image.setImageDrawable(null)
         holder.image.tag = null
+        holder.image.isActivePage = false
         holder.imageSecondary.setImageDrawable(null)
         holder.imageSecondary.tag = null
+        holder.imageSecondary.isActivePage = false
     }
 
     @SuppressLint("SetTextI18n")
@@ -79,6 +98,7 @@ class ReaderSidebarAdapter(
             val hasIndex = payloads.contains(INDEX_PAYLOAD)
             if (hasPreview) {
                 holder.imageRow.isDoublePageMode = callbacks.isDoublePageMode
+                holder.imageRow.isHorizontalStrip = isHorizontalStrip
                 val pageStart = pageStarts[position]
                 val pairSize = (callbacks.galleryView?.getPagePairSize(pageStart) ?: 1).coerceAtLeast(1)
                 val pageEnd = minOf(pageCount, pageStart + pairSize)
@@ -93,9 +113,7 @@ class ReaderSidebarAdapter(
                 }
             }
             if (hasIndex) {
-                val activated = position == currentIndex
-                holder.indicator.visibility = if (activated) View.VISIBLE else View.GONE
-                holder.text.setTypeface(null, if (activated) Typeface.BOLD else Typeface.NORMAL)
+                applyActiveState(holder, position == currentIndex)
             }
         } else {
             bindSidebarFull(holder, position)
@@ -104,7 +122,9 @@ class ReaderSidebarAdapter(
 
     @SuppressLint("SetTextI18n")
     private fun bindSidebarFull(holder: ReaderSidebarHolder, position: Int) {
+        applyOrientationLayout(holder, isHorizontalStrip)
         holder.imageRow.isDoublePageMode = callbacks.isDoublePageMode
+        holder.imageRow.isHorizontalStrip = isHorizontalStrip
         val pageStart = pageStarts[position]
         val pairSize = (callbacks.galleryView?.getPagePairSize(pageStart) ?: 1).coerceAtLeast(1)
         val pageEnd = minOf(pageCount, pageStart + pairSize)
@@ -142,13 +162,78 @@ class ReaderSidebarAdapter(
         } else {
             (pageStart + 1).toString()
         }
-        val activated = position == currentIndex
-        holder.indicator.visibility = if (activated) View.VISIBLE else View.GONE
         holder.itemView.alpha = 1f
-        holder.text.setTypeface(null, if (activated) Typeface.BOLD else Typeface.NORMAL)
-        holder.itemView.setOnClickListener {
+        applyActiveState(holder, position == currentIndex)
+        holder.itemView.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             callbacks.galleryView?.setCurrentPage(pageStart)
         }
+    }
+
+    private fun applyOrientationLayout(holder: ReaderSidebarHolder, horizontal: Boolean) {
+        val marginPx = (4f * density).toInt()
+        (holder.itemView.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            val desiredW = if (horizontal) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+            val desiredH = if (horizontal) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            val desiredBottom = if (horizontal) 0 else marginPx
+            val desiredEnd = if (horizontal) marginPx else 0
+            if (lp.width != desiredW || lp.height != desiredH || lp.bottomMargin != desiredBottom || lp.marginEnd != desiredEnd) {
+                lp.width = desiredW
+                lp.height = desiredH
+                lp.bottomMargin = desiredBottom
+                lp.marginEnd = desiredEnd
+                holder.itemView.layoutParams = lp
+            }
+        }
+        (holder.itemContainer.layoutParams as? ViewGroup.LayoutParams)?.let { lp ->
+            val desiredW = if (horizontal) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+            val desiredH = if (horizontal) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            if (lp.width != desiredW || lp.height != desiredH) {
+                lp.width = desiredW
+                lp.height = desiredH
+                holder.itemContainer.layoutParams = lp
+            }
+        }
+        (holder.imageRow.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val desiredW = if (horizontal) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
+            val desiredH = if (horizontal) 0 else ViewGroup.LayoutParams.WRAP_CONTENT
+            val desiredWeight = if (horizontal) 1f else 0f
+            if (lp.width != desiredW || lp.height != desiredH || lp.weight != desiredWeight) {
+                lp.width = desiredW
+                lp.height = desiredH
+                lp.weight = desiredWeight
+                holder.imageRow.layoutParams = lp
+            }
+        }
+    }
+
+    private fun applyActiveState(holder: ReaderSidebarHolder, activated: Boolean) {
+        holder.itemContainer.background = if (activated) {
+            createRoundedDrawable(selectedContainerColor, containerCornerRadiusPx)
+        } else {
+            null
+        }
+        holder.image.isActivePage = activated
+        holder.imageSecondary.isActivePage = activated
+        val slotAlpha = if (activated) 1f else INACTIVE_THUMB_ALPHA
+        holder.imageSlot.alpha = slotAlpha
+        holder.imageSecondarySlot.alpha = slotAlpha
+        holder.text.setTypeface(null, if (activated) Typeface.BOLD else Typeface.NORMAL)
+        holder.text.setTextColor(if (activated) colorPrimary else textColorSecondary)
+        holder.text.background = if (activated) {
+            createRoundedDrawable(activePagePillColor, pagePillCornerRadiusPx)
+        } else {
+            null
+        }
+    }
+
+    fun getPageLabelForPosition(position: Int): String? {
+        if (position !in pageStarts.indices || pageCount <= 0) return null
+        val pageStart = pageStarts[position]
+        val pairSize = (callbacks.galleryView?.getPagePairSize(pageStart) ?: 1).coerceAtLeast(1)
+        val pageEnd = minOf(pageCount, pageStart + pairSize)
+        val range = if (pageEnd - pageStart > 1) "${pageStart + 1}-$pageEnd" else "${pageStart + 1}"
+        return "$range / $pageCount"
     }
 
     override fun getItemCount(): Int = pageStarts.size
@@ -323,8 +408,27 @@ class ReaderSidebarAdapter(
         }
     }
 
+    private fun createRoundedDrawable(color: Int, cornerRadiusPx: Float): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setColor(color)
+        cornerRadius = cornerRadiusPx
+    }
+
     companion object {
         private const val PREVIEW_PAYLOAD = "preview"
         private const val INDEX_PAYLOAD = "index"
+        private const val INACTIVE_THUMB_ALPHA = 0.90f
+
+        private fun resolveThemeColor(context: Context, attr: Int, fallback: Int): Int {
+            val tv = TypedValue()
+            if (context.theme.resolveAttribute(attr, tv, true)) {
+                return if (tv.resourceId != 0) {
+                    ContextCompat.getColor(context, tv.resourceId)
+                } else {
+                    tv.data
+                }
+            }
+            return fallback
+        }
     }
 }

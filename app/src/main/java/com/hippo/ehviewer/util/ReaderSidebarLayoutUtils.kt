@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 
 internal object ReaderSidebarLayoutUtils {
     const val DEFAULT_ASPECT = 0.7f
+    const val MIN_HORIZONTAL_ASPECT = 0.5f
+    const val MAX_HORIZONTAL_ASPECT = 1.8f
 
     data class Layout(
         val height: Int,
@@ -28,6 +30,13 @@ internal object ReaderSidebarLayoutUtils {
         val secondaryWidth: Int,
         val leadingSpace: Int,
         val trailingSpace: Int,
+    )
+
+    data class HorizontalLayout(
+        val width: Int,
+        val height: Int,
+        val primaryWidth: Int,
+        val secondaryWidth: Int,
     )
 
     fun calculate(
@@ -52,5 +61,35 @@ internal object ReaderSidebarLayoutUtils {
         val primaryWidth = (height * primary).roundToInt().coerceIn(0, availableWidth)
         val remainingWidth = availableWidth - primaryWidth
         return Layout(height, primaryWidth, 0, remainingWidth / 2, remainingWidth - remainingWidth / 2)
+    }
+
+    fun calculateHorizontal(
+        height: Int,
+        gap: Int,
+        primaryAspect: Float,
+        secondaryAspect: Float? = null,
+    ): HorizontalLayout {
+        val availableHeight = height.coerceAtLeast(0)
+        val gapWidth = gap.coerceAtLeast(0)
+        val primary = (primaryAspect.takeIf { it.isFinite() && it > 0f } ?: DEFAULT_ASPECT)
+            .coerceIn(MIN_HORIZONTAL_ASPECT, MAX_HORIZONTAL_ASPECT)
+        val primaryWidth = (availableHeight * primary).roundToInt().coerceAtLeast(1)
+        if (secondaryAspect != null) {
+            val secondary = (secondaryAspect.takeIf { it.isFinite() && it > 0f } ?: DEFAULT_ASPECT)
+                .coerceIn(MIN_HORIZONTAL_ASPECT, MAX_HORIZONTAL_ASPECT)
+            val secondaryWidth = (availableHeight * secondary).roundToInt().coerceAtLeast(1)
+            return HorizontalLayout(
+                width = primaryWidth + gapWidth + secondaryWidth,
+                height = availableHeight,
+                primaryWidth = primaryWidth,
+                secondaryWidth = secondaryWidth,
+            )
+        }
+        return HorizontalLayout(
+            width = primaryWidth,
+            height = availableHeight,
+            primaryWidth = primaryWidth,
+            secondaryWidth = 0,
+        )
     }
 }

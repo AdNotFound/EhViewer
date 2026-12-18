@@ -26,6 +26,7 @@ import com.hippo.ehviewer.widget.ReaderSidebarPreviewLayout
 import com.hippo.ehviewer.widget.ReaderSidebarThumb
 
 class ReaderSidebarHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+    val itemContainer: View = itemView.findViewById(R.id.item_container)
     val imageRow: ReaderSidebarPreviewLayout = itemView.findViewById(R.id.image_row)
     val imageLeadingSpace: View = itemView.findViewById(R.id.image_leading_space)
     val imageSlot: View = itemView.findViewById(R.id.image_slot)
@@ -37,5 +38,4 @@ class ReaderSidebarHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
     val imageGap: View = itemView.findViewById(R.id.image_gap)
     val imageTrailingSpace: View = itemView.findViewById(R.id.image_trailing_space)
     val text: TextView = itemView.findViewById(R.id.text)
-    val indicator: View = itemView.findViewById(R.id.indicator)
 }

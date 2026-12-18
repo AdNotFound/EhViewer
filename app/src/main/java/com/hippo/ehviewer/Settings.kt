@@ -165,6 +165,7 @@ object Settings {
     private const val DEFAULT_LAYOUT_READER_THUMBNAIL_SIDEBAR_ON_RIGHT = true
     private const val KEY_LAYOUT_READER_THUMBNAIL_SIDEBAR_TOGGLE_AUTO_HIDE = "layout_reader_thumbnail_sidebar_toggle_auto_hide"
     private const val DEFAULT_LAYOUT_READER_THUMBNAIL_SIDEBAR_TOGGLE_AUTO_HIDE = false
+    private const val KEY_LAYOUT_READER_THUMBNAIL_SIDEBAR_POSITION = "layout_reader_thumbnail_sidebar_position"
     private const val KEY_LAYOUT_SIDEBAR_WIDTH_FIVE_LEVELS_MIGRATED = "layout_sidebar_width_five_levels_migrated"
     private const val KEY_LAYOUT_SIDEBAR_WIDTH_SEVEN_LEVELS_MIGRATED = "layout_sidebar_width_seven_levels_migrated"
     private const val KEY_LAYOUT_DETAIL_LEFT_WIDTH_PERCENT_MIGRATED = "layout_detail_left_width_percent_migrated"
@@ -858,6 +859,19 @@ object Settings {
         )
     fun putLayoutReaderThumbnailSidebarToggleAutoHide(value: Boolean) {
         putBoolean(KEY_LAYOUT_READER_THUMBNAIL_SIDEBAR_TOGGLE_AUTO_HIDE, value)
+    }
+
+    val layoutReaderThumbnailSidebarPosition: Int
+        get() {
+            val fallback = if (layoutReaderThumbnailSidebarOnRight) 1 else 0
+            return getInt(KEY_LAYOUT_READER_THUMBNAIL_SIDEBAR_POSITION, fallback).coerceIn(0, 2)
+        }
+    fun putLayoutReaderThumbnailSidebarPosition(value: Int) {
+        val clamped = value.coerceIn(0, 2)
+        putInt(KEY_LAYOUT_READER_THUMBNAIL_SIDEBAR_POSITION, clamped)
+        if (clamped == 0 || clamped == 1) {
+            putLayoutReaderThumbnailSidebarOnRight(clamped == 1)
+        }
     }
 
     val downloadLocation: UniFile?

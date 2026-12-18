@@ -48,14 +48,13 @@ import android.provider.MediaStore
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.webkit.MimeTypeMap
 import android.widget.CompoundButton
 import android.widget.FrameLayout
@@ -105,6 +104,8 @@ import com.hippo.ehviewer.gallery.ArchiveGalleryProvider
 import com.hippo.ehviewer.gallery.EhGalleryProvider
 import com.hippo.ehviewer.gallery.GalleryProvider2
 import com.hippo.ehviewer.ui.reader.ReaderSidebarAdapter
+import com.hippo.ehviewer.ui.reader.ReaderSidebarDock
+import com.hippo.ehviewer.ui.reader.ReaderSidebarToggleController
 import com.hippo.ehviewer.util.ReaderLayoutUtils
 import com.hippo.ehviewer.util.SidebarWidthUtils
 import com.hippo.ehviewer.widget.GalleryGuideView
@@ -200,9 +201,6 @@ class GalleryActivity :
     private val mHideSliderRunnable = Runnable {
         mSeekBarPanel?.let { hideSlider(it) }
     }
-    private val mHideReaderSidebarToggleRunnable = Runnable {
-        mReaderSidebarToggle?.animate()?.alpha(getReaderSidebarToggleRestAlpha())?.setDuration(AnimationConstants.ALPHA_FADE_DURATION)?.start()
-    }
     private val mHideSliderListener: SimpleAnimatorListener = object : SimpleAnimatorListener() {
         override fun onAnimationEnd(animation: Animator) {
             mSeekBarPanelAnimator = null
@@ -252,7 +250,10 @@ class GalleryActivity :
     private var mReaderSidebarRecyclerView: RecyclerView? = null
     private var mReaderSidebarContainer: View? = null
     private var mReaderSidebarDivider: View? = null
-    private var mReaderSidebarToggle: ImageView? = null
+    private var mReaderSidebarToggle: View? = null
+    private var mReaderSidebarToggleController: ReaderSidebarToggleController? = null
+    private var mReaderSidebarScrubBadge: TextView? = null
+    private var mReaderSidebarScrollIndicator: ReaderSidebarScrollIndicator? = null
     private var mReaderContentContainer: View? = null
     private var mDevHudOverlay: DevHudOverlayView? = null
     private var mShowDevHud = false
@@ -265,7 +266,10 @@ class GalleryActivity :
     private var mReaderSidebarPageStarts: List<Int> = emptyList()
     private var mReaderSidebarWidthPreview: Int? = null
     private var mReaderSidebarVisible = true
-    private var mReaderSidebarOnRight = true
+    private var mReaderSidebarDock = ReaderSidebarDock.RIGHT
+    private var mReaderSidebarBottomInset = 0
+    private var mSeekBarPanelShown = false
+    private var mReaderSidebarResizeHandle: SidebarResizeHandle? = null
     private var mReaderSidebarPreviewJob: Job? = null
     private val mSidebarScrollHandler = Handler(Looper.getMainLooper())
     private var mSidebarScrollRunnable: Runnable? = null
@@ -276,9 +280,6 @@ class GalleryActivity :
     private var mSidebarAnimator: ValueAnimator? = null
     private var mSidebarAnimGeneration = 0
     private var mSidebarProgrammaticScroll = false
-    private var mReaderSidebarToggleDownRawX = 0f
-    private var mReaderSidebarToggleDragging = false
-    private var mReaderSidebarToggleTouchSlop = 0
     private var mSeekBarPanelAnimator: ObjectAnimator? = null
     private var mLayoutMode = 0
     private var mUserLayoutMode: Int? = null
@@ -511,6 +512,12 @@ class GalleryActivity :
         mAutoTransfer = ViewUtils.`$$`(mSeekBarPanel, R.id.auto_transfer) as ImageView
         mClock!!.visibility = if (Settings.showClock) View.VISIBLE else View.GONE
         mProgress!!.visibility = if (Settings.showProgress) View.VISIBLE else View.GONE
+        mProgress!!.setOnClickListener { view ->
+            if (mReaderSidebarVisible) {
+                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                recenterReaderSidebarToCurrentPage()
+            }
+        }
         mBattery!!.visibility = if (Settings.showBattery) View.VISIBLE else View.GONE
         mMaskView!!.setOnGenericMotionListener { _: View?, event: MotionEvent ->
             if (mGalleryView == null) {
@@ -542,6 +549,10 @@ class GalleryActivity :
         mReaderSidebarDivider = findViewById(R.id.reader_sidebar_divider)
         mReaderSidebarContainer = findViewById(R.id.reader_sidebar_container)
         mReaderSidebarToggle = findViewById(R.id.reader_sidebar_toggle)
+        val sidebarToggleVisual: View? = findViewById(R.id.reader_sidebar_toggle_visual)
+        val sidebarToggleIcon: ImageView? = findViewById(R.id.reader_sidebar_toggle_icon)
+        mReaderSidebarScrubBadge = findViewById(R.id.reader_sidebar_scrub_badge)
+        mReaderSidebarScrollIndicator = findViewById(R.id.reader_sidebar_scroll_indicator)
         mReaderSidebarRecyclerView = findViewById(R.id.reader_sidebar_list)
         if (mReaderSidebarRecyclerView != null) {
             mReaderSidebarAdapter = ReaderSidebarAdapter(
@@ -554,7 +565,7 @@ class GalleryActivity :
             )
             mReaderSidebarRecyclerView!!.layoutManager = LinearLayoutManager(this)
             mReaderSidebarRecyclerView!!.adapter = mReaderSidebarAdapter
-            findViewById<ReaderSidebarScrollIndicator>(R.id.reader_sidebar_scroll_indicator)?.apply {
+            mReaderSidebarScrollIndicator?.apply {
                 bind(mReaderSidebarRecyclerView!!)
                 onDragStateChanged = { dragging ->
                     if (dragging) {
@@ -565,12 +576,17 @@ class GalleryActivity :
                             mReaderSidebarRecyclerView?.removeCallbacks(it)
                         }
                         mSidebarScrollRunnable = null
+                    } else {
+                        hideReaderSidebarScrubBadge()
                     }
+                }
+                onScrubPositionChanged = { position, thumbCenterY ->
+                    showReaderSidebarScrubBadge(position, thumbCenterY)
                 }
             }
             mReaderSidebarVisible = Settings.layoutReaderThumbnailSidebarVisible
-            mReaderSidebarOnRight = Settings.layoutReaderThumbnailSidebarOnRight
-            mReaderSidebarToggleTouchSlop = ViewConfiguration.get(this).scaledTouchSlop
+            mReaderSidebarDock = ReaderSidebarDock.fromInt(Settings.layoutReaderThumbnailSidebarPosition)
+            mReaderSidebarAdapter?.isHorizontalStrip = mReaderSidebarDock.isHorizontalBar
             mReaderSidebarRecyclerView!!.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
                 override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -634,15 +650,23 @@ class GalleryActivity :
                     }
                 }
             })
-            findViewById<SidebarResizeHandle>(R.id.reader_sidebar_resize_handle)?.bind(
+            mReaderSidebarResizeHandle = findViewById<SidebarResizeHandle>(R.id.reader_sidebar_resize_handle)?.apply {
+                subtleIdleHandle = true
+                openDialogOnLongClick = true
+                isHorizontalDivider = mReaderSidebarDock.isHorizontalBar
+                bind(
                 title = R.string.settings_layout_reader_thumbnail_sidebar_width,
                 range = SidebarWidthUtils.READER_MIN_PERCENT..SidebarWidthUtils.READER_MAX_PERCENT,
                 percent = { Settings.layoutReaderThumbnailSidebarWidth + SidebarWidthUtils.READER_MIN_PERCENT },
-                paneWidth = { getReaderSidebarWidth() },
-                availableWidth = { getReaderSidebarAvailableWidth() },
+                paneWidth = { getReaderSidebarPaneSize() },
+                availableWidth = { getReaderSidebarAvailableAxisSize() },
                 direction = {
-                    val rtl = mReaderSidebarDivider?.layoutDirection == View.LAYOUT_DIRECTION_RTL
-                    if (mReaderSidebarOnRight != rtl) -1 else 1
+                    if (mReaderSidebarDock.isHorizontalBar) {
+                        -1
+                    } else {
+                        val rtl = mReaderSidebarDivider?.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                        if ((mReaderSidebarDock == ReaderSidebarDock.RIGHT) != rtl) -1 else 1
+                    }
                 },
                 onPreview = { percent ->
                     mReaderSidebarWidthPreview = percent
@@ -656,9 +680,27 @@ class GalleryActivity :
                         mReaderSidebarRecyclerView?.let { rv -> mReaderSidebarAdapter?.restoreVisiblePreviews(rv) }
                     }
                 },
-            )
-            mReaderSidebarToggle?.setOnClickListener { toggleReaderSidebar() }
-            mReaderSidebarToggle?.setOnTouchListener { view, event -> onReaderSidebarToggleTouch(view, event) }
+                )
+            }
+            mReaderSidebarToggle?.let { toggleView ->
+                mReaderSidebarToggleController = ReaderSidebarToggleController(
+                    callbacks = object : ReaderSidebarToggleController.Callbacks {
+                        override fun getBarSize(): Int = getReaderSidebarPaneSize()
+                        override fun getDividerSize(): Int = getReaderSidebarDividerSize()
+                        override fun isBarVisible(): Boolean = mReaderSidebarVisible
+                        override fun getDock(): ReaderSidebarDock = mReaderSidebarDock
+                        override fun getClosedBottomInset(): Int = mReaderSidebarBottomInset
+                        override fun getRestAlpha(visible: Boolean): Float = getReaderSidebarToggleRestAlpha(visible)
+                        override fun onDragProgress(openProgress: Float) = onReaderSidebarDragProgress(openProgress)
+                        override fun onCommitToggle(targetVisible: Boolean) = setReaderSidebarVisible(targetVisible)
+                        override fun onCancelDrag() = cancelReaderSidebarDrag()
+                        override fun onCommitDockChange(targetDock: ReaderSidebarDock) = switchReaderSidebarDock(targetDock)
+                        override fun onRecenterCurrentPage() = recenterReaderSidebarToCurrentPage()
+                    },
+                ).apply {
+                    attach(toggleView, sidebarToggleVisual, sidebarToggleIcon)
+                }
+            }
             updateReaderSidebarVisibility(animated = false, showHiddenIndicator = !mReaderSidebarVisible)
             updateReaderSidebarData(forceCenter = true)
         }
@@ -702,18 +744,85 @@ class GalleryActivity :
         mReaderSidebarContainer?.let { container ->
             val basePaddingLeft = container.paddingLeft
             val basePaddingRight = container.paddingRight
-            val basePaddingTop = container.paddingTop
-            val basePaddingBottom = container.paddingBottom
+            val listView = mReaderSidebarRecyclerView
+            val baseListLeft = listView?.paddingLeft ?: 0
+            val baseListRight = listView?.paddingRight ?: 0
+            val baseListTop = listView?.paddingTop ?: 0
+            val baseListBottom = listView?.paddingBottom ?: 0
+            val indicator = mReaderSidebarScrollIndicator
+            val baseIndicatorMargin = (12f * resources.displayMetrics.density).toInt()
             ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
-                val sysBars = insets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+                val statusAndCutout = insets.getInsets(
+                    WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
                 )
-                v.updatePadding(
-                    left = basePaddingLeft + if (!mReaderSidebarOnRight) sysBars.left else 0,
-                    top = basePaddingTop + sysBars.top,
-                    right = basePaddingRight + if (mReaderSidebarOnRight) sysBars.right else 0,
-                    bottom = basePaddingBottom + sysBars.bottom,
+                val navAndGestures = insets.getInsets(
+                    WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.mandatorySystemGestures(),
                 )
+                val bottomInset = navAndGestures.bottom
+                val barBottomInset = if (Settings.readingFullscreen) {
+                    0
+                } else {
+                    insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                }
+                val bottomInsetChanged = mReaderSidebarBottomInset != barBottomInset
+                mReaderSidebarBottomInset = barBottomInset
+                if (mReaderSidebarDock.isHorizontalBar) {
+                    v.updatePadding(
+                        left = basePaddingLeft,
+                        right = basePaddingRight,
+                        bottom = barBottomInset,
+                    )
+                    val horizontalPad = (8f * resources.displayMetrics.density).toInt()
+                    listView?.updatePadding(
+                        left = horizontalPad + statusAndCutout.left,
+                        right = horizontalPad + statusAndCutout.right,
+                        top = baseListTop,
+                        bottom = baseListTop,
+                    )
+                    (indicator?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                        val newStart = baseIndicatorMargin + statusAndCutout.left
+                        val newEnd = baseIndicatorMargin + statusAndCutout.right
+                        if (lp.marginStart != newStart || lp.marginEnd != newEnd || lp.topMargin != 0 || lp.bottomMargin != 0) {
+                            lp.marginStart = newStart
+                            lp.marginEnd = newEnd
+                            lp.topMargin = 0
+                            lp.bottomMargin = 0
+                            indicator.layoutParams = lp
+                        }
+                    }
+                    if (bottomInsetChanged) {
+                        updateReaderSidebarVisibility(animated = false)
+                    }
+                } else {
+                    val topInset = if (Settings.readingFullscreen) {
+                        computeSidebarCutoutTop(insets.displayCutout)
+                    } else {
+                        statusAndCutout.top
+                    }
+                    val onRight = mReaderSidebarDock == ReaderSidebarDock.RIGHT
+                    v.updatePadding(
+                        left = basePaddingLeft + if (!onRight) statusAndCutout.left else 0,
+                        right = basePaddingRight + if (onRight) statusAndCutout.right else 0,
+                        bottom = 0,
+                    )
+                    listView?.updatePadding(
+                        left = baseListLeft,
+                        right = baseListRight,
+                        top = baseListTop + topInset,
+                        bottom = baseListBottom + bottomInset,
+                    )
+                    (indicator?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                        val newTop = baseIndicatorMargin + topInset
+                        val newBottom = baseIndicatorMargin + bottomInset
+                        if (lp.topMargin != newTop || lp.bottomMargin != newBottom || lp.marginStart != 0 || lp.marginEnd != 0) {
+                            lp.marginStart = 0
+                            lp.marginEnd = 0
+                            lp.topMargin = newTop
+                            lp.bottomMargin = newBottom
+                            indicator.layoutParams = lp
+                        }
+                    }
+                }
                 insets
             }
         }
@@ -894,14 +1003,16 @@ class GalleryActivity :
         mSidebarScrollHandler.removeCallbacksAndMessages(null)
         mSidebarAnimator?.cancel()
         mSidebarAnimator = null
-        mReaderSidebarToggle?.let { toggle ->
-            toggle.animate().cancel()
-            toggle.removeCallbacks(mHideReaderSidebarToggleRunnable)
-        }
+        mReaderSidebarToggleController?.release()
+        mReaderSidebarToggleController = null
+        mReaderSidebarResizeHandle = null
+        mReaderSidebarScrubBadge?.animate()?.cancel()
         mReaderSidebarContainer?.animate()?.cancel()
         mReaderSidebarContainer = null
         mReaderSidebarDivider = null
         mReaderSidebarToggle = null
+        mReaderSidebarScrubBadge = null
+        mReaderSidebarScrollIndicator = null
         mReaderSidebarRecyclerView = null
         mReaderSidebarAdapter = null
         mReaderSidebarPreviewMap.clear()
@@ -1200,6 +1311,7 @@ class GalleryActivity :
     }
 
     private fun updateReaderSidebarData(forceCenter: Boolean = false) {
+        syncReaderSidebarLayoutDirection()
         val pageStarts = buildReaderSidebarPageStarts()
         val deferred = mReaderSidebarAdapter?.updateData(mSize, mReaderSidebarPreviewMap, pageStarts, mSidebarUserScrolling, mCurrentIndex) ?: false
         if (deferred) {
@@ -1283,9 +1395,11 @@ class GalleryActivity :
             recyclerView.stopScroll()
             mSidebarProgrammaticScroll = false
             val child = layoutManager.getChildAt(0)
-            val itemHeight = child?.height?.takeIf { it > 0 } ?: 0
-            val targetOffset = if (itemHeight > 0) {
-                (recyclerView.height - itemHeight) / 2
+            val horizontal = layoutManager.orientation == RecyclerView.HORIZONTAL
+            val itemExtent = (if (horizontal) child?.width else child?.height)?.takeIf { it > 0 } ?: 0
+            val containerExtent = if (horizontal) recyclerView.width else recyclerView.height
+            val targetOffset = if (itemExtent > 0) {
+                (containerExtent - itemExtent) / 2
             } else {
                 0
             }
@@ -1300,6 +1414,7 @@ class GalleryActivity :
             mSidebarProgrammaticScroll = true
             val smoothScroller = object : LinearSmoothScroller(recyclerView.context) {
                 override fun getVerticalSnapPreference() = SNAP_TO_START
+                override fun getHorizontalSnapPreference() = SNAP_TO_START
                 override fun calculateDtToFit(
                     viewStart: Int,
                     viewEnd: Int,
@@ -1450,8 +1565,22 @@ class GalleryActivity :
         mGalleryView?.setSpreadPages(mSpreadPages)
     }
 
-    private fun getReaderSidebarWidth(): Int {
+    private fun getReaderSidebarDividerSize(): Int = (12f * resources.displayMetrics.density).toInt()
+
+    private fun getReaderSidebarPaneSize(): Int {
         val percent = mReaderSidebarWidthPreview ?: (Settings.layoutReaderThumbnailSidebarWidth + SidebarWidthUtils.READER_MIN_PERCENT)
+        val dividerSize = getReaderSidebarDividerSize()
+        if (mReaderSidebarDock.isHorizontalBar) {
+            val baseHeight = getReaderSidebarAvailableHeight()
+            val minHeightPx = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                READER_SIDEBAR_MIN_BOTTOM_HEIGHT_DP.toFloat(),
+                resources.displayMetrics,
+            ).toInt()
+            val minContentHeightPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 200f, resources.displayMetrics).toInt()
+            val usableHeight = (baseHeight - mReaderSidebarBottomInset).coerceAtLeast(minHeightPx)
+            return SidebarWidthUtils.paneWidth(usableHeight, percent, minHeightPx, minContentHeightPx, dividerSize) + mReaderSidebarBottomInset
+        }
         val baseWidth = getReaderSidebarAvailableWidth()
         val minWidthPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
@@ -1459,158 +1588,188 @@ class GalleryActivity :
             resources.displayMetrics,
         ).toInt()
         val minContentWidthPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 160f, resources.displayMetrics).toInt()
-        val dividerWidth = mReaderSidebarDivider?.layoutParams?.width ?: 0
-        return SidebarWidthUtils.paneWidth(baseWidth, percent, minWidthPx, minContentWidthPx, dividerWidth)
+        return SidebarWidthUtils.paneWidth(baseWidth, percent, minWidthPx, minContentWidthPx, dividerSize)
     }
+
+    private fun getReaderSidebarAvailableAxisSize(): Int =
+        if (mReaderSidebarDock.isHorizontalBar) getReaderSidebarAvailableHeight() else getReaderSidebarAvailableWidth()
 
     private fun getReaderSidebarAvailableWidth(): Int {
         val rootWidth = findViewById<View>(R.id.main)?.width ?: 0
-        if (rootWidth > 0) {
-            return rootWidth
-        }
+        if (rootWidth > 0) return rootWidth
         val parentWidth = (mReaderContentContainer?.parent as? View)?.width ?: 0
-        if (parentWidth > 0) {
-            return parentWidth
-        }
+        if (parentWidth > 0) return parentWidth
         val windowWidth = window.decorView.width
-        if (windowWidth > 0) {
-            return windowWidth
-        }
+        if (windowWidth > 0) return windowWidth
         return resources.displayMetrics.widthPixels
     }
 
-    private fun toggleReaderSidebar() {
-        if (mReaderSidebarRecyclerView == null) {
+    private fun getReaderSidebarAvailableHeight(): Int {
+        val rootHeight = findViewById<View>(R.id.main)?.height ?: 0
+        if (rootHeight > 0) return rootHeight
+        val parentHeight = (mReaderContentContainer?.parent as? View)?.height ?: 0
+        if (parentHeight > 0) return parentHeight
+        val windowHeight = window.decorView.height
+        if (windowHeight > 0) return windowHeight
+        return resources.displayMetrics.heightPixels
+    }
+
+    private fun setReaderSidebarVisible(visible: Boolean) {
+        if (mReaderSidebarRecyclerView == null || mReaderSidebarVisible == visible) {
             return
         }
-        mReaderSidebarVisible = !mReaderSidebarVisible
+        if (visible && mReaderSidebarDock == ReaderSidebarDock.BOTTOM &&
+            (mSeekBarPanelShown || mSeekBarPanel?.isVisible == true)
+        ) {
+            SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable)
+            mSeekBarPanel?.let { hideSlider(it) }
+        }
+        mReaderSidebarVisible = visible
         Settings.putLayoutReaderThumbnailSidebarVisible(mReaderSidebarVisible)
         updateReaderSidebarVisibility(showHiddenIndicator = !mReaderSidebarVisible)
     }
 
-    private fun onReaderSidebarToggleTouch(view: View, event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                mReaderSidebarToggleDownRawX = event.rawX
-                mReaderSidebarToggleDragging = false
-                view.parent?.requestDisallowInterceptTouchEvent(true)
-                return true
-            }
-
-            MotionEvent.ACTION_MOVE -> {
-                val rawDeltaX = event.rawX - mReaderSidebarToggleDownRawX
-                if (!mReaderSidebarToggleDragging && kotlin.math.abs(rawDeltaX) > mReaderSidebarToggleTouchSlop) {
-                    mReaderSidebarToggleDragging = true
-                }
-                if (mReaderSidebarToggleDragging) {
-                    val sidebarContainer = mReaderSidebarContainer
-                    val sidebarWidth = getReaderSidebarWidth()
-                    view.translationX = rawDeltaX
-                    if (mReaderSidebarVisible) {
-                        // Drag toward screen edge = slide sidebar to close; else = just switch
-                        val closeTranslation = if (mReaderSidebarOnRight) {
-                            rawDeltaX.coerceIn(0f, sidebarWidth.toFloat())
-                        } else {
-                            rawDeltaX.coerceIn(-sidebarWidth.toFloat(), 0f)
-                        }
-                        sidebarContainer?.translationX = closeTranslation
-                    } else {
-                        // Drag away from screen edge = reveal sidebar
-                        val isOpenDirection = if (mReaderSidebarOnRight) rawDeltaX < 0 else rawDeltaX > 0
-                        if (isOpenDirection) {
-                            if (sidebarContainer?.isVisible == false) {
-                                sidebarContainer.isVisible = true
-                                mReaderSidebarDivider?.isVisible = true
-                            }
-                            val openTranslation = if (mReaderSidebarOnRight) {
-                                (sidebarWidth.toFloat() + rawDeltaX).coerceAtLeast(0f)
-                            } else {
-                                (-sidebarWidth.toFloat() + rawDeltaX).coerceAtMost(0f)
-                            }
-                            sidebarContainer?.translationX = openTranslation
-                        }
-                    }
-                }
-                return true
-            }
-
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val deltaX = event.rawX - mReaderSidebarToggleDownRawX
-                val sidebarContainer = mReaderSidebarContainer
-                val isCancel = event.actionMasked == MotionEvent.ACTION_CANCEL
-                view.parent?.requestDisallowInterceptTouchEvent(false)
-                if (mReaderSidebarToggleDragging) {
-                    val threshold = TypedValue.applyDimension(
-                        TypedValue.COMPLEX_UNIT_DIP,
-                        36f,
-                        resources.displayMetrics,
-                    )
-                    if (mReaderSidebarVisible) {
-                        val isCloseDirection = if (mReaderSidebarOnRight) deltaX > 0 else deltaX < 0
-                        if (!isCancel && isCloseDirection && kotlin.math.abs(deltaX) > threshold) {
-                            // Commit close — sidebar follows animation from current position
-                            view.translationX = 0f
-                            toggleReaderSidebar()
-                        } else {
-                            // Bounce sidebar back to visible
-                            sidebarContainer?.animate()?.translationX(0f)?.setDuration(AnimationConstants.SIDEBAR_SLIDE_DURATION)?.start()
-                            // Try side-switch; if no switch, bounce toggle back
-                            if (isCancel || !maybeSwitchReaderSidebarSide(deltaX)) {
-                                view.animate().translationX(0f).setDuration(AnimationConstants.SIDEBAR_SLIDE_DURATION).start()
-                            }
-                        }
-                    } else {
-                        val isOpenDirection = if (mReaderSidebarOnRight) deltaX < 0 else deltaX > 0
-                        if (!isCancel && isOpenDirection && kotlin.math.abs(deltaX) > threshold) {
-                            // Commit open — sidebar animation picks up from current position
-                            view.translationX = 0f
-                            toggleReaderSidebar()
-                        } else {
-                            // Bounce sidebar back to hidden
-                            val slideOffset = if (mReaderSidebarOnRight) {
-                                getReaderSidebarWidth().toFloat()
-                            } else {
-                                -getReaderSidebarWidth().toFloat()
-                            }
-                            val animGen = mSidebarAnimGeneration
-                            sidebarContainer?.animate()?.translationX(slideOffset)?.withEndAction {
-                                if (mSidebarAnimGeneration == animGen && !mReaderSidebarVisible) {
-                                    sidebarContainer.isVisible = false
-                                    mReaderSidebarDivider?.isVisible = false
-                                }
-                            }?.setDuration(AnimationConstants.SIDEBAR_SLIDE_DURATION)?.start()
-                            view.animate().translationX(0f).setDuration(AnimationConstants.SIDEBAR_SLIDE_DURATION).start()
-                        }
-                    }
-                } else if (!isCancel && event.actionMasked == MotionEvent.ACTION_UP) {
-                    view.performClick()
-                }
-                mReaderSidebarToggleDragging = false
-                return true
-            }
+    private fun onReaderSidebarDragProgress(openProgress: Float) {
+        val sidebarContainer = mReaderSidebarContainer ?: return
+        val barSize = getReaderSidebarPaneSize()
+        val clamped = openProgress.coerceIn(0f, 1f)
+        if (clamped > 0f && !sidebarContainer.isVisible) {
+            sidebarContainer.isVisible = true
+            mReaderSidebarDivider?.isVisible = true
         }
-        return false
+        if (mReaderSidebarDock.isHorizontalBar) {
+            sidebarContainer.translationX = 0f
+            sidebarContainer.translationY = barSize.toFloat() * (1f - clamped)
+        } else {
+            sidebarContainer.translationY = 0f
+            val slideOffset = if (mReaderSidebarDock == ReaderSidebarDock.RIGHT) barSize.toFloat() else -barSize.toFloat()
+            sidebarContainer.translationX = slideOffset * (1f - clamped)
+        }
+        mReaderSidebarDivider?.alpha = clamped
     }
 
-    private fun maybeSwitchReaderSidebarSide(deltaX: Float): Boolean {
-        val threshold = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            36f,
-            resources.displayMetrics,
+    private fun cancelReaderSidebarDrag() {
+        val sidebarContainer = mReaderSidebarContainer ?: return
+        val barSize = getReaderSidebarPaneSize()
+        if (mReaderSidebarVisible) {
+            sidebarContainer.animate()
+                .translationX(0f)
+                .translationY(0f)
+                .setDuration(ReaderSidebarToggleController.CLOSE_DURATION_MS)
+                .setInterpolator(ReaderSidebarToggleController.OPEN_INTERPOLATOR)
+                .start()
+            mReaderSidebarDivider?.animate()
+                ?.alpha(1f)
+                ?.setDuration(ReaderSidebarToggleController.CLOSE_DURATION_MS)
+                ?.start()
+        } else {
+            val animGen = mSidebarAnimGeneration
+            val targetTx = when (mReaderSidebarDock) {
+                ReaderSidebarDock.RIGHT -> barSize.toFloat()
+                ReaderSidebarDock.LEFT -> -barSize.toFloat()
+                ReaderSidebarDock.BOTTOM -> 0f
+            }
+            val targetTy = if (mReaderSidebarDock.isHorizontalBar) barSize.toFloat() else 0f
+            sidebarContainer.animate()
+                .translationX(targetTx)
+                .translationY(targetTy)
+                .setDuration(ReaderSidebarToggleController.CLOSE_DURATION_MS)
+                .setInterpolator(ReaderSidebarToggleController.CLOSE_INTERPOLATOR)
+                .withEndAction {
+                    if (mSidebarAnimGeneration == animGen && !mReaderSidebarVisible) {
+                        sidebarContainer.isVisible = false
+                        mReaderSidebarDivider?.isVisible = false
+                        sidebarContainer.translationX = 0f
+                        sidebarContainer.translationY = 0f
+                    }
+                }
+                .start()
+            mReaderSidebarDivider?.animate()
+                ?.alpha(0f)
+                ?.setDuration(ReaderSidebarToggleController.CLOSE_DURATION_MS)
+                ?.start()
+        }
+    }
+
+    private fun syncReaderSidebarLayoutDirection() {
+        val horizontal = mReaderSidebarDock.isHorizontalBar
+        val reversedHorizontal = horizontal && mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT
+        mReaderSidebarRecyclerView?.let { rv ->
+            (rv.layoutManager as? LinearLayoutManager)?.let { lm ->
+                val desiredOrientation = if (horizontal) RecyclerView.HORIZONTAL else RecyclerView.VERTICAL
+                if (lm.orientation != desiredOrientation) {
+                    lm.orientation = desiredOrientation
+                }
+                if (lm.reverseLayout != reversedHorizontal) {
+                    lm.reverseLayout = reversedHorizontal
+                }
+            }
+            if (rv.isHorizontalFadingEdgeEnabled != horizontal) {
+                rv.isHorizontalFadingEdgeEnabled = horizontal
+            }
+            if (rv.isVerticalFadingEdgeEnabled != !horizontal) {
+                rv.isVerticalFadingEdgeEnabled = !horizontal
+            }
+            val fadingLen = (16f * resources.displayMetrics.density).toInt()
+            if (rv.horizontalFadingEdgeLength != fadingLen) {
+                rv.setFadingEdgeLength(fadingLen)
+            }
+        }
+        mReaderSidebarScrollIndicator?.let { indicator ->
+            indicator.isHorizontal = horizontal
+            indicator.isReversedHorizontal = reversedHorizontal
+        }
+    }
+
+    private fun recenterReaderSidebarToCurrentPage() {
+        if (!mReaderSidebarVisible) return
+        mSidebarUserHasScrolled = false
+        mSidebarUserScrolling = false
+        updateReaderSidebarSelection(forceCenter = true)
+    }
+
+    private fun switchReaderSidebarDock(targetDock: ReaderSidebarDock) {
+        if (targetDock == mReaderSidebarDock) {
+            return
+        }
+        val orientationChanged = targetDock.isHorizontalBar != mReaderSidebarDock.isHorizontalBar
+        mReaderSidebarDock = targetDock
+        Settings.putLayoutReaderThumbnailSidebarPosition(targetDock.value)
+        mReaderSidebarAdapter?.isHorizontalStrip = targetDock.isHorizontalBar
+        if (orientationChanged) {
+            (mReaderSidebarRecyclerView?.layoutManager as? LinearLayoutManager)?.orientation =
+                if (targetDock.isHorizontalBar) RecyclerView.HORIZONTAL else RecyclerView.VERTICAL
+            mReaderSidebarRecyclerView?.recycledViewPool?.clear()
+            mReaderSidebarAdapter?.notifyDataSetChanged()
+        }
+        if (targetDock == ReaderSidebarDock.BOTTOM && mReaderSidebarVisible &&
+            (mSeekBarPanelShown || mSeekBarPanel?.isVisible == true)
+        ) {
+            SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable)
+            mSeekBarPanel?.let { hideSlider(it) }
+        }
+        mReaderSidebarToggleController?.setSuppressed(
+            targetDock == ReaderSidebarDock.BOTTOM && mSeekBarPanelShown,
+            animated = false,
         )
-        val targetOnRight = when {
-            mReaderSidebarOnRight && deltaX <= -threshold -> false
-            !mReaderSidebarOnRight && deltaX >= threshold -> true
-            else -> mReaderSidebarOnRight
-        }
-        if (targetOnRight == mReaderSidebarOnRight) {
-            return false
-        }
-        mReaderSidebarOnRight = targetOnRight
-        Settings.putLayoutReaderThumbnailSidebarOnRight(targetOnRight)
         mReaderSidebarContainer?.let { ViewCompat.requestApplyInsets(it) }
-        updateReaderSidebarVisibility(showHiddenIndicator = !mReaderSidebarVisible)
-        return true
+        updateReaderSidebarVisibility(animated = false, showHiddenIndicator = !mReaderSidebarVisible)
+    }
+
+    private fun computeSidebarCutoutTop(cutout: androidx.core.view.DisplayCutoutCompat?): Int {
+        if (cutout == null || mReaderSidebarDock.isHorizontalBar) return 0
+        val totalWidth = getReaderSidebarAvailableWidth()
+        val sidebarWidth = getReaderSidebarPaneSize()
+        val onRight = mReaderSidebarDock == ReaderSidebarDock.RIGHT
+        val sidebarLeft = if (onRight) totalWidth - sidebarWidth else 0
+        val sidebarRight = if (onRight) totalWidth else sidebarWidth
+        var top = 0
+        for (rect in cutout.boundingRects) {
+            if (rect.top <= 0 && rect.right > sidebarLeft && rect.left < sidebarRight) {
+                top = maxOf(top, rect.bottom)
+            }
+        }
+        return top
     }
 
     private fun updateReaderSidebarVisibility(
@@ -1622,8 +1781,14 @@ class GalleryActivity :
         val sidebarContainer = mReaderSidebarContainer ?: return
         val toggleView = mReaderSidebarToggle ?: return
         val contentLayoutParams = contentContainer.layoutParams as? FrameLayout.LayoutParams ?: return
-        val dividerWidth = mReaderSidebarDivider?.layoutParams?.width ?: 0
-        val sidebarWidth = getReaderSidebarWidth()
+        val dividerSize = getReaderSidebarDividerSize()
+        val barSize = getReaderSidebarPaneSize()
+        val dock = mReaderSidebarDock
+        val horizontal = dock.isHorizontalBar
+
+        // Keep RecyclerView orientation, RTL direction, fading edges, and adapter strip mode synced with dock mode
+        mReaderSidebarAdapter?.isHorizontalStrip = horizontal
+        syncReaderSidebarLayoutDirection()
 
         // Cancel any running sidebar animation (stale onAnimationEnd is guarded by generation)
         sidebarContainer.animate().cancel()
@@ -1631,92 +1796,123 @@ class GalleryActivity :
         mSidebarAnimator = null
         val generation = ++mSidebarAnimGeneration
 
-        // Update sidebar & divider layout params (size, gravity)
+        // Update sidebar container layout params
         sidebarContainer.layoutParams = (sidebarContainer.layoutParams as? FrameLayout.LayoutParams)?.apply {
-            width = sidebarWidth
-            gravity = if (mReaderSidebarOnRight) Gravity.END else Gravity.START
+            width = if (horizontal) ViewGroup.LayoutParams.MATCH_PARENT else barSize
+            height = if (horizontal) barSize else ViewGroup.LayoutParams.MATCH_PARENT
+            gravity = when (dock) {
+                ReaderSidebarDock.LEFT -> Gravity.START
+                ReaderSidebarDock.RIGHT -> Gravity.END
+                ReaderSidebarDock.BOTTOM -> Gravity.BOTTOM
+            }
         }
+
+        // Update divider layout params & handle orientation
+        mReaderSidebarResizeHandle?.isHorizontalDivider = horizontal
         mReaderSidebarDivider?.layoutParams = (mReaderSidebarDivider?.layoutParams as? FrameLayout.LayoutParams)?.apply {
-            gravity = if (mReaderSidebarOnRight) Gravity.END else Gravity.START
-            marginEnd = if (mReaderSidebarOnRight) sidebarWidth else 0
-            marginStart = if (mReaderSidebarOnRight) 0 else sidebarWidth
+            width = if (horizontal) ViewGroup.LayoutParams.MATCH_PARENT else dividerSize
+            height = if (horizontal) dividerSize else ViewGroup.LayoutParams.MATCH_PARENT
+            gravity = when (dock) {
+                ReaderSidebarDock.LEFT -> Gravity.START
+                ReaderSidebarDock.RIGHT -> Gravity.END
+                ReaderSidebarDock.BOTTOM -> Gravity.BOTTOM
+            }
+            marginStart = if (dock == ReaderSidebarDock.LEFT) barSize else 0
+            marginEnd = if (dock == ReaderSidebarDock.RIGHT) barSize else 0
+            bottomMargin = if (dock == ReaderSidebarDock.BOTTOM) barSize else 0
         }
 
-        mReaderSidebarDivider?.findViewById<ReaderSidebarScrollIndicator>(R.id.reader_sidebar_scroll_indicator)?.let { indicator ->
+        // Update scroll indicator orientation & placement inside sidebar container
+        mReaderSidebarScrollIndicator?.let { indicator ->
+            indicator.isHorizontal = horizontal
             indicator.layoutParams = (indicator.layoutParams as FrameLayout.LayoutParams).apply {
-                gravity = if (mReaderSidebarOnRight) Gravity.END else Gravity.START
+                width = if (horizontal) ViewGroup.LayoutParams.MATCH_PARENT else dividerSize
+                height = if (horizontal) dividerSize else ViewGroup.LayoutParams.MATCH_PARENT
+                gravity = when (dock) {
+                    ReaderSidebarDock.LEFT -> Gravity.END
+                    ReaderSidebarDock.RIGHT -> Gravity.START
+                    ReaderSidebarDock.BOTTOM -> Gravity.TOP
+                }
             }
         }
+        if (!mReaderSidebarVisible) {
+            hideReaderSidebarScrubBadge(immediate = true)
+        }
 
-        // Toggle positioning (instant)
         val toggleLayoutParams = toggleView.layoutParams as? FrameLayout.LayoutParams ?: return
-        toggleLayoutParams.gravity = (if (mReaderSidebarOnRight) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
-        val insetMargin = if (mReaderSidebarVisible) sidebarWidth + dividerWidth else 0
-        val targetToggleStartMargin = if (mReaderSidebarOnRight) 0 else insetMargin
-        val targetToggleEndMargin = if (mReaderSidebarOnRight) insetMargin else 0
-        if (toggleLayoutParams.marginStart != targetToggleStartMargin || toggleLayoutParams.marginEnd != targetToggleEndMargin) {
-            toggleLayoutParams.marginStart = targetToggleStartMargin
-            toggleLayoutParams.marginEnd = targetToggleEndMargin
-            toggleView.layoutParams = toggleLayoutParams
+        val expectedGravity = when (dock) {
+            ReaderSidebarDock.LEFT -> Gravity.START or Gravity.CENTER_VERTICAL
+            ReaderSidebarDock.RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
+            ReaderSidebarDock.BOTTOM -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         }
-        toggleView.animate().cancel()
-        toggleView.translationX = 0f
-        toggleView.removeCallbacks(mHideReaderSidebarToggleRunnable)
-        toggleView.scaleX = if (mReaderSidebarOnRight) 1f else -1f
-        if (mReaderSidebarVisible) {
-            toggleView.alpha = READER_SIDEBAR_TOGGLE_VISIBLE_ALPHA
+        val dockChanged = toggleLayoutParams.gravity != expectedGravity
+        val insetMargin = if (mReaderSidebarVisible) barSize + dividerSize else 0
+        val toggleInsetMargin = if (mReaderSidebarVisible) barSize + dividerSize / 2 else 0
+        val startToggleInset = if (dockChanged) {
+            toggleInsetMargin
         } else {
-            toggleView.alpha = if (showHiddenIndicator) READER_SIDEBAR_TOGGLE_VISIBLE_ALPHA else getReaderSidebarToggleRestAlpha()
-            if (showHiddenIndicator) {
-                toggleView.postDelayed(mHideReaderSidebarToggleRunnable, READER_SIDEBAR_TOGGLE_HINT_DELAY)
+            when (dock) {
+                ReaderSidebarDock.LEFT -> toggleLayoutParams.marginStart
+                ReaderSidebarDock.RIGHT -> toggleLayoutParams.marginEnd
+                ReaderSidebarDock.BOTTOM -> toggleLayoutParams.bottomMargin
             }
         }
-        toggleView.bringToFront()
+        val targetToggleInset = if (dock == ReaderSidebarDock.BOTTOM && !mReaderSidebarVisible) {
+            mReaderSidebarBottomInset
+        } else {
+            toggleInsetMargin
+        }
+        mReaderSidebarToggleController?.syncState(
+            visible = mReaderSidebarVisible,
+            dock = dock,
+            insetPx = toggleInsetMargin,
+            animated = animated,
+            showHiddenIndicator = showHiddenIndicator,
+            dockChanged = dockChanged,
+        )
 
-        val targetInset = if (mReaderSidebarVisible) sidebarWidth + dividerWidth else 0
-        val targetStartMargin = if (mReaderSidebarOnRight) 0 else targetInset
-        val targetEndMargin = if (mReaderSidebarOnRight) targetInset else 0
+        val targetStartMargin = if (dock == ReaderSidebarDock.LEFT) insetMargin else 0
+        val targetEndMargin = if (dock == ReaderSidebarDock.RIGHT) insetMargin else 0
+        val targetBottomMargin = if (dock == ReaderSidebarDock.BOTTOM) insetMargin else 0
 
         if (!animated) {
             sidebarContainer.isVisible = mReaderSidebarVisible
             mReaderSidebarDivider?.isVisible = mReaderSidebarVisible
             sidebarContainer.translationX = 0f
+            sidebarContainer.translationY = 0f
             mReaderSidebarDivider?.alpha = if (mReaderSidebarVisible) 1f else 0f
-            if (contentLayoutParams.marginStart != targetStartMargin || contentLayoutParams.marginEnd != targetEndMargin) {
+            if (contentLayoutParams.marginStart != targetStartMargin ||
+                contentLayoutParams.marginEnd != targetEndMargin ||
+                contentLayoutParams.bottomMargin != targetBottomMargin
+            ) {
                 contentLayoutParams.marginStart = targetStartMargin
                 contentLayoutParams.marginEnd = targetEndMargin
+                contentLayoutParams.bottomMargin = targetBottomMargin
                 contentContainer.layoutParams = contentLayoutParams
             }
-            if (mReaderSidebarVisible) {
-                contentContainer.post {
-                    mGLRootView?.requestLayout()
-                    mGLRootView?.requestLayoutContentPane()
-                    mGalleryView?.requestLayout()
-                    if (!resizing) {
-                        mReaderSidebarRecyclerView?.let { rv ->
-                            mReaderSidebarAdapter?.restoreVisiblePreviews(rv)
-                        }
-                        updateReaderSidebarSelection(forceCenter = !mSidebarUserHasScrolled)
+            contentContainer.post {
+                mGLRootView?.requestLayout()
+                mGLRootView?.requestLayoutContentPane()
+                mGalleryView?.requestLayout()
+                if (mReaderSidebarVisible && !resizing) {
+                    mReaderSidebarRecyclerView?.let { rv ->
+                        mReaderSidebarAdapter?.restoreVisiblePreviews(rv)
                     }
-                }
-            } else {
-                contentContainer.post {
-                    mGLRootView?.requestLayout()
-                    mGLRootView?.requestLayoutContentPane()
-                    mGalleryView?.requestLayout()
+                    updateReaderSidebarSelection(forceCenter = !mSidebarUserHasScrolled)
                 }
             }
             return
         }
 
-        // Animate sidebar slide + content margin + divider fade
-        // Read current animated state so interrupted animations resume seamlessly
         val startStartMargin = contentLayoutParams.marginStart
         val startEndMargin = contentLayoutParams.marginEnd
-        val slideOffset = if (mReaderSidebarOnRight) sidebarWidth.toFloat() else -sidebarWidth.toFloat()
-
-        // Capture current animated values — when interrupted mid-animation, resume from here
-        val curTranslation = sidebarContainer.translationX
+        val startBottomMargin = contentLayoutParams.bottomMargin
+        val slideOffset = when (dock) {
+            ReaderSidebarDock.RIGHT -> barSize.toFloat()
+            ReaderSidebarDock.LEFT -> -barSize.toFloat()
+            ReaderSidebarDock.BOTTOM -> barSize.toFloat()
+        }
+        val curTranslation = if (horizontal) sidebarContainer.translationY else sidebarContainer.translationX
         val curDividerAlpha = mReaderSidebarDivider?.alpha ?: 1f
         val startTranslation: Float
         val endTranslation: Float
@@ -1726,13 +1922,11 @@ class GalleryActivity :
         if (mReaderSidebarVisible) {
             sidebarContainer.isVisible = true
             mReaderSidebarDivider?.isVisible = true
-            // First show: start from off-screen; interrupted hide: reverse from current pos
             startTranslation = if (curTranslation == 0f) slideOffset else curTranslation
             endTranslation = 0f
             startAlpha = if (curDividerAlpha >= 1f) 0f else curDividerAlpha
             endAlpha = 1f
         } else {
-            // Interrupted show: reverse from current pos; first hide: start from resting pos
             startTranslation = curTranslation
             endTranslation = slideOffset
             startAlpha = curDividerAlpha
@@ -1741,41 +1935,57 @@ class GalleryActivity :
 
         var cancelled = false
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = AnimationConstants.SIDEBAR_SLIDE_DURATION
-            interpolator = DecelerateInterpolator()
+            duration = if (mReaderSidebarVisible) {
+                ReaderSidebarToggleController.OPEN_DURATION_MS
+            } else {
+                ReaderSidebarToggleController.CLOSE_DURATION_MS
+            }
+            interpolator = if (mReaderSidebarVisible) {
+                ReaderSidebarToggleController.OPEN_INTERPOLATOR
+            } else {
+                ReaderSidebarToggleController.CLOSE_INTERPOLATOR
+            }
             addUpdateListener { anim ->
                 val fraction = anim.animatedValue as Float
-                // Content margins
-                val newStartMargin = startStartMargin + ((targetStartMargin - startStartMargin) * fraction).toInt()
-                val newEndMargin = startEndMargin + ((targetEndMargin - startEndMargin) * fraction).toInt()
-                if (contentLayoutParams.marginStart != newStartMargin || contentLayoutParams.marginEnd != newEndMargin) {
-                    contentLayoutParams.marginStart = newStartMargin
-                    contentLayoutParams.marginEnd = newEndMargin
+                val newStart = startStartMargin + ((targetStartMargin - startStartMargin) * fraction).toInt()
+                val newEnd = startEndMargin + ((targetEndMargin - startEndMargin) * fraction).toInt()
+                val newBottom = startBottomMargin + ((targetBottomMargin - startBottomMargin) * fraction).toInt()
+                if (contentLayoutParams.marginStart != newStart ||
+                    contentLayoutParams.marginEnd != newEnd ||
+                    contentLayoutParams.bottomMargin != newBottom
+                ) {
+                    contentLayoutParams.marginStart = newStart
+                    contentLayoutParams.marginEnd = newEnd
+                    contentLayoutParams.bottomMargin = newBottom
                     contentContainer.layoutParams = contentLayoutParams
                 }
-                // Sidebar slide
-                sidebarContainer.translationX = startTranslation + (endTranslation - startTranslation) * fraction
-                // Divider fade
+                val currentToggleInset = startToggleInset + ((targetToggleInset - startToggleInset) * fraction).toInt()
+                val openProgress = if (mReaderSidebarVisible) fraction else 1f - fraction
+                mReaderSidebarToggleController?.onBarSlideProgress(openProgress, currentToggleInset)
+                val trans = startTranslation + (endTranslation - startTranslation) * fraction
+                if (horizontal) {
+                    sidebarContainer.translationX = 0f
+                    sidebarContainer.translationY = trans
+                } else {
+                    sidebarContainer.translationY = 0f
+                    sidebarContainer.translationX = trans
+                }
                 mReaderSidebarDivider?.alpha = startAlpha + (endAlpha - startAlpha) * fraction
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationCancel(animation: Animator) {
-                    // Mark as cancelled — don't modify any view state here.
-                    // The view stays at its last animated position so the next
-                    // animation can resume seamlessly from there.
                     cancelled = true
                 }
 
                 override fun onAnimationEnd(animation: Animator) {
-                    // Skip if superseded by a newer animation
                     if (generation != mSidebarAnimGeneration) return
-                    // Skip if cancelled — leave view state as-is for the next animator
                     if (cancelled) {
                         mSidebarAnimator = null
                         return
                     }
                     if (mReaderSidebarVisible) {
                         sidebarContainer.translationX = 0f
+                        sidebarContainer.translationY = 0f
                         mReaderSidebarDivider?.alpha = 1f
                         contentContainer.post {
                             mGLRootView?.requestLayout()
@@ -1790,6 +2000,7 @@ class GalleryActivity :
                         sidebarContainer.isVisible = false
                         mReaderSidebarDivider?.isVisible = false
                         sidebarContainer.translationX = 0f
+                        sidebarContainer.translationY = 0f
                         mReaderSidebarDivider?.alpha = 1f
                         contentContainer.post {
                             mGLRootView?.requestLayout()
@@ -1861,6 +2072,15 @@ class GalleryActivity :
     }
 
     private fun showSlider(sliderPanel: View) {
+        mSeekBarPanelShown = true
+        if (mReaderSidebarDock == ReaderSidebarDock.BOTTOM) {
+            mReaderSidebarToggleController?.setSuppressed(true, animated = true)
+            if (mReaderSidebarVisible) {
+                mReaderSidebarVisible = false
+                Settings.putLayoutReaderThumbnailSidebarVisible(false)
+                updateReaderSidebarVisibility(animated = true, showHiddenIndicator = false)
+            }
+        }
         if (null != mSeekBarPanelAnimator) {
             mSeekBarPanelAnimator!!.cancel()
             mSeekBarPanelAnimator = null
@@ -1882,6 +2102,10 @@ class GalleryActivity :
     }
 
     private fun hideSlider(sliderPanel: View) {
+        mSeekBarPanelShown = false
+        if (mReaderSidebarDock == ReaderSidebarDock.BOTTOM) {
+            mReaderSidebarToggleController?.setSuppressed(false, animated = true)
+        }
         if (null != mSeekBarPanelAnimator) {
             mSeekBarPanelAnimator!!.cancel()
             mSeekBarPanelAnimator = null
@@ -2562,10 +2786,86 @@ class GalleryActivity :
         }
     }
 
-    private fun getReaderSidebarToggleRestAlpha(): Float = if (Settings.layoutReaderThumbnailSidebarToggleAutoHide) {
-        READER_SIDEBAR_TOGGLE_HIDDEN_ALPHA
-    } else {
-        READER_SIDEBAR_TOGGLE_REST_ALPHA
+    private fun showReaderSidebarScrubBadge(position: Int, thumbCenterCoord: Float) {
+        val badge = mReaderSidebarScrubBadge ?: return
+        val indicator = mReaderSidebarScrollIndicator ?: return
+        val label = mReaderSidebarAdapter?.getPageLabelForPosition(position) ?: return
+        badge.text = label
+        val barSize = getReaderSidebarPaneSize()
+        val dividerSize = getReaderSidebarDividerSize()
+        val gapPx = (10f * resources.displayMetrics.density).toInt()
+        val offset = barSize + dividerSize + gapPx
+        val lp = badge.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (mReaderSidebarDock.isHorizontalBar) {
+            val desiredGravity = Gravity.START or Gravity.BOTTOM
+            if (lp.gravity != desiredGravity || lp.marginStart != 0 || lp.marginEnd != 0 || lp.bottomMargin != offset) {
+                lp.gravity = desiredGravity
+                lp.marginStart = 0
+                lp.marginEnd = 0
+                lp.bottomMargin = offset
+                badge.layoutParams = lp
+            }
+            val parentWidth = (badge.parent as? View)?.width ?: resources.displayMetrics.widthPixels
+            val badgeWidth = badge.width.takeIf { it > 0 } ?: (56f * resources.displayMetrics.density).toInt()
+            val edgeMargin = 16f * resources.displayMetrics.density
+            val targetX = (indicator.left + thumbCenterCoord - badgeWidth / 2f).coerceIn(
+                edgeMargin,
+                (parentWidth - badgeWidth - edgeMargin).coerceAtLeast(edgeMargin),
+            )
+            badge.translationX = targetX
+            badge.translationY = 0f
+        } else {
+            val onRight = mReaderSidebarDock == ReaderSidebarDock.RIGHT
+            val desiredGravity = (if (onRight) Gravity.END else Gravity.START) or Gravity.TOP
+            val desiredStart = if (onRight) 0 else offset
+            val desiredEnd = if (onRight) offset else 0
+            if (lp.gravity != desiredGravity || lp.marginStart != desiredStart || lp.marginEnd != desiredEnd || lp.bottomMargin != 0) {
+                lp.gravity = desiredGravity
+                lp.marginStart = desiredStart
+                lp.marginEnd = desiredEnd
+                lp.bottomMargin = 0
+                badge.layoutParams = lp
+            }
+            val parentHeight = (badge.parent as? View)?.height ?: resources.displayMetrics.heightPixels
+            val badgeHeight = badge.height.takeIf { it > 0 } ?: (28f * resources.displayMetrics.density).toInt()
+            val verticalMargin = 16f * resources.displayMetrics.density
+            val targetY = (indicator.top + thumbCenterCoord - badgeHeight / 2f).coerceIn(
+                verticalMargin,
+                (parentHeight - badgeHeight - verticalMargin).coerceAtLeast(verticalMargin),
+            )
+            badge.translationX = 0f
+            badge.translationY = targetY
+        }
+        badge.bringToFront()
+        if (!badge.isVisible) {
+            badge.alpha = 0f
+            badge.isVisible = true
+        }
+        if (badge.alpha < 1f) {
+            badge.animate().cancel()
+            badge.animate().alpha(1f).setDuration(100L).start()
+        }
+    }
+
+    private fun hideReaderSidebarScrubBadge(immediate: Boolean = false) {
+        val badge = mReaderSidebarScrubBadge ?: return
+        badge.animate().cancel()
+        if (immediate) {
+            badge.alpha = 0f
+            badge.isVisible = false
+        } else if (badge.isVisible) {
+            badge.animate()
+                .alpha(0f)
+                .setDuration(180L)
+                .withEndAction { badge.isVisible = false }
+                .start()
+        }
+    }
+
+    private fun getReaderSidebarToggleRestAlpha(visible: Boolean = mReaderSidebarVisible): Float = when {
+        visible -> READER_SIDEBAR_TOGGLE_OPEN_REST_ALPHA
+        Settings.layoutReaderThumbnailSidebarToggleAutoHide -> READER_SIDEBAR_TOGGLE_HIDDEN_ALPHA
+        else -> READER_SIDEBAR_TOGGLE_REST_ALPHA
     }
 
     private inner class GalleryAdapter(glRootView: GLRootView, provider: GalleryProvider) : SimpleAdapter(glRootView, provider) {
@@ -2598,9 +2898,8 @@ class GalleryActivity :
         const val KEY_PAGE = "page"
         const val KEY_CURRENT_INDEX = "current_index"
         private const val KEY_USER_LAYOUT_MODE = "user_layout_mode"
-        private const val READER_SIDEBAR_TOGGLE_HINT_DELAY: Long = 1500
-        private const val READER_SIDEBAR_TOGGLE_VISIBLE_ALPHA = 0.82f
-        private const val READER_SIDEBAR_TOGGLE_REST_ALPHA = 0.28f
+        private const val READER_SIDEBAR_TOGGLE_OPEN_REST_ALPHA = 0.62f
+        private const val READER_SIDEBAR_TOGGLE_REST_ALPHA = 0.45f
         private const val READER_SIDEBAR_TOGGLE_HIDDEN_ALPHA = 0f
         private const val NOTIFY_KEY_LAYOUT_MODE = 0
         private const val NOTIFY_KEY_SIZE = 1
@@ -2610,5 +2909,6 @@ class GalleryActivity :
         private const val NOTIFY_KEY_TAP_ERROR_TEXT = 5
         private const val NOTIFY_KEY_LONG_PRESS_PAGE = 6
         private const val READER_SIDEBAR_MIN_WIDTH_DP = 56
+        private const val READER_SIDEBAR_MIN_BOTTOM_HEIGHT_DP = 112
     }
 }

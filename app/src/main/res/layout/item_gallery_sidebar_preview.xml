@@ -6,13 +6,14 @@
     android:layout_marginBottom="4dp">
 
     <LinearLayout
+        android:id="@+id/item_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/selectableItemBackground"
         android:duplicateParentState="true"
+        android:foreground="?attr/selectableItemBackground"
         android:orientation="vertical"
-        android:padding="2dp"
-        android:paddingHorizontal="4dp">
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="4dp">
 
         <com.hippo.ehviewer.widget.ReaderSidebarPreviewLayout
             android:id="@+id/image_row"
@@ -98,22 +99,16 @@
 
         <TextView
             android:id="@+id/text"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="3dp"
+            android:fontFeatureSettings="tnum"
             android:gravity="center"
-            android:paddingTop="2dp"
-            android:textAppearance="@style/TextAppearance.AppCompat.Caption"
-            android:textColor="?attr/textColorThemeAccent" />
+            android:minWidth="22dp"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="1dp"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="11sp" />
     </LinearLayout>
-
-    <View
-        android:id="@+id/indicator"
-        android:layout_width="3dp"
-        android:layout_height="match_parent"
-        android:layout_gravity="start|center_vertical"
-        android:layout_marginTop="2dp"
-        android:layout_marginBottom="2dp"
-        android:background="@drawable/bg_reader_sidebar_indicator"
-        android:importantForAccessibility="no"
-        android:visibility="gone" />
 </FrameLayout>

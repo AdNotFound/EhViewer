@@ -116,7 +116,7 @@
 
     <FrameLayout
         android:id="@+id/reader_sidebar_divider"
-        android:layout_width="24dp"
+        android:layout_width="12dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:visibility="gone">
@@ -125,43 +125,64 @@
             android:id="@+id/reader_sidebar_resize_handle"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
-
-        <com.hippo.ehviewer.widget.ReaderSidebarScrollIndicator
-            android:id="@+id/reader_sidebar_scroll_indicator"
-            android:layout_width="12dp"
-            android:layout_height="match_parent"
-            android:layout_gravity="start"
-            android:layout_marginHorizontal="0dp"
-            android:layout_marginVertical="8dp"
-            android:importantForAccessibility="no" />
     </FrameLayout>
 
-
-
-    <ImageView
+    <FrameLayout
         android:id="@+id/reader_sidebar_toggle"
-        android:layout_width="24dp"
+        android:layout_width="36dp"
         android:layout_height="68dp"
         android:layout_gravity="end|center_vertical"
-        android:background="@drawable/bg_reader_sidebar_toggle"
+        android:clickable="true"
+        android:clipChildren="false"
         android:contentDescription="@string/reader_sidebar_toggle"
         android:elevation="4dp"
-        android:paddingHorizontal="4dp"
-        android:paddingVertical="12dp"
-        android:scaleType="centerInside"
-        app:srcCompat="@drawable/v_reader_sidebar_toggle_symbol_x24"
-        app:tint="?android:attr/textColorPrimary" />
+        android:focusable="true">
 
-    <LinearLayout
+        <FrameLayout
+            android:id="@+id/reader_sidebar_toggle_visual"
+            android:layout_width="20dp"
+            android:layout_height="52dp"
+            android:layout_gravity="end|center_vertical"
+            android:background="@drawable/bg_reader_sidebar_toggle"
+            android:duplicateParentState="true">
+
+            <ImageView
+                android:id="@+id/reader_sidebar_toggle_icon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                app:srcCompat="@drawable/v_reader_sidebar_toggle_symbol_x24"
+                app:tint="?android:attr/textColorPrimary" />
+        </FrameLayout>
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/reader_sidebar_scrub_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end|top"
+        android:background="@drawable/bg_reader_sidebar_scrub_badge"
+        android:elevation="6dp"
+        android:fontFeatureSettings="tnum"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:minWidth="44dp"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="5dp"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <FrameLayout
         android:id="@+id/reader_sidebar_container"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:background="?android:attr/colorBackground"
         android:elevation="2dp"
-        android:orientation="vertical"
-        android:paddingHorizontal="2dp"
-        android:paddingVertical="8dp"
         android:visibility="gone">
 
         <androidx.recyclerview.widget.RecyclerView
@@ -169,7 +190,17 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingBottom="12dp"
+            android:paddingHorizontal="3dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="16dp"
             android:scrollbars="none" />
-    </LinearLayout>
+
+        <com.hippo.ehviewer.widget.ReaderSidebarScrollIndicator
+            android:id="@+id/reader_sidebar_scroll_indicator"
+            android:layout_width="12dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="start"
+            android:layout_marginVertical="12dp"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
 </FrameLayout>
