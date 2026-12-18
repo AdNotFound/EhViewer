@@ -2151,7 +2151,7 @@ class GalleryDetailScene :
                 vote,
             )
             .setCallback(VoteTagListener(context))
-        request.enqueue(this)
+        request.enqueue(activity)
     }
 
     override fun onLongClick(v: View): Boolean {
@@ -2346,7 +2346,7 @@ class GalleryDetailScene :
             mGalleryDetail!!.ratingCount = result.ratingCount
         }
         // Update UI
-        if (mRatingText != null && mRating != null) {
+        if (isAdded && mRatingText != null && mRating != null) {
             mRatingText!!.text = getAllRatingText(result.rating, result.ratingCount)
             mRating!!.rating = result.rating
         }
@@ -2417,7 +2417,9 @@ class GalleryDetailScene :
                 showTip(result.first, LENGTH_SHORT)
             } else {
                 mGalleryDetail?.tags = result.second
-                bindTags(result.second)
+                if (isAdded) {
+                    bindTags(result.second)
+                }
                 showTip(R.string.tag_vote_successfully, LENGTH_SHORT)
             }
         }
@@ -2659,7 +2661,7 @@ class GalleryDetailScene :
                     isHAtH,
                 )
                 request.setCallback(DownloadArchiveListener(context, mGalleryDetail!!))
-                request.enqueue(this@GalleryDetailScene)
+                request.enqueue(activity)
             }
             if (mDialog != null) {
                 mDialog!!.dismiss()
@@ -2900,7 +2902,7 @@ class GalleryDetailScene :
                 .setCallback(
                     RateGalleryListener(context),
                 )
-            request.enqueue(this@GalleryDetailScene)
+            request.enqueue(activity)
         }
     }
 
