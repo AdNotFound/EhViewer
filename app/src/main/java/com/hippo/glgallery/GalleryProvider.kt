@@ -37,10 +37,31 @@ abstract class GalleryProvider {
     } else {
         (OSUtils.getAppMaxMemory() / 3 * 2).toInt()
     }
+    private val mAnimatedCacheMaxBytes = if (isAtLeastO) {
+        (OSUtils.getTotalMemory() / 48L).coerceIn(MIN_ANIMATED_CACHE_BYTES, MAX_ANIMATED_CACHE_BYTES)
+    } else {
+        (mImageCacheMaxSize / 4L).coerceIn(MIN_ANIMATED_CACHE_BYTES, MAX_ANIMATED_CACHE_BYTES)
+    }
+    private val mAnimatedCacheLock = Any()
+    private val mAnimatedCacheEntries = LinkedHashMap<Int, Long>(16, 0.75f, true)
+    private var mAnimatedCacheBytes = 0L
+
     private val mImageCache = SieveCache<Int, ImageWrapper>(
         maxSize = mImageCacheMaxSize,
-        sizeOf = { _, v -> v.width * v.height * if (v.animated) 10 else 4 },
-        onEntryRemoved = { _, o, _, _ -> o.release() },
+        sizeOf = { _, v ->
+            v.estimatedNativeBytes.coerceIn(1L, mImageCacheMaxSize.toLong()).toInt()
+        },
+        onEntryRemoved = { k, o, _, _ ->
+            if (o.animated) {
+                synchronized(mAnimatedCacheLock) {
+                    val removedBytes = mAnimatedCacheEntries.remove(k)
+                    if (removedBytes != null) {
+                        mAnimatedCacheBytes = (mAnimatedCacheBytes - removedBytes).coerceAtLeast(0L)
+                    }
+                }
+            }
+            o.release()
+        },
     )
     private val mPreloads = MathUtils.clamp(Settings.preloadImage, 0, 100)
 
@@ -76,6 +97,11 @@ abstract class GalleryProvider {
     @JvmOverloads
     fun request(index: Int, isVisible: Boolean = true) {
         mImageCache[index]?.let {
+            if (it.animated) {
+                synchronized(mAnimatedCacheLock) {
+                    mAnimatedCacheEntries[index]
+                }
+            }
             notifyPageSucceed(index, it)
         } ?: onRequest(index, isVisible)
     }
@@ -150,8 +176,14 @@ abstract class GalleryProvider {
     fun onTrimMemory(level: Int) {
         when {
             level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> mImageCache.evictAll()
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> mImageCache.resize((mImageCacheMaxSize * 0.25).toInt())
-            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> mImageCache.resize((mImageCacheMaxSize * 0.5).toInt())
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
+                mImageCache.resize((mImageCacheMaxSize * 0.25).toInt())
+                trimAnimatedCache(mAnimatedCacheMaxBytes / 4L, keepIndex = -1)
+            }
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
+                mImageCache.resize((mImageCacheMaxSize * 0.5).toInt())
+                trimAnimatedCache(mAnimatedCacheMaxBytes / 2L, keepIndex = -1)
+            }
         }
     }
 
@@ -169,8 +201,47 @@ abstract class GalleryProvider {
 
     fun notifyPageSucceed(index: Int, image: Image) {
         val imageWrapper = ImageWrapper(image)
-        if (imageWrapper.obtain()) mImageCache.put(index, imageWrapper)
+        if (imageWrapper.obtain()) {
+            mImageCache.put(index, imageWrapper)
+            if (imageWrapper.animated) {
+                trackAndTrimAnimatedCache(index, imageWrapper.estimatedNativeBytes)
+            }
+        }
         notifyPageSucceed(index, imageWrapper)
+    }
+
+    private fun trackAndTrimAnimatedCache(index: Int, bytes: Long) {
+        synchronized(mAnimatedCacheLock) {
+            val prev = mAnimatedCacheEntries.put(index, bytes)
+            if (prev != null) {
+                mAnimatedCacheBytes = (mAnimatedCacheBytes - prev).coerceAtLeast(0L)
+            }
+            mAnimatedCacheBytes += bytes
+        }
+        trimAnimatedCache(mAnimatedCacheMaxBytes, keepIndex = index)
+    }
+
+    private fun trimAnimatedCache(maxBytes: Long, keepIndex: Int) {
+        val toEvict = ArrayList<Int>()
+        synchronized(mAnimatedCacheLock) {
+            var projectedCount = mAnimatedCacheEntries.size
+            var projectedBytes = mAnimatedCacheBytes
+            val it = mAnimatedCacheEntries.entries.iterator()
+            while (it.hasNext() && (
+                    projectedCount > MAX_ANIMATED_CACHE_COUNT ||
+                        (projectedCount > MIN_ANIMATED_CACHE_COUNT && projectedBytes > maxBytes)
+                    )
+            ) {
+                val oldest = it.next()
+                if (oldest.key == keepIndex) continue
+                toEvict.add(oldest.key)
+                projectedCount--
+                projectedBytes -= oldest.value
+            }
+        }
+        for (evictIndex in toEvict) {
+            mImageCache.remove(evictIndex)
+        }
     }
 
     private fun notifyPageSucceed(index: Int, image: ImageWrapper) {
@@ -278,5 +349,9 @@ abstract class GalleryProvider {
     companion object {
         private const val MAX_CACHE_SIZE = 512 * 1024 * 1024
         private const val MIN_CACHE_SIZE = 256 * 1024 * 1024
+        private const val MIN_ANIMATED_CACHE_BYTES = 64L * 1024 * 1024
+        private const val MAX_ANIMATED_CACHE_BYTES = 192L * 1024 * 1024
+        private const val MAX_ANIMATED_CACHE_COUNT = 24
+        private const val MIN_ANIMATED_CACHE_COUNT = 2
     }
 }

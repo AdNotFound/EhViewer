@@ -22,9 +22,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.drawable.Animatable
-import android.graphics.drawable.Drawable
-import android.os.Handler
-import android.os.Looper
+import android.opengl.GLES20
+import android.opengl.GLUtils
 import android.util.Log
 import androidx.core.graphics.createBitmap
 import coil3.BitmapImage
@@ -70,8 +69,20 @@ class Image private constructor(
     val isOpaque get() = false
     val width get() = image.width
     val height get() = image.height
+    val estimatedNativeBytes: Long = if (animated) {
+        val srcLen = when (val s = src) {
+            is UniFileSource -> runCatching { s.source.length().coerceAtLeast(0L) }.getOrDefault(0L)
+            is ByteBufferSource -> s.source.capacity().toLong().coerceAtLeast(0L)
+            null -> 0L
+        }
+        width.toLong() * height.toLong() * 12L + srcLen
+    } else {
+        width.toLong() * height.toLong() * 4L
+    }
     interface FrameCallback {
         fun onFrameInvalidated()
+
+        fun onWatchdogFrameReady()
 
         fun onFrameDrawFinished(scheduledUptimeMs: Long, invalidatedDuringDraw: Boolean)
     }
@@ -82,44 +93,19 @@ class Image private constructor(
     var isRecycled = false
         private set
 
-    @Volatile
-    private var drawingThread: Thread? = null
-    private var scheduledUptimeDuringDraw = -1L
-    private var invalidatedDuringDraw = false
-
-    private val animDrawableCallback = object : Drawable.Callback {
-        private val handler = Handler(Looper.getMainLooper())
-
-        override fun invalidateDrawable(d: Drawable) {
-            if (Thread.currentThread() === drawingThread) {
-                invalidatedDuringDraw = true
-            }
-            frameCallback?.onFrameInvalidated()
+    private val animRenderer: AnimatedFrameRenderer? =
+        if (image is DrawableImage && image.drawable is Animatable) {
+            AnimatedFrameRenderer(image.drawable, image.width, image.height)
+        } else {
+            null
         }
-
-        override fun scheduleDrawable(d: Drawable, what: Runnable, `when`: Long) {
-            if (Thread.currentThread() === drawingThread) {
-                scheduledUptimeDuringDraw = `when`
-            }
-            handler.postAtTime(what, `when`)
-        }
-
-        override fun unscheduleDrawable(d: Drawable, what: Runnable) {
-            handler.removeCallbacks(what)
-        }
-
-        fun clear() {
-            handler.removeCallbacksAndMessages(null)
-        }
-    }
 
     @Synchronized
     fun recycle() {
         if (isRecycled) return
         when (image) {
             is DrawableImage -> {
-                (image.drawable as? Animatable)?.stop()
-                animDrawableCallback.clear()
+                animRenderer?.recycle() ?: (image.drawable as? Animatable)?.stop()
                 image.drawable.callback = null
             }
 
@@ -145,15 +131,7 @@ class Image private constructor(
             frameUpdateAllowed = false
             prepareBitmap()
             mCanvas!!.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-            scheduledUptimeDuringDraw = -1L
-            invalidatedDuringDraw = false
-            drawingThread = Thread.currentThread()
-            try {
-                image.draw(mCanvas!!)
-            } finally {
-                drawingThread = null
-            }
-            frameCallback?.onFrameDrawFinished(scheduledUptimeDuringDraw, invalidatedDuringDraw)
+            image.draw(mCanvas!!)
         }
     }
 
@@ -178,28 +156,37 @@ class Image private constructor(
         )
     }
 
-    fun setFrameCallback(callback: FrameCallback?) {
-        frameCallback = callback
-        if (image is DrawableImage) {
-            if (callback != null) {
-                image.drawable.callback = animDrawableCallback
+    fun texImageAnimated(init: Boolean, offsetX: Int, offsetY: Int, width: Int, height: Int) {
+        animRenderer?.withFrontBitmap { bitmap ->
+            nativeTexImage(bitmap, init, offsetX, offsetY, width, height)
+        }
+    }
+
+    fun texImageSingle(init: Boolean) {
+        animRenderer?.withFrontBitmap { bitmap ->
+            if (init) {
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
             } else {
-                animDrawableCallback.clear()
-                image.drawable.callback = null
+                GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap)
             }
         }
     }
 
+    fun requestAnimatedFrame() {
+        animRenderer?.requestFrameFromWatchdog()
+    }
+
+    fun setFrameCallback(callback: FrameCallback?) {
+        frameCallback = callback
+        animRenderer?.setFrameCallback(callback)
+    }
+
     fun start() {
-        if (image is DrawableImage) {
-            (image.drawable as? Animatable)?.start()
-        }
+        animRenderer?.start()
     }
 
     fun stop() {
-        if (image is DrawableImage) {
-            (image.drawable as? Animatable)?.stop()
-        }
+        animRenderer?.stop()
     }
 
     companion object {

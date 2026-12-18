@@ -72,6 +72,15 @@ public class ImageWrapper {
     }
 
     /**
+     * Returns true if this wrapper crops a sub-region of the underlying image.
+     */
+    public boolean hasCutRect() {
+        return mCut.left != 0 || mCut.top != 0
+                || mCut.right != mImage.getWidth()
+                || mCut.bottom != mImage.getHeight();
+    }
+
+    /**
      * Obtain the image
      *
      * @return false for the image is recycled and obtain failed
@@ -121,6 +130,13 @@ public class ImageWrapper {
     }
 
     /**
+     * @see Image#getEstimatedNativeBytes()
+     */
+    public long getEstimatedNativeBytes() {
+        return mImage.getEstimatedNativeBytes();
+    }
+
+    /**
      * @see Image#setFrameUpdateAllowed(boolean)
      */
     public void setFrameUpdateAllowed(boolean allowed) {
@@ -131,7 +147,25 @@ public class ImageWrapper {
      * @see Image#texImage(boolean, int, int, int, int)
      */
     public void texImage(boolean init, int offsetX, int offsetY, int width, int height) {
-        mImage.texImage(init, offsetX + mCut.left, offsetY + mCut.top, width, height);
+        if (mImage.getAnimated()) {
+            mImage.texImageAnimated(init, offsetX + mCut.left, offsetY + mCut.top, width, height);
+        } else {
+            mImage.texImage(init, offsetX + mCut.left, offsetY + mCut.top, width, height);
+        }
+    }
+
+    /**
+     * @see Image#texImageSingle(boolean)
+     */
+    public void texImageSingle(boolean init) {
+        mImage.texImageSingle(init);
+    }
+
+    /**
+     * @see Image#requestAnimatedFrame()
+     */
+    public void requestAnimatedFrame() {
+        mImage.requestAnimatedFrame();
     }
 
     /**
