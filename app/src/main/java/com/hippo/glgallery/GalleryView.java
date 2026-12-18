@@ -124,8 +124,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private final AtomicInteger mCurrentIndex = new AtomicInteger(GalleryPageView.INVALID_INDEX);
     private volatile boolean mCollectHudStats;
     private volatile ReaderStats mReaderStats;
-    private int mFpsRenderCount;
-    private long mLastFpsTime;
+    private int mConsecutiveActiveFrames;
     private int mFps;
     private long mLastFrameNs;
     private final float[] mFrameTimesMs = new float[32];
@@ -1001,16 +1000,18 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     @Override
     public void render(GLCanvas canvas) {
         if (mCollectHudStats) {
-            mFpsRenderCount++;
             long nowNs = System.nanoTime();
             if (mLastFrameNs != 0L) {
                 float deltaMs = (nowNs - mLastFrameNs) / 1_000_000f;
-                if (deltaMs > 0f && deltaMs < 250f) {
+                if (deltaMs > 0.5f && deltaMs < 100f) {
+                    mConsecutiveActiveFrames++;
                     mFrameTimesMs[mFrameTimeIdx] = deltaMs;
                     mFrameTimeIdx = (mFrameTimeIdx + 1) % mFrameTimesMs.length;
                     if (mFrameTimeCount < mFrameTimesMs.length) {
                         mFrameTimeCount++;
                     }
+                } else {
+                    mConsecutiveActiveFrames = 0;
                 }
             }
             mLastFrameNs = nowNs;
@@ -1067,16 +1068,14 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         mCollectHudStats = enable;
         if (!enable) {
             mReaderStats = null;
-            mFpsRenderCount = 0;
-            mLastFpsTime = 0L;
+            mConsecutiveActiveFrames = 0;
             mLastFrameNs = 0L;
             mFrameTimeCount = 0;
             mFrameTimeIdx = 0;
             mFps = 0;
         } else {
             mLastHudCollectTime = 0L;
-            mLastFpsTime = 0L;
-            mFpsRenderCount = 0;
+            mConsecutiveActiveFrames = 0;
             invalidate();
         }
     }
@@ -1094,24 +1093,10 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         float p50 = computePercentileFrameMs(0.50);
         float p95 = computePercentileFrameMs(0.95);
 
-        if (mLastFpsTime == 0L) {
-            mLastFpsTime = now;
-            if (p50 > 0.5f) {
-                mFps = Math.min(240, Math.round(1000f / p50));
-            }
-        } else {
-            long elapsed = now - mLastFpsTime;
-            if (elapsed >= 250L && mFpsRenderCount >= 2) {
-                mFps = Math.min(240, (int) Math.round(mFpsRenderCount * 1000.0 / elapsed));
-                mFpsRenderCount = 0;
-                mLastFpsTime = now;
-            } else if (elapsed >= 1000L) {
-                mFps = mFpsRenderCount > 0 ? Math.max(1, (int) Math.round(mFpsRenderCount * 1000.0 / elapsed)) : 0;
-                mFpsRenderCount = 0;
-                mLastFpsTime = now;
-            } else if (mFps == 0 && p50 > 0.5f) {
-                mFps = Math.min(240, Math.round(1000f / p50));
-            }
+        // Only update active FPS from continuous frame bursts (< 100ms frame delta),
+        // so discrete page-refresh / progress redraws never overwrite scroll FPS.
+        if (mConsecutiveActiveFrames >= 4 && p50 > 0.5f) {
+            mFps = Math.min(240, Math.round(1000f / p50));
         }
 
         int totalTiles = 0;

@@ -138,15 +138,47 @@ object DevDiagnostics {
     fun recordPageNetwork(gid: Long, pageIndex: Int, info: String) {
         if (!Settings.developerMode) return
         val now = System.currentTimeMillis()
-        val compact = if (info.length > 72) info.substring(0, 72) + "..." else info
+        val compact = compactNetworkInfo(info)
         val line = "${formatTime(now)} [NET] #${pageIndex + 1} $compact"
         synchronized(lock) {
             appendEventLocked(line)
             if (gid > 0L && pageIndex >= 0) {
                 val state = galleries.getOrPut(gid) { GalleryDiagState() }
-                state.pageNetwork[pageIndex] = info
+                state.pageNetwork[pageIndex] = compact
             }
         }
+    }
+
+    private fun compactNetworkInfo(info: String): String {
+        val trimmed = info.trim()
+        if (trimmed.equals("Image found in cache/disk", ignoreCase = true)) {
+            return "cache/disk"
+        }
+        if (trimmed.startsWith("Fetching page ", ignoreCase = true)) {
+            return "fetch " + trimmed.removePrefix("Fetching page ").removeSuffix("...")
+        }
+        val attemptPrefix = "Start download attempt #"
+        if (trimmed.startsWith(attemptPrefix)) {
+            val colonIdx = trimmed.indexOf(':', attemptPrefix.length)
+            if (colonIdx > 0) {
+                val attemptNum = trimmed.substring(attemptPrefix.length, colonIdx).trim()
+                val urlPart = trimmed.substring(colonIdx + 1).trim()
+                val hostLabel = extractShortHost(urlPart)
+                return "dl #$attemptNum $hostLabel"
+            }
+        }
+        return if (trimmed.length > 36) trimmed.substring(0, 35) + "…" else trimmed
+    }
+
+    private fun extractShortHost(url: String): String {
+        val noScheme = url.substringAfter("://", url)
+        val hostPort = noScheme.substringBefore('/')
+        val hathIdx = hostPort.indexOf(".hath.network")
+        if (hathIdx >= 0) {
+            val portPart = hostPort.substring(hathIdx + ".hath.network".length)
+            return "hath$portPart"
+        }
+        return if (hostPort.length > 26) hostPort.substring(0, 25) + "…" else hostPort
     }
 
     fun latestPageAdRecord(gid: Long, pageIndex: Int): AdScanRecord? {
@@ -166,8 +198,10 @@ object DevDiagnostics {
     fun galleryAdSummary(gid: Long): String? {
         if (gid <= 0L) return null
         synchronized(lock) {
-            val records = galleries[gid]?.pageAdRecords?.values ?: return null
-            if (records.isEmpty()) return null
+            val records = galleries[gid]?.pageAdRecords?.values
+            if (records.isNullOrEmpty()) {
+                return if (Settings.stripExtraneousAds) "AdScan: 0 pages" else "AdScan: off"
+            }
             var qrCount = 0
             var hashCount = 0
             var totalMs = 0f

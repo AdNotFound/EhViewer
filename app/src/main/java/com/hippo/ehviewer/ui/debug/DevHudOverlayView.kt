@@ -24,6 +24,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -110,10 +111,11 @@ class DevHudOverlayView(
         background = bgDrawable
 
         pillText = TextView(context).apply {
-            setTextColor(ColorUtils.setAlphaComponent(primaryTextColor, 224))
+            setTextColor(ColorUtils.setAlphaComponent(primaryTextColor, 232))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.MONOSPACE
-            maxLines = 1
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false
         }
         addView(pillText)
@@ -133,7 +135,7 @@ class DevHudOverlayView(
         detailContainer.addView(divider)
 
         detailText = TextView(context).apply {
-            setTextColor(secondaryTextColor)
+            setTextColor(ColorUtils.setAlphaComponent(primaryTextColor, 232))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.MONOSPACE
             setLineSpacing(dp(2f), 1.0f)
@@ -176,7 +178,7 @@ class DevHudOverlayView(
     }
 
     private fun applySurfaceStyle(expanded: Boolean) {
-        val alpha = if (expanded) 224 else 148
+        val alpha = if (expanded) 244 else 156
         bgDrawable.setColor(ColorUtils.setAlphaComponent(surfaceBaseColor, alpha))
         bgDrawable.cornerRadius = if (expanded) dp(12f) else dp(999f)
         val padH = dp(if (expanded) 11f else 9f).toInt()
@@ -266,8 +268,13 @@ class DevHudOverlayView(
             append(if (expanded) " ▾" else " ▸")
         }
         if (pill != lastPillStr) {
+            val lengthChanged = lastPillStr?.length != pill.length
             lastPillStr = pill
             pillText.text = pill
+            if (lengthChanged) {
+                pillText.requestLayout()
+                requestLayout()
+            }
         }
 
         if (!expanded) return
@@ -364,11 +371,24 @@ class DevHudOverlayView(
     private fun makeActionChip(label: String, highlight: Boolean = false, onClick: () -> Unit): TextView =
         TextView(context).apply {
             text = label
-            setTextColor(if (highlight) accentColor else primaryTextColor)
+            val chipLabelColor = if (highlight) {
+                val opaqueSurface = ColorUtils.setAlphaComponent(surfaceBaseColor, 255)
+                val contrast = ColorUtils.calculateContrast(
+                    ColorUtils.setAlphaComponent(accentColor, 255),
+                    opaqueSurface,
+                )
+                if (contrast >= 4.5) accentColor else ColorUtils.blendARGB(accentColor, primaryTextColor, 0.65f)
+            } else {
+                primaryTextColor
+            }
+            setTextColor(chipLabelColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.MONOSPACE
             background = GradientDrawable().apply {
                 setColor(chipBgColor)
+                if (highlight) {
+                    setStroke(dp(0.75f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(chipLabelColor, 96))
+                }
                 cornerRadius = dp(6f)
             }
             val ph = dp(7f).toInt()
