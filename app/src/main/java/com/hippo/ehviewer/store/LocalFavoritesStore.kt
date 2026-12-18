@@ -20,18 +20,11 @@ package com.hippo.ehviewer.store
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.dao.LocalFavoriteInfo
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -41,8 +34,7 @@ data class LocalFavoritesSnapshot(
 )
 
 object LocalFavoritesStore {
-    private val ioDispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val queue = SerialDbWriteQueue("LocalFavoritesStore")
 
     private val stateLock = Any()
     private val gidSet = ConcurrentHashMap.newKeySet<Long>()
@@ -60,12 +52,8 @@ object LocalFavoritesStore {
     val updates: SharedFlow<Unit> = _updates.asSharedFlow()
 
     fun warmAsync() {
-        if (!warmStarted.compareAndSet(false, true)) {
-            return
-        }
-        scope.launch {
-            reloadFromDb()
-        }
+        if (!warmStarted.compareAndSet(false, true)) return
+        queue.enqueue("warm") { reloadFromDb() }
     }
 
     fun contains(gid: Long): Boolean {
@@ -75,7 +63,7 @@ object LocalFavoritesStore {
         return gidSet.contains(gid)
     }
 
-    suspend fun query(keyword: String?): LocalFavoritesSnapshot = withContext(ioDispatcher) {
+    suspend fun query(keyword: String?): LocalFavoritesSnapshot = queue.runSerialized {
         if (keyword.isNullOrEmpty()) {
             val items = EhDB.allLocalFavorites
             reconcileGidSet(items.mapTo(HashSet(items.size)) { it.gid })
@@ -90,90 +78,69 @@ object LocalFavoritesStore {
     fun putAsync(info: GalleryInfo) {
         val snapshot = snapshotInfo(info)
         val seq = markOptimistic(snapshot.gid, present = true)
-        scope.launch {
-            runCatching {
+        queue.enqueue("putAsync") {
+            try {
                 EhDB.putLocalFavorites(snapshot)
-            }.onFailure {
-                it.printStackTrace()
+            } finally {
+                clearOptimisticIfMatches(snapshot.gid, seq)
+                _updates.tryEmit(Unit)
             }
-            clearOptimisticIfMatches(snapshot.gid, seq)
-            _updates.tryEmit(Unit)
         }
     }
 
     fun putAsync(items: List<GalleryInfo>) {
-        if (items.isEmpty()) {
-            return
-        }
+        if (items.isEmpty()) return
         val snapshots = items.map { snapshotInfo(it) }
         val seqByGid = markOptimisticBatch(snapshots.map { it.gid }, present = true)
-        scope.launch {
-            runCatching {
+        queue.enqueue("putAsyncBatch") {
+            try {
                 EhDB.putLocalFavorites(snapshots)
-            }.onFailure {
-                it.printStackTrace()
+            } finally {
+                clearOptimisticBatch(seqByGid)
+                _updates.tryEmit(Unit)
             }
-            clearOptimisticBatch(seqByGid)
-            _updates.tryEmit(Unit)
         }
     }
 
     fun removeAsync(gid: Long) {
         val seq = markOptimistic(gid, present = false)
-        scope.launch {
-            runCatching {
+        queue.enqueue("removeAsync") {
+            try {
                 EhDB.removeLocalFavorites(gid)
-            }.onFailure {
-                it.printStackTrace()
+            } finally {
+                clearOptimisticIfMatches(gid, seq)
+                _updates.tryEmit(Unit)
             }
-            clearOptimisticIfMatches(gid, seq)
-            _updates.tryEmit(Unit)
         }
     }
 
     fun removeAsync(gids: LongArray) {
-        if (gids.isEmpty()) {
-            return
-        }
+        if (gids.isEmpty()) return
         val gidsCopy = gids.copyOf()
         val seqByGid = markOptimisticBatch(gidsCopy.asList(), present = false)
-        scope.launch {
-            runCatching {
+        queue.enqueue("removeAsyncBatch") {
+            try {
                 EhDB.removeLocalFavorites(gidsCopy)
-            }.onFailure {
-                it.printStackTrace()
+            } finally {
+                clearOptimisticBatch(seqByGid)
+                _updates.tryEmit(Unit)
             }
-            clearOptimisticBatch(seqByGid)
-            _updates.tryEmit(Unit)
         }
     }
 
     fun invalidateAndReload() {
         warmStarted.set(true)
-        scope.launch {
-            reloadFromDb()
-        }
+        queue.enqueue("reload") { reloadFromDb() }
     }
 
-    fun flushBlocking(timeoutMs: Long = 10_000L): Boolean {
-        val latch = CountDownLatch(1)
-        scope.launch {
-            latch.countDown()
-        }
-        return runCatching {
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        }.getOrDefault(false)
-    }
+    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean =
+        queue.flushBlocking(timeoutMs)
 
     private fun reloadFromDb() {
-        runCatching {
-            val dbGids = EhDB.allLocalFavoriteGids.toHashSet()
-            reconcileGidSet(dbGids)
-            hydrated = true
-            _updates.tryEmit(Unit)
-        }.onFailure {
-            it.printStackTrace()
-        }
+        val dbGids = EhDB.allLocalFavoriteGids.toHashSet()
+        reconcileGidSet(dbGids)
+        hydrated = true
+        _updates.tryEmit(Unit)
     }
 
     private fun reconcileGidSet(dbGids: MutableSet<Long>) {
@@ -203,11 +170,7 @@ object LocalFavoritesStore {
     private fun markOptimistic(gid: Long, present: Boolean): Long = synchronized(stateLock) {
         val seq = opSeq.incrementAndGet()
         optimisticState[gid] = seq to present
-        if (present) {
-            gidSet.add(gid)
-        } else {
-            gidSet.remove(gid)
-        }
+        if (present) gidSet.add(gid) else gidSet.remove(gid)
         seq
     }
 
@@ -216,19 +179,14 @@ object LocalFavoritesStore {
             gids.map { gid ->
                 val seq = opSeq.incrementAndGet()
                 optimisticState[gid] = seq to present
-                if (present) {
-                    gidSet.add(gid)
-                } else {
-                    gidSet.remove(gid)
-                }
+                if (present) gidSet.add(gid) else gidSet.remove(gid)
                 gid to seq
             }
         }
 
     private fun clearOptimisticIfMatches(gid: Long, seq: Long) {
         synchronized(stateLock) {
-            val current = optimisticState[gid]
-            if (current != null && current.first == seq) {
+            if (optimisticState[gid]?.first == seq) {
                 optimisticState.remove(gid)
             }
         }
@@ -237,8 +195,7 @@ object LocalFavoritesStore {
     private fun clearOptimisticBatch(seqByGid: List<Pair<Long, Long>>) {
         synchronized(stateLock) {
             for ((gid, seq) in seqByGid) {
-                val current = optimisticState[gid]
-                if (current != null && current.first == seq) {
+                if (optimisticState[gid]?.first == seq) {
                     optimisticState.remove(gid)
                 }
             }

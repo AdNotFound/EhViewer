@@ -38,6 +38,7 @@ import coil3.util.DebugLogger
 import com.hippo.ehviewer.client.EhCookieStore
 import com.hippo.ehviewer.client.EhDns
 import com.hippo.ehviewer.client.EhEngine
+import com.hippo.ehviewer.client.EhFilter
 import com.hippo.ehviewer.client.EhSSLSocketFactory
 import com.hippo.ehviewer.client.EhTagDatabase
 import com.hippo.ehviewer.client.RemoteHosts
@@ -160,6 +161,7 @@ class EhApplication :
             launchIO {
                 ehDatabase
                 LocalFavoritesStore.warmAsync()
+                EhFilter.warmAsync()
             }
             launchIO {
                 DownloadManager.isIdle

@@ -20,6 +20,7 @@ import android.net.Uri
 import androidx.paging.PagingSource
 import androidx.room.Room.databaseBuilder
 import com.hippo.ehviewer.EhApplication.Companion.ehDatabase
+import com.hippo.ehviewer.client.EhFilter
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.dao.BasicDao
 import com.hippo.ehviewer.dao.BookmarkInfo
@@ -60,103 +61,11 @@ object EhDB {
             }
         }
 
-    fun updateDownloadInfo(downloadInfos: List<DownloadInfo>) = accessDb {
-        val dao = db.downloadsDao()
-        dao.update(downloadInfos)
-    }
-
-    fun putDownloadInfo(downloadInfo: DownloadInfo) = accessDb {
-        db.downloadsDao().run {
-            if (load(downloadInfo.gid) != null) {
-                update(downloadInfo)
-            } else {
-                insert(downloadInfo)
-            }
-        }
-    }
-
-    fun removeDownloadInfo(downloadInfo: DownloadInfo) = accessDb {
-        db.downloadsDao().delete(downloadInfo)
-    }
-
     val allDownloadDirname: List<DownloadDirname>
         get() = accessDb { db.downloadDirnameDao().list() }
 
-    fun getDownloadDirname(gid: Long): String? = accessDb {
-        val dao = db.downloadDirnameDao()
-        val raw = dao.load(gid)
-        raw?.dirname
-    }
-
-    fun putDownloadDirname(gid: Long, dirname: String?) = accessDb {
-        val dao = db.downloadDirnameDao()
-        var raw = dao.load(gid)
-        if (raw != null) {
-            raw.dirname = dirname
-            dao.update(raw)
-        } else {
-            raw = DownloadDirname(gid, dirname)
-            dao.insert(raw)
-        }
-    }
-
-    fun removeDownloadDirname(gid: Long) = accessDb {
-        val dao = db.downloadDirnameDao()
-        dao.deleteByKey(gid)
-    }
-
     val allDownloadLabelList: List<DownloadLabel>
         get() = accessDb { db.downloadLabelDao().list() }
-
-    fun addDownloadLabel(label: String): DownloadLabel = accessDb {
-        val dao = db.downloadLabelDao()
-        val raw = DownloadLabel()
-        raw.label = label
-        raw.time = System.currentTimeMillis()
-        raw.id = dao.insert(raw)
-        raw
-    }
-
-    fun addDownloadLabel(raw: DownloadLabel): DownloadLabel = accessDb {
-        // Reset id
-        raw.id = null
-        val dao = db.downloadLabelDao()
-        raw.id = dao.insert(raw)
-        raw
-    }
-
-    fun updateDownloadLabel(raw: DownloadLabel?) = accessDb {
-        val dao = db.downloadLabelDao()
-        dao.update(raw!!)
-    }
-
-    fun moveDownloadLabel(fromPosition: Int, toPosition: Int) = accessDb {
-        if (fromPosition != toPosition) {
-            val reverse = fromPosition > toPosition
-            val offset = if (reverse) toPosition else fromPosition
-            val limit = if (reverse) fromPosition - toPosition + 1 else toPosition - fromPosition + 1
-            val dao = db.downloadLabelDao()
-            val list = dao.list(offset, limit)
-            val step = if (reverse) 1 else -1
-            val start = if (reverse) limit - 1 else 0
-            val end = if (reverse) 0 else limit - 1
-            val toTime = list[end].time
-            var i = end
-            while (if (reverse) i < start else i > 0) {
-                val aTime = list[i].time
-                val bTime = list[i + step].time
-                list[i].time = if (aTime == bTime) bTime + step else bTime
-                i += step
-            }
-            list[start].time = toTime
-            dao.update(list)
-        }
-    }
-
-    fun removeDownloadLabel(raw: DownloadLabel?) = accessDb {
-        val dao = db.downloadLabelDao()
-        dao.delete(raw!!)
-    }
 
     val allLocalFavorites: List<GalleryInfo>
         get() = accessDb {
@@ -332,12 +241,25 @@ object EhDB {
     }
 
     fun deleteFilter(filter: Filter) = accessDb {
-        db.filterDao().delete(filter)
+        val dao = db.filterDao()
+        if (filter.id != null) {
+            dao.delete(filter)
+        } else {
+            val text = filter.text ?: return@accessDb
+            dao.load(text, filter.mode)?.let { dao.delete(it) }
+        }
     }
 
-    fun triggerFilter(filter: Filter) = accessDb {
-        filter.enable = filter.enable?.not() == true
-        db.filterDao().update(filter)
+    fun updateFilterEnable(id: Long?, mode: Int, text: String?, enable: Boolean) = accessDb {
+        val dao = db.filterDao()
+        if (id != null && text != null) {
+            dao.update(Filter(mode = mode, text = text, enable = enable, id = id))
+        } else if (text != null) {
+            dao.load(text, mode)?.let { existing ->
+                existing.enable = enable
+                dao.update(existing)
+            }
+        }
     }
 
     private fun <T> copyDao(from: BasicDao<T>, to: BasicDao<T>) {
@@ -350,6 +272,7 @@ object EhDB {
         LocalFavoritesStore.flushBlocking()
         HistoryStore.flushBlocking()
         QuickSearchStore.flushBlocking()
+        EhFilter.flushBlocking()
         return accessDb {
             val ehExportName = "eh.export.db"
             runCatching {
@@ -708,5 +631,6 @@ object EhDB {
         DownloadManager.flushPersistence()
         LocalFavoritesStore.invalidateAndReload()
         QuickSearchStore.invalidateAndReload()
+        EhFilter.invalidateAndReload()
     }
 }

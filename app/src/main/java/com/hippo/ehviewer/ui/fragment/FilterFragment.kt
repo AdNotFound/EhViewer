@@ -34,6 +34,9 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.MenuProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -45,10 +48,12 @@ import com.hippo.easyrecyclerview.LinearDividerItemDecoration
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhFilter
+import com.hippo.ehviewer.client.FilterSnapshot
 import com.hippo.ehviewer.dao.Filter
 import com.hippo.view.ViewTransition
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ViewUtils
+import kotlinx.coroutines.launch
 import rikka.core.res.resolveColor
 
 class FilterFragment : BaseFragment() {
@@ -105,9 +110,22 @@ class FilterFragment : BaseFragment() {
         return view
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        EhFilter.warmAsync()
+        mFilterList.applySnapshot(EhFilter.currentSnapshot())
         updateView(false)
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                EhFilter.snapshotFlow.collect { snapshot ->
+                    if (mFilterList.applySnapshot(snapshot)) {
+                        mAdapter.notifyDataSetChanged()
+                        updateView(true)
+                    }
+                }
+            }
+        }
         requireActivity().addMenuProvider(mMenuProvider)
     }
 
@@ -229,12 +247,13 @@ class FilterFragment : BaseFragment() {
                 holder.text?.text = filter.text
             } else {
                 holder.checkbox?.text = if (Settings.showTagTranslations) EhFilter.applyTranslation(filter) else filter.text
-                holder.checkbox?.isChecked = filter.enable!!
+                holder.checkbox?.isChecked = filter.enable == true
                 holder.itemView.setOnClickListener {
-                    mFilterList.trigger(filter)
-
-                    // for updating delete line on filter text
-                    mAdapter.notifyItemChanged(position)
+                    val adapterPos = holder.bindingAdapterPosition
+                    if (adapterPos != RecyclerView.NO_POSITION) {
+                        mFilterList.trigger(filter)
+                        mAdapter.notifyItemChanged(adapterPos)
+                    }
                 }
                 holder.delete?.setOnClickListener { showDeleteFilterDialog(filter) }
             }
@@ -242,173 +261,94 @@ class FilterFragment : BaseFragment() {
 
         override fun getItemCount(): Int = mFilterList.size()
 
-        override fun getItemId(position: Int): Long = run {
+        override fun getItemId(position: Int): Long {
             val filter = mFilterList[position]
-            if (filter.id != null) {
-                (filter.text.hashCode() shr filter.mode) + filter.id!!
-            } else {
-                (filter.text.hashCode() shr filter.mode).toLong()
-            }
+            return (filter.text.hashCode().toLong() shl 4) xor filter.mode.toLong()
         }
     }
 
     private inner class FilterList {
-        private val mEhFilter: EhFilter = EhFilter
-        private val mTitleFilterList: List<Filter> = mEhFilter.titleFilterList
-        private val mUploaderFilterList: List<Filter> = mEhFilter.uploaderFilterList
-        private val mTagFilterList: List<Filter> = mEhFilter.tagFilterList
-        private val mTagNamespaceFilterList: List<Filter> = mEhFilter.tagNamespaceFilterList
-        private val mCommenterFilterList: List<Filter> = mEhFilter.commenterFilterList
-        private val mCommentFilterList: List<Filter> = mEhFilter.commentFilterList
+        private var mSnapshot: FilterSnapshot = FilterSnapshot.EMPTY
         private var mTitleHeader: Filter? = null
         private var mUploaderHeader: Filter? = null
         private var mTagHeader: Filter? = null
         private var mTagNamespaceHeader: Filter? = null
         private var mCommenterHeader: Filter? = null
         private var mCommentHeader: Filter? = null
+
+        fun applySnapshot(snapshot: FilterSnapshot): Boolean {
+            if (mSnapshot === snapshot) return false
+            mSnapshot = snapshot
+            return true
+        }
+
         fun size(): Int {
             var count = 0
-            var size = mTitleFilterList.size
-            count += if (0 == size) 0 else size + 1
-            size = mUploaderFilterList.size
-            count += if (0 == size) 0 else size + 1
-            size = mTagFilterList.size
-            count += if (0 == size) 0 else size + 1
-            size = mTagNamespaceFilterList.size
-            count += if (0 == size) 0 else size + 1
-            size = mCommenterFilterList.size
-            count += if (0 == size) 0 else size + 1
-            size = mCommentFilterList.size
-            count += if (0 == size) 0 else size + 1
+            fun addSection(list: List<Filter>) {
+                if (list.isNotEmpty()) count += list.size + 1
+            }
+            addSection(mSnapshot.titleFilters)
+            addSection(mSnapshot.uploaderFilters)
+            addSection(mSnapshot.tagFilters)
+            addSection(mSnapshot.tagNamespaceFilters)
+            addSection(mSnapshot.commenterFilters)
+            addSection(mSnapshot.commentFilters)
             return count
         }
 
+        private fun header(current: Filter?, resId: Int, store: (Filter) -> Unit): Filter = current ?: Filter(
+            mode = MODE_HEADER,
+            text = getString(resId),
+        ).also(store)
+
         private val titleHeader: Filter
-            get() {
-                if (null == mTitleHeader) {
-                    mTitleHeader = Filter()
-                    mTitleHeader!!.mode = MODE_HEADER
-                    mTitleHeader!!.text = getString(R.string.filter_title)
-                }
-                return mTitleHeader!!
-            }
+            get() = header(mTitleHeader, R.string.filter_title) { mTitleHeader = it }
         private val uploaderHeader: Filter
-            get() {
-                if (null == mUploaderHeader) {
-                    mUploaderHeader = Filter()
-                    mUploaderHeader!!.mode = MODE_HEADER
-                    mUploaderHeader!!.text = getString(R.string.filter_uploader)
-                }
-                return mUploaderHeader!!
-            }
+            get() = header(mUploaderHeader, R.string.filter_uploader) { mUploaderHeader = it }
         private val tagHeader: Filter
-            get() {
-                if (null == mTagHeader) {
-                    mTagHeader = Filter()
-                    mTagHeader!!.mode = MODE_HEADER
-                    mTagHeader!!.text = getString(R.string.filter_tag)
-                }
-                return mTagHeader!!
-            }
+            get() = header(mTagHeader, R.string.filter_tag) { mTagHeader = it }
         private val tagNamespaceHeader: Filter
-            get() {
-                if (null == mTagNamespaceHeader) {
-                    mTagNamespaceHeader = Filter()
-                    mTagNamespaceHeader!!.mode = MODE_HEADER
-                    mTagNamespaceHeader!!.text = getString(R.string.filter_tag_namespace)
-                }
-                return mTagNamespaceHeader!!
-            }
+            get() = header(mTagNamespaceHeader, R.string.filter_tag_namespace) { mTagNamespaceHeader = it }
         private val commenterHeader: Filter
-            get() {
-                if (null == mCommenterHeader) {
-                    mCommenterHeader = Filter()
-                    mCommenterHeader!!.mode = MODE_HEADER
-                    mCommenterHeader!!.text = getString(R.string.filter_commenter)
-                }
-                return mCommenterHeader!!
-            }
+            get() = header(mCommenterHeader, R.string.filter_commenter) { mCommenterHeader = it }
         private val commentHeader: Filter
-            get() {
-                if (null == mCommentHeader) {
-                    mCommentHeader = Filter()
-                    mCommentHeader!!.mode = MODE_HEADER
-                    mCommentHeader!!.text = getString(R.string.filter_comment)
-                }
-                return mCommentHeader!!
-            }
+            get() = header(mCommentHeader, R.string.filter_comment) { mCommentHeader = it }
 
         operator fun get(index: Int): Filter {
-            var index1 = index
-            var size = mTitleFilterList.size
-            if (0 != size) {
-                index1 -= if (index1 == 0) {
-                    return titleHeader
-                } else if (index1 <= size) {
-                    return mTitleFilterList[index1 - 1]
-                } else {
-                    size + 1
-                }
-            }
-            size = mUploaderFilterList.size
-            if (0 != size) {
-                index1 -= if (index1 == 0) {
-                    return uploaderHeader
-                } else if (index1 <= size) {
-                    return mUploaderFilterList[index1 - 1]
-                } else {
-                    size + 1
-                }
-            }
-            size = mTagFilterList.size
-            if (0 != size) {
-                index1 -= if (index1 == 0) {
-                    return tagHeader
-                } else if (index1 <= size) {
-                    return mTagFilterList[index1 - 1]
-                } else {
-                    size + 1
-                }
-            }
-            size = mTagNamespaceFilterList.size
-            if (0 != size) {
-                index1 -= if (index1 == 0) {
-                    return tagNamespaceHeader
-                } else if (index1 <= size) {
-                    return mTagNamespaceFilterList[index1 - 1]
-                } else {
-                    size + 1
-                }
-            }
-            size = mCommenterFilterList.size
-            if (0 != size) {
-                index1 -= if (index1 == 0) {
-                    return commenterHeader
-                } else if (index1 <= size) {
-                    return mCommenterFilterList[index1 - 1]
-                } else {
-                    size + 1
-                }
-            }
-            size = mCommentFilterList.size
-            if (0 != size) {
-                if (index1 == 0) {
-                    return commentHeader
-                } else if (index1 <= size) {
-                    return mCommentFilterList[index1 - 1]
+            var remaining = index
+            val sections = listOf(
+                mSnapshot.titleFilters to { titleHeader },
+                mSnapshot.uploaderFilters to { uploaderHeader },
+                mSnapshot.tagFilters to { tagHeader },
+                mSnapshot.tagNamespaceFilters to { tagNamespaceHeader },
+                mSnapshot.commenterFilters to { commenterHeader },
+                mSnapshot.commentFilters to { commentHeader },
+            )
+            for ((list, headerProvider) in sections) {
+                val size = list.size
+                if (size != 0) {
+                    if (remaining == 0) return headerProvider()
+                    if (remaining <= size) return list[remaining - 1]
+                    remaining -= size + 1
                 }
             }
             throw IndexOutOfBoundsException()
         }
 
-        fun add(filter: Filter): Boolean = mEhFilter.addFilter(filter)
+        fun add(filter: Filter): Boolean {
+            if (!EhFilter.addFilter(filter)) return false
+            mSnapshot = EhFilter.currentSnapshot()
+            return true
+        }
 
         fun delete(filter: Filter) {
-            mEhFilter.deleteFilter(filter)
+            EhFilter.deleteFilter(filter)
+            mSnapshot = EhFilter.currentSnapshot()
         }
 
         fun trigger(filter: Filter) {
-            mEhFilter.triggerFilter(filter)
+            EhFilter.triggerFilter(filter)
+            mSnapshot = EhFilter.currentSnapshot()
         }
     }
 
