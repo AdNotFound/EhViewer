@@ -29,6 +29,7 @@ import com.hippo.glview.glrenderer.GLCanvas;
 import com.hippo.glview.glrenderer.NativeTexture;
 import com.hippo.glview.glrenderer.Texture;
 import com.hippo.glview.view.GLRoot;
+import com.hippo.image.AnimatedFrameRenderer;
 import com.hippo.image.Image;
 
 import java.lang.annotation.Retention;
@@ -47,17 +48,21 @@ public class ImageTexture implements Texture, Animatable {
     private static final int LARGE_CONTENT_SIZE = SMALL_CONTENT_SIZE * 2;
     private static final int LARGE_BORDER_SIZE = SMALL_BORDER_SIZE * 2;
     private static final int LARGE_TILE_SIZE = LARGE_CONTENT_SIZE + 2 * LARGE_BORDER_SIZE;
+    private static final int SINGLE_ANIM_MAX_SIZE = 2048;
     private static final int INIT_CAPACITY = 8;
+    private static final Tile[] EMPTY_TILES = new Tile[0];
     // We are targeting at 60fps, so we have 16ms for each frame.
     // In this 16ms, we use about 4~8 ms to upload tiles.
     private static final long UPLOAD_TILE_LIMIT = 4; // ms
     private static final long ANIM_CALLBACK_GRACE_MS = 50L;
+    private static final long ANIM_STALL_WATCHDOG_MS = 300L;
     private static final Object sFreeTileLock = new Object();
     private static Tile sSmallFreeTileHead = null;
     private static Tile sLargeFreeTileHead = null;
 
     private final ImageWrapper mImage;
     private final Tile[] mTiles;  // Can be modified in different threads.
+    private final SingleAnimTexture mSingleAnimTexture;
     private final int mWidth;
     // Should be protected by "synchronized."
     private final int mHeight;
@@ -76,7 +81,7 @@ public class ImageTexture implements Texture, Animatable {
         public void run() {
             long now = SystemClock.uptimeMillis();
             synchronized (mAnimLock) {
-                if (!mRunning.get()) {
+                if (!mRunning.get() || AnimatedFrameRenderer.isGlobalPaused()) {
                     mWatchdogScheduled = false;
                     return;
                 }
@@ -85,21 +90,23 @@ public class ImageTexture implements Texture, Animatable {
                     mAnimHandler.postAtTime(this, mWatchdogDeadlineUptimeMs);
                     return;
                 }
-                mWatchdogDeadlineUptimeMs = now + getFallbackIntervalMs();
+                long nextInterval = mCbCount >= 2
+                        ? getEventDrivenWatchdogMs()
+                        : getFallbackIntervalMs();
+                mWatchdogDeadlineUptimeMs = now + nextInterval;
                 mAnimHandler.postAtTime(this, mWatchdogDeadlineUptimeMs);
+                mPollerCount++;
             }
-            mPollerCount++;
-            mFrameDirty.lazySet(true);
-            invalidateSelf();
+            mImage.requestAnimatedFrame();
         }
     };
     private int mUploadIndex = 0;
     private boolean mImageBusy = false;
-    private int mCbCount = 0;
-    private int mPollerCount = 0;
-    private int mDrawCount = 0;
+    private volatile int mCbCount = 0;
+    private volatile int mPollerCount = 0;
+    private volatile int mDrawCount = 0;
     private int mFpsCount = 0;
-    private int mFps = 0;
+    private volatile int mFps = 0;
     private long mLastFpsTime = 0;
 
     private WeakReference<Callback> mCallback;
@@ -112,6 +119,16 @@ public class ImageTexture implements Texture, Animatable {
         int width = mWidth = image.getWidth();
         int height = mHeight = image.getHeight();
         boolean opaque = mOpaque = image.isOpaque();
+
+        if (image.getAnimated() && !image.hasCutRect()
+                && width > 0 && height > 0
+                && width <= SINGLE_ANIM_MAX_SIZE && height <= SINGLE_ANIM_MAX_SIZE) {
+            mTiles = EMPTY_TILES;
+            mSingleAnimTexture = new SingleAnimTexture(image, width, height, opaque);
+            return;
+        }
+
+        mSingleAnimTexture = null;
         ArrayList<Tile> list = new ArrayList<>();
 
         for (int x = 0; x < width; x += LARGE_CONTENT_SIZE) {
@@ -240,6 +257,10 @@ public class ImageTexture implements Texture, Animatable {
         return Math.max(mImage.getDelay(), 16);
     }
 
+    private long getEventDrivenWatchdogMs() {
+        return Math.max(getFallbackIntervalMs() + ANIM_CALLBACK_GRACE_MS, ANIM_STALL_WATCHDOG_MS);
+    }
+
     private void updateWatchdog(long deadlineUptimeMs, boolean pullEarlier, boolean pushLater) {
         synchronized (mAnimLock) {
             if (!mRunning.get()) {
@@ -294,7 +315,7 @@ public class ImageTexture implements Texture, Animatable {
         mFps = 0;
         mLastFpsTime = 0;
 
-        // Primary: event-driven frame notification via Drawable.Callback.
+        // Primary: event-driven frame notification from the background decode thread.
         mImage.setFrameCallback(new Image.FrameCallback() {
             @Override
             public void onFrameInvalidated() {
@@ -303,7 +324,15 @@ public class ImageTexture implements Texture, Animatable {
                     mFrameDirty.lazySet(true);
                     invalidateSelf();
                     long now = SystemClock.uptimeMillis();
-                    updateWatchdog(now + getFallbackIntervalMs() + ANIM_CALLBACK_GRACE_MS, false, true);
+                    updateWatchdog(now + getEventDrivenWatchdogMs(), false, true);
+                }
+            }
+
+            @Override
+            public void onWatchdogFrameReady() {
+                if (mRunning.get()) {
+                    mFrameDirty.lazySet(true);
+                    invalidateSelf();
                 }
             }
 
@@ -316,19 +345,19 @@ public class ImageTexture implements Texture, Animatable {
                 if (scheduledUptimeMs > 0) {
                     long deadline = Math.max(scheduledUptimeMs, now) + ANIM_CALLBACK_GRACE_MS;
                     updateWatchdog(deadline, true, true);
-                } else if (invalidatedDuringDraw) {
-                    updateWatchdog(now + getFallbackIntervalMs() + ANIM_CALLBACK_GRACE_MS, false, true);
-                } else {
+                } else if (invalidatedDuringDraw || mCbCount >= 2) {
+                    updateWatchdog(now + getEventDrivenWatchdogMs(), false, true);
+                } else if (mPollerCount > 0) {
                     updateWatchdog(now + getFallbackIntervalMs(), true, false);
                 }
             }
         });
         mImage.start();
 
-        // Fallback: stall watchdog waits past the drawable's scheduled frame time when active,
-        // and drops to normal frame-interval polling immediately if draw() failed to schedule.
+        // Fallback: stall watchdog waits for event-driven callbacks before falling back to
+        // frame-interval polling on legacy drawables that never invoke Drawable.Callback.
         long now = SystemClock.uptimeMillis();
-        updateWatchdog(now + getFallbackIntervalMs() + ANIM_CALLBACK_GRACE_MS, false, true);
+        updateWatchdog(now + getEventDrivenWatchdogMs(), false, true);
     }
 
     @Override
@@ -344,6 +373,19 @@ public class ImageTexture implements Texture, Animatable {
     }
 
     private boolean uploadNextTile(GLCanvas canvas) {
+        if (mSingleAnimTexture != null) {
+            synchronized (mTiles) {
+                if (mUploadIndex >= 1) return true;
+                mUploadIndex = 1;
+                if (mSingleAnimTexture.image != null) {
+                    boolean hasBeenLoad = mSingleAnimTexture.isLoaded();
+                    mSingleAnimTexture.updateContent(canvas);
+                    if (!hasBeenLoad) mSingleAnimTexture.draw(canvas, 0, 0);
+                }
+            }
+            return true;
+        }
+
         if (mUploadIndex == mTiles.length) return true;
 
         synchronized (mTiles) {
@@ -387,11 +429,15 @@ public class ImageTexture implements Texture, Animatable {
                 mFpsCount = 0;
                 mLastFpsTime = now;
             }
-            // invalid tiles
-            for (Tile tile : mTiles) {
-                tile.invalidateContent();
+            if (mSingleAnimTexture != null) {
+                mSingleAnimTexture.invalidateContent();
+            } else {
+                // invalid tiles
+                for (Tile tile : mTiles) {
+                    tile.invalidateContent();
+                }
+                mImage.setFrameUpdateAllowed(true);
             }
-            mImage.setFrameUpdateAllowed(true);
         }
     }
 
@@ -405,10 +451,17 @@ public class ImageTexture implements Texture, Animatable {
     public void draw(GLCanvas canvas, int x, int y, int w, int h) {
         RectF src = mSrcRect;
         RectF dest = mDestRect;
-        float scaleX = (float) w / mWidth;
-        float scaleY = (float) h / mHeight;
 
         syncFrame();
+        if (mSingleAnimTexture != null) {
+            src.set(0, 0, mWidth, mHeight);
+            dest.set(x, y, x + w, y + h);
+            canvas.drawTexture(mSingleAnimTexture, src, dest);
+            return;
+        }
+
+        float scaleX = (float) w / mWidth;
+        float scaleY = (float) h / mHeight;
         for (Tile t : mTiles) {
             src.set(0, 0, t.contentWidth, t.contentHeight);
             src.offset(t.offsetX, t.offsetY);
@@ -423,14 +476,21 @@ public class ImageTexture implements Texture, Animatable {
     public void draw(GLCanvas canvas, RectF source, RectF target) {
         RectF src = mSrcRect;
         RectF dest = mDestRect;
+
+        syncFrame();
+        if (mSingleAnimTexture != null) {
+            src.set(source);
+            dest.set(target);
+            canvas.drawTexture(mSingleAnimTexture, src, dest);
+            return;
+        }
+
         float x0 = source.left;
         float y0 = source.top;
         float x = target.left;
         float y = target.top;
         float scaleX = target.width() / source.width();
         float scaleY = target.height() / source.height();
-
-        syncFrame();
         for (Tile t : mTiles) {
             src.set(0, 0, t.contentWidth, t.contentHeight);
             src.offset(t.offsetX, t.offsetY);
@@ -449,10 +509,17 @@ public class ImageTexture implements Texture, Animatable {
                           int x, int y, int width, int height) {
         RectF src = mSrcRect;
         RectF dest = mDestRect;
-        float scaleX = (float) width / mWidth;
-        float scaleY = (float) height / mHeight;
 
         syncFrame();
+        if (mSingleAnimTexture != null) {
+            src.set(0, 0, mWidth, mHeight);
+            dest.set(x, y, x + width, y + height);
+            canvas.drawMixed(mSingleAnimTexture, color, ratio, src, dest);
+            return;
+        }
+
+        float scaleX = (float) width / mWidth;
+        float scaleY = (float) height / mHeight;
         for (Tile t : mTiles) {
             src.set(0, 0, t.contentWidth, t.contentHeight);
             src.offset(t.offsetX, t.offsetY);
@@ -466,14 +533,21 @@ public class ImageTexture implements Texture, Animatable {
                           RectF source, RectF target) {
         RectF src = mSrcRect;
         RectF dest = mDestRect;
+
+        syncFrame();
+        if (mSingleAnimTexture != null) {
+            src.set(source);
+            dest.set(target);
+            canvas.drawMixed(mSingleAnimTexture, color, ratio, src, dest);
+            return;
+        }
+
         float x0 = source.left;
         float y0 = source.top;
         float x = target.left;
         float y = target.top;
         float scaleX = target.width() / source.width();
         float scaleY = target.height() / source.height();
-
-        syncFrame();
         for (Tile t : mTiles) {
             src.set(0, 0, t.contentWidth, t.contentHeight);
             src.offset(t.offsetX, t.offsetY);
@@ -493,6 +567,16 @@ public class ImageTexture implements Texture, Animatable {
 
     public boolean isReady() {
         synchronized (mTiles) {
+            if (mSingleAnimTexture != null) {
+                if (mUploadIndex >= 1) {
+                    if (!mSingleAnimTexture.isLoaded()) {
+                        mUploadIndex = 0;
+                        return false;
+                    }
+                    return true;
+                }
+                return false;
+            }
             if (mUploadIndex == mTiles.length) {
                 for (Tile tile : mTiles) {
                     if (!tile.isLoaded()) {
@@ -509,9 +593,18 @@ public class ImageTexture implements Texture, Animatable {
     public void recycle() {
         stopAnimationState();
         mImage.setFrameCallback(null);
+        mImage.stop();
 
-        for (Tile mTile : mTiles) {
-            mTile.free();
+        if (mSingleAnimTexture != null) {
+            synchronized (mTiles) {
+                mSingleAnimTexture.invalidateContent();
+                mSingleAnimTexture.image = null;
+            }
+            mSingleAnimTexture.recycle();
+        } else {
+            for (Tile mTile : mTiles) {
+                mTile.free();
+            }
         }
 
         if (!mReleased.get()) {
@@ -538,7 +631,7 @@ public class ImageTexture implements Texture, Animatable {
     }
 
     public int getTileCount() {
-        return mTiles.length;
+        return mSingleAnimTexture != null ? 1 : mTiles.length;
     }
 
     public static class Uploader implements GLRoot.OnGLIdleListener {
@@ -590,7 +683,7 @@ public class ImageTexture implements Texture, Animatable {
     private static class Tile extends NativeTexture {
         public int offsetX;
         public int offsetY;
-        public ImageWrapper image;
+        public volatile ImageWrapper image;
         public Tile nextFreeTile;
         public int contentWidth;
         public int contentHeight;
@@ -665,6 +758,27 @@ public class ImageTexture implements Texture, Animatable {
                     break;
                 default:
                     throw new IllegalStateException("Not support tile type: " + mTileType);
+            }
+        }
+    }
+
+    private static class SingleAnimTexture extends NativeTexture {
+        public ImageWrapper image;
+
+        SingleAnimTexture(ImageWrapper image, int width, int height, boolean opaque) {
+            this.image = image;
+            mWidth = width;
+            mHeight = height;
+            mTextureWidth = width;
+            mTextureHeight = height;
+            setOpaque(opaque);
+        }
+
+        @Override
+        protected void texImage(boolean init) {
+            ImageWrapper img = image;
+            if (img != null && !img.isRecycled()) {
+                img.texImageSingle(init);
             }
         }
     }

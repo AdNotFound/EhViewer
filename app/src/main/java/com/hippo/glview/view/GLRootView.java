@@ -42,6 +42,7 @@ import com.hippo.glview.glrenderer.BasicTexture;
 import com.hippo.glview.glrenderer.GLCanvas;
 import com.hippo.glview.glrenderer.GLES11Canvas;
 import com.hippo.glview.glrenderer.GLES20Canvas;
+import com.hippo.image.AnimatedFrameRenderer;
 import com.hippo.glview.glrenderer.UploadedTexture;
 import com.hippo.glview.util.GalleryUtils;
 import com.hippo.glview.view.TopStripSampling.SampleRegion;
@@ -587,6 +588,7 @@ public class GLRootView extends GLSurfaceView
 
     @Override
     public void onPause() {
+        AnimatedFrameRenderer.setGlobalPaused(true);
         cancelPendingTopStripSample();
         unfreeze();
         if (mContentView != null) {
@@ -601,6 +603,7 @@ public class GLRootView extends GLSurfaceView
             mContentView.resume();
         }
         super.onResume();
+        AnimatedFrameRenderer.setGlobalPaused(false);
     }
 
     @Override
