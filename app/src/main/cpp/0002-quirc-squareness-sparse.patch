@@ -10,7 +10,7 @@
 +			 * extrapolation and can push a true code just past 0.2. Dense
 +			 * texture scenes keep 0.2; relaxing there explodes the
 +			 * candidate grid count (measured 63ms -> 2.2s on one page). */
-+			if (squareness < (q->num_capstones <= 16 ? 0.25 : 0.2))
++			if (squareness < (q->num_capstones <= 16 ? 0.40 : 0.2))
  				record_qr_grid(q, hn->index, i, vn->index);
  		}
  	}

@@ -1,0 +1,298 @@
+--- a/lib/identify.c
++++ b/lib/identify.c
+@@ -367,14 +367,30 @@
+ {
+ 	unsigned int numPixels = q->w * q->h;
+ 
+-	// Calculate histogram
++	// Calculate histogram (4-way unrolled to avoid STLF stalls on uniform runs)
+ 	unsigned int histogram[UINT8_MAX + 1];
++	unsigned int h1[UINT8_MAX + 1];
++	unsigned int h2[UINT8_MAX + 1];
++	unsigned int h3[UINT8_MAX + 1];
+ 	(void)memset(histogram, 0, sizeof(histogram));
+-	uint8_t* ptr = q->image;
++	(void)memset(h1, 0, sizeof(h1));
++	(void)memset(h2, 0, sizeof(h2));
++	(void)memset(h3, 0, sizeof(h3));
++	const uint8_t *ptr = q->image;
+ 	unsigned int length = numPixels;
++	while (length >= 4U) {
++		histogram[ptr[0]]++;
++		h1[ptr[1]]++;
++		h2[ptr[2]]++;
++		h3[ptr[3]]++;
++		ptr += 4;
++		length -= 4U;
++	}
+ 	while (length--) {
+-		uint8_t value = *ptr++;
+-		histogram[value]++;
++		histogram[*ptr++]++;
++	}
++	for (unsigned int i = 0; i <= UINT8_MAX; ++i) {
++		histogram[i] += h1[i] + h2[i] + h3[i];
+ 	}
+ 
+ 	if (out_inv) {
+@@ -587,7 +603,7 @@
+ 
+ static void finder_scan(struct quirc *q, unsigned int y)
+ {
+-	quirc_pixel_t *row = q->pixels + (size_t)y * (size_t)q->w;
++	const quirc_pixel_t *row = q->pixels + (size_t)y * (size_t)q->w;
+ 	unsigned int w = (unsigned int)q->w;
+ 	unsigned int x = 0;
+ 	unsigned int pb0 = 0, pb1 = 0, pb2 = 0, pb3 = 0, pb4 = 0;
+@@ -596,74 +612,100 @@
+ 	if (w == 0)
+ 		return;
+ 
+-	while (x < w) {
+-		unsigned int start = x;
+-		if (!row[x]) {
+-			x++;
++	/* If row starts with white, scan initial white run */
++	if (!row[0]) {
++		x = 1;
+ #if QUIRC_PIXEL_ALIAS_IMAGE && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+-			while (x + 8 <= w) {
+-				uint64_t v;
+-				memcpy(&v, row + x, 8);
+-				if (v != 0ULL) {
+-					x += (unsigned int)(__builtin_ctzll(v) >> 3);
+-					goto white_done;
+-				}
+-				x += 8;
++		while (x + 8 <= w) {
++			uint64_t v;
++			memcpy(&v, row + x, 8);
++			if (v != 0ULL) {
++				x += (unsigned int)(__builtin_ctzll(v) >> 3);
++				goto init_white_done;
+ 			}
++			x += 8;
++		}
+ #endif
+-			while (x < w && !row[x])
+-				x++;
++		while (x < w && !row[x])
++			x++;
+ #if QUIRC_PIXEL_ALIAS_IMAGE && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+-white_done:
++init_white_done:
+ #endif
+-			if (x < w) {
+-				pb0 = pb1; pb1 = pb2; pb2 = pb3; pb3 = pb4; pb4 = x - start;
+-				run_count++;
+-			}
+-		} else {
+-			x++;
++		if (x >= w)
++			return;
++		pb4 = x;
++		run_count = 1;
++	}
++
++	/* Strictly alternating: non-zero (black/region) run, then zero (white) run */
++	for (;;) {
++		/* --- Black / region run (row[x] != 0 guaranteed) --- */
++		unsigned int start = x;
++		x++;
+ #if QUIRC_PIXEL_ALIAS_IMAGE && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+-			while (x + 8 <= w) {
+-				uint64_t v;
+-				memcpy(&v, row + x, 8);
+-				if (v != 0x0101010101010101ULL) {
+-					/* Fast path: if all remaining bytes are 0 or 1, xor gives first 0 byte */
+-					if ((v & ~0x0101010101010101ULL) == 0ULL) {
+-						x += (unsigned int)(__builtin_ctzll(v ^ 0x0101010101010101ULL) >> 3);
+-						goto black_done;
+-					}
+-					break;
+-				}
+-				x += 8;
++		while (x + 8 <= w) {
++			uint64_t v;
++			memcpy(&v, row + x, 8);
++			uint64_t z = (v - 0x0101010101010101ULL) & ~v & 0x8080808080808080ULL;
++			if (z != 0ULL) {
++				x += (unsigned int)(__builtin_ctzll(z) >> 3);
++				goto black_done;
+ 			}
++			x += 8;
++		}
+ #endif
+-			while (x < w && row[x])
+-				x++;
++		while (x < w && row[x])
++			x++;
+ #if QUIRC_PIXEL_ALIAS_IMAGE && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+ black_done:
+ #endif
+-			if (x < w) {
+-				pb0 = pb1; pb1 = pb2; pb2 = pb3; pb3 = pb4; pb4 = x - start;
+-				run_count++;
+-
+-				if (run_count >= 5) {
+-					unsigned int avg = (pb0 + pb1 + pb3 + pb4) * 4U;
+-					unsigned int err = (avg * 3U) >> 2;
+-					unsigned int p2 = pb2 * 16U;
+-					if (p2 >= 3U * avg - err && p2 <= 3U * avg + err) {
+-						unsigned int lo = avg - err;
+-						unsigned int hi = avg + err;
+-						if (pb0 * 16U >= lo && pb0 * 16U <= hi &&
+-						    pb1 * 16U >= lo && pb1 * 16U <= hi &&
+-						    pb3 * 16U >= lo && pb3 * 16U <= hi &&
+-						    pb4 * 16U >= lo && pb4 * 16U <= hi) {
+-							unsigned int pb[5] = {pb0, pb1, pb2, pb3, pb4};
+-							test_capstone(q, x, y, pb);
+-						}
+-					}
++		if (x >= w)
++			break;
++
++		pb0 = pb1; pb1 = pb2; pb2 = pb3; pb3 = pb4; pb4 = x - start;
++		run_count++;
++
++		if (run_count >= 5) {
++			unsigned int avg = (pb0 + pb1 + pb3 + pb4) * 4U;
++			unsigned int err = (avg * 3U) >> 2;
++			unsigned int p2 = pb2 * 16U;
++			if (p2 >= 3U * avg - err && p2 <= 3U * avg + err) {
++				unsigned int lo = avg - err;
++				unsigned int hi = avg + err;
++				if (pb0 * 16U >= lo && pb0 * 16U <= hi &&
++				    pb1 * 16U >= lo && pb1 * 16U <= hi &&
++				    pb3 * 16U >= lo && pb3 * 16U <= hi &&
++				    pb4 * 16U >= lo && pb4 * 16U <= hi) {
++					unsigned int pb[5] = {pb0, pb1, pb2, pb3, pb4};
++					test_capstone(q, x, y, pb);
+ 				}
+ 			}
+ 		}
++
++		/* --- White run (row[x] == 0 guaranteed) --- */
++		start = x;
++		x++;
++#if QUIRC_PIXEL_ALIAS_IMAGE && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
++		while (x + 8 <= w) {
++			uint64_t v;
++			memcpy(&v, row + x, 8);
++			if (v != 0ULL) {
++				x += (unsigned int)(__builtin_ctzll(v) >> 3);
++				goto white_done;
++			}
++			x += 8;
++		}
++#endif
++		while (x < w && !row[x])
++			x++;
++#if QUIRC_PIXEL_ALIAS_IMAGE && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
++white_done:
++#endif
++		if (x >= w)
++			break;
++
++		pb0 = pb1; pb1 = pb2; pb2 = pb3; pb3 = pb4; pb4 = x - start;
++		run_count++;
+ 	}
+ }
+ 
+@@ -793,25 +835,42 @@
+ 
+ static int fitness_cell(const struct quirc *q, int index, int x, int y)
+ {
+-	const struct quirc_grid *qr = &q->grids[index];
++	const quirc_float_t *c = q->grids[index].c;
++	const quirc_pixel_t *pixels = q->pixels;
++	const int w = q->w;
++	const int h = q->h;
++	const quirc_float_t u0 = (quirc_float_t)x + 0.3;
++	const quirc_float_t v0 = (quirc_float_t)y + 0.3;
++	const quirc_float_t du_x = c[0] * 0.2, dv_x = c[1] * 0.2;
++	const quirc_float_t du_y = c[3] * 0.2, dv_y = c[4] * 0.2;
++	const quirc_float_t du_d = c[6] * 0.2, dv_d = c[7] * 0.2;
++	quirc_float_t vx = c[0] * u0 + c[1] * v0 + c[2];
++	quirc_float_t vy = c[3] * u0 + c[4] * v0 + c[5];
++	quirc_float_t vd = c[6] * u0 + c[7] * v0 + 1.0;
+ 	int score = 0;
+-	int u, v;
+ 
+-	for (v = 0; v < 3; v++)
+-		for (u = 0; u < 3; u++) {
+-			static const quirc_float_t offsets[] = {0.3, 0.5, 0.7};
+-			struct quirc_point p;
+-
+-			perspective_map(qr->c, x + offsets[u],
+-					       y + offsets[v], &p);
+-			if (p.y < 0 || p.y >= q->h || p.x < 0 || p.x >= q->w)
+-				continue;
+-
+-			if (q->pixels[p.y * q->w + p.x])
+-				score++;
+-			else
+-				score--;
++	for (int v = 0; v < 3; v++) {
++		quirc_float_t ux = vx;
++		quirc_float_t uy = vy;
++		quirc_float_t ud = vd;
++		for (int u = 0; u < 3; u++) {
++			quirc_float_t inv = 1.0 / ud;
++			quirc_float_t fx = ux * inv;
++			quirc_float_t fy = uy * inv;
++			if (fx >= -0.5 && fx < (quirc_float_t)w - 0.5 &&
++			    fy >= -0.5 && fy < (quirc_float_t)h - 0.5) {
++				int px = (int)(fx + 0.5);
++				int py = (int)(fy + 0.5);
++				score += pixels[(size_t)py * (size_t)w + (size_t)px] ? 1 : -1;
++			}
++			ux += du_x;
++			uy += du_y;
++			ud += du_d;
+ 		}
++		vx += dv_x;
++		vy += dv_y;
++		vd += dv_d;
++	}
+ 
+ 	return score;
+ }
+@@ -909,25 +968,23 @@
+ 		adjustments[i] = qr->c[i] * 0.02;
+ 
+ 	for (pass = 0; pass < 5; pass++) {
+-		for (i = 0; i < 16; i++) {
+-			int j = i >> 1;
+-			int test;
++		for (int j = 0; j < 8; j++) {
+ 			quirc_float_t old = qr->c[j];
+ 			quirc_float_t step = adjustments[j];
+-			quirc_float_t new;
+-
+-			if (i & 1)
+-				new = old + step;
+-			else
+-				new = old - step;
++			int test;
+ 
+-			qr->c[j] = new;
++			qr->c[j] = old - step;
+ 			test = fitness_all(q, index);
+-
+-			if (test > best)
++			if (test > best) {
+ 				best = test;
+-			else
+-				qr->c[j] = old;
++			} else {
++				qr->c[j] = old + step;
++				test = fitness_all(q, index);
++				if (test > best)
++					best = test;
++				else
++					qr->c[j] = old;
++			}
+ 		}
+ 
+ 		for (i = 0; i < 8; i++)

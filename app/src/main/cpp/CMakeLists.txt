@@ -98,6 +98,7 @@ include_directories(${libarchive_SOURCE_DIR}/libarchive)
 set(QUIRC_PATCH
         ${CMAKE_CURRENT_LIST_DIR}/0001-quirc-binarized-and-inv-otsu.patch
         ${CMAKE_CURRENT_LIST_DIR}/0002-quirc-squareness-sparse.patch
+        ${CMAKE_CURRENT_LIST_DIR}/0003-quirc-hotpath-speedups.patch
 )
 FetchContent_Declare(
         quirc

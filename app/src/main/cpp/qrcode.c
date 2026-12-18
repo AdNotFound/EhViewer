@@ -146,25 +146,62 @@ static uint8_t *build_half_luma(
     }
 
     if (format == ANDROID_BITMAP_FORMAT_RGBA_8888) {
-        for (int y = 0; y < sh; y++) {
-            int sy0 = y * 2;
-            if (sy0 >= height) sy0 = height - 1;
-            int sy1 = (sy0 + 1 < height) ? (sy0 + 1) : sy0;
-            const uint8_t *r0 = src + (size_t)sy0 * stride;
-            const uint8_t *r1 = src + (size_t)sy1 * stride;
-            uint8_t *dst = half + (size_t)y * (size_t)sw;
-            for (int x = 0; x < sw; x++) {
-                int sx0 = x * 2;
-                if (sx0 >= width) sx0 = width - 1;
-                int sx1 = (sx0 + 1 < width) ? (sx0 + 1) : sx0;
-                const uint8_t *p00 = r0 + (size_t)sx0 * 4U;
-                const uint8_t *p01 = r0 + (size_t)sx1 * 4U;
-                const uint8_t *p10 = r1 + (size_t)sx0 * 4U;
-                const uint8_t *p11 = r1 + (size_t)sx1 * 4U;
-                uint32_t sr = (uint32_t)p00[0] + p01[0] + p10[0] + p11[0];
-                uint32_t sg = (uint32_t)p00[1] + p01[1] + p10[1] + p11[1];
-                uint32_t sb = (uint32_t)p00[2] + p01[2] + p10[2] + p11[2];
-                dst[x] = (uint8_t)((77U * sr + 150U * sg + 29U * sb + 512U) >> 10);
+        if (width >= 2 && height >= 2) {
+#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+            if ((((uintptr_t)src | stride) & 3U) == 0U) {
+                for (int y = 0; y < sh; y++) {
+                    const uint32_t * restrict u0 = (const uint32_t *)(src + (size_t)(y * 2) * stride);
+                    const uint32_t * restrict u1 = (const uint32_t *)(src + (size_t)(y * 2 + 1) * stride);
+                    uint8_t * restrict dst = half + (size_t)y * (size_t)sw;
+                    for (int x = 0; x < sw; x++) {
+                        uint32_t a = u0[x * 2];
+                        uint32_t b = u0[x * 2 + 1];
+                        uint32_t c = u1[x * 2];
+                        uint32_t d = u1[x * 2 + 1];
+                        uint32_t sr = (a & 0xFFU) + (b & 0xFFU) + (c & 0xFFU) + (d & 0xFFU);
+                        uint32_t sg = ((a >> 8) & 0xFFU) + ((b >> 8) & 0xFFU) + ((c >> 8) & 0xFFU) + ((d >> 8) & 0xFFU);
+                        uint32_t sb = ((a >> 16) & 0xFFU) + ((b >> 16) & 0xFFU) + ((c >> 16) & 0xFFU) + ((d >> 16) & 0xFFU);
+                        dst[x] = (uint8_t)((77U * sr + 150U * sg + 29U * sb + 512U) >> 10);
+                    }
+                }
+            } else
+#endif
+            {
+                for (int y = 0; y < sh; y++) {
+                    const uint8_t * restrict r0 = src + (size_t)(y * 2) * stride;
+                    const uint8_t * restrict r1 = r0 + stride;
+                    uint8_t * restrict dst = half + (size_t)y * (size_t)sw;
+                    for (int x = 0; x < sw; x++) {
+                        const uint8_t *p0 = r0 + (size_t)x * 8U;
+                        const uint8_t *p1 = r1 + (size_t)x * 8U;
+                        uint32_t sr = (uint32_t)p0[0] + p0[4] + p1[0] + p1[4];
+                        uint32_t sg = (uint32_t)p0[1] + p0[5] + p1[1] + p1[5];
+                        uint32_t sb = (uint32_t)p0[2] + p0[6] + p1[2] + p1[6];
+                        dst[x] = (uint8_t)((77U * sr + 150U * sg + 29U * sb + 512U) >> 10);
+                    }
+                }
+            }
+        } else {
+            for (int y = 0; y < sh; y++) {
+                int sy0 = y * 2;
+                if (sy0 >= height) sy0 = height - 1;
+                int sy1 = (sy0 + 1 < height) ? (sy0 + 1) : sy0;
+                const uint8_t *r0 = src + (size_t)sy0 * stride;
+                const uint8_t *r1 = src + (size_t)sy1 * stride;
+                uint8_t *dst = half + (size_t)y * (size_t)sw;
+                for (int x = 0; x < sw; x++) {
+                    int sx0 = x * 2;
+                    if (sx0 >= width) sx0 = width - 1;
+                    int sx1 = (sx0 + 1 < width) ? (sx0 + 1) : sx0;
+                    const uint8_t *p00 = r0 + (size_t)sx0 * 4U;
+                    const uint8_t *p01 = r0 + (size_t)sx1 * 4U;
+                    const uint8_t *p10 = r1 + (size_t)sx0 * 4U;
+                    const uint8_t *p11 = r1 + (size_t)sx1 * 4U;
+                    uint32_t sr = (uint32_t)p00[0] + p01[0] + p10[0] + p11[0];
+                    uint32_t sg = (uint32_t)p00[1] + p01[1] + p10[1] + p11[1];
+                    uint32_t sb = (uint32_t)p00[2] + p01[2] + p10[2] + p11[2];
+                    dst[x] = (uint8_t)((77U * sr + 150U * sg + 29U * sb + 512U) >> 10);
+                }
             }
         }
     } else if (format == ANDROID_BITMAP_FORMAT_RGB_565) {
@@ -218,15 +255,26 @@ static uint8_t *build_luma(
     uint8_t max_y = 0;
 
     if (format == ANDROID_BITMAP_FORMAT_RGBA_8888) {
-        for (int y = 0; y < height; y++) {
-            const uint8_t *row = src + (size_t)y * stride;
-            uint8_t *dst_y = luma + (size_t)y * (size_t)width;
-            for (int x = 0; x < width; x++) {
-                const uint8_t *p = row + (size_t)x * 4U;
-                uint8_t yv = (uint8_t)((77U * p[0] + 150U * p[1] + 29U * p[2]) >> 8);
-                dst_y[x] = yv;
-                if (yv < min_y) min_y = yv;
-                if (yv > max_y) max_y = yv;
+        if (out_min_y && out_max_y) {
+            for (int y = 0; y < height; y++) {
+                const uint8_t * restrict row = src + (size_t)y * stride;
+                uint8_t * restrict dst_y = luma + (size_t)y * (size_t)width;
+                for (int x = 0; x < width; x++) {
+                    const uint8_t *p = row + (size_t)x * 4U;
+                    uint8_t yv = (uint8_t)((77U * p[0] + 150U * p[1] + 29U * p[2]) >> 8);
+                    dst_y[x] = yv;
+                    if (yv < min_y) min_y = yv;
+                    if (yv > max_y) max_y = yv;
+                }
+            }
+        } else {
+            for (int y = 0; y < height; y++) {
+                const uint8_t * restrict row = src + (size_t)y * stride;
+                uint8_t * restrict dst_y = luma + (size_t)y * (size_t)width;
+                for (int x = 0; x < width; x++) {
+                    const uint8_t *p = row + (size_t)x * 4U;
+                    dst_y[x] = (uint8_t)((77U * p[0] + 150U * p[1] + 29U * p[2]) >> 8);
+                }
             }
         }
     } else if (format == ANDROID_BITMAP_FORMAT_RGB_565) {
@@ -249,8 +297,8 @@ static uint8_t *build_luma(
         return NULL;
     }
 
-    *out_min_y = min_y;
-    *out_max_y = max_y;
+    if (out_min_y) *out_min_y = min_y;
+    if (out_max_y) *out_max_y = max_y;
     return luma;
 }
 
@@ -311,58 +359,6 @@ static int scan_min_rgb_lazy(
     return check_qr(qr, width, height);
 }
 
-static uint8_t *build_half_from_gray(const uint8_t *base_gray, int width, int height, int sw, int sh) {
-    if ((size_t)sw > SIZE_MAX / (size_t)sh) return NULL;
-    uint8_t *half = (uint8_t *)malloc((size_t)sw * (size_t)sh);
-    if (!half) return NULL;
-    for (int y = 0; y < sh; y++) {
-        int sy0 = y * 2;
-        if (sy0 >= height) sy0 = height - 1;
-        int sy1 = (sy0 + 1 < height) ? (sy0 + 1) : sy0;
-        const uint8_t *row0 = base_gray + (size_t)sy0 * (size_t)width;
-        const uint8_t *row1 = base_gray + (size_t)sy1 * (size_t)width;
-        uint8_t *dst_row = half + (size_t)y * (size_t)sw;
-        for (int x = 0; x < sw; x++) {
-            int sx0 = x * 2;
-            if (sx0 >= width) sx0 = width - 1;
-            int sx1 = (sx0 + 1 < width) ? (sx0 + 1) : sx0;
-            dst_row[x] = (uint8_t)(((unsigned int)row0[sx0] + row0[sx1] + row1[sx0] + row1[sx1] + 2U) >> 2);
-        }
-    }
-    return half;
-}
-
-static void fill_gray_half_box(struct quirc *qr, const uint8_t *base_gray, int width, int height, int invert) {
-    int w, h;
-    uint8_t *gray = quirc_begin(qr, &w, &h);
-
-    for (int y = 0; y < h; y++) {
-        int sy0 = y * 2;
-        if (sy0 >= height) sy0 = height - 1;
-        int sy1 = (sy0 + 1 < height) ? (sy0 + 1) : sy0;
-        const uint8_t *row0 = base_gray + (size_t)sy0 * (size_t)width;
-        const uint8_t *row1 = base_gray + (size_t)sy1 * (size_t)width;
-        uint8_t *dst_row = gray + (size_t)y * (size_t)w;
-        if (!invert) {
-            for (int x = 0; x < w; x++) {
-                int sx0 = x * 2;
-                if (sx0 >= width) sx0 = width - 1;
-                int sx1 = (sx0 + 1 < width) ? (sx0 + 1) : sx0;
-                dst_row[x] = (uint8_t)(((unsigned int)row0[sx0] + row0[sx1] + row1[sx0] + row1[sx1] + 2U) >> 2);
-            }
-        } else {
-            for (int x = 0; x < w; x++) {
-                int sx0 = x * 2;
-                if (sx0 >= width) sx0 = width - 1;
-                int sx1 = (sx0 + 1 < width) ? (sx0 + 1) : sx0;
-                uint8_t val = (uint8_t)(((unsigned int)row0[sx0] + row0[sx1] + row1[sx0] + row1[sx1] + 2U) >> 2);
-                dst_row[x] = (uint8_t)(255U - val);
-            }
-        }
-    }
-    quirc_end(qr);
-}
-
 static uint8_t scan_buf_otsu_and_get_inv_th(struct quirc *qr, const uint8_t *buf, size_t total) {
     int w, h;
     uint8_t *gray = quirc_begin(qr, &w, &h);
@@ -381,6 +377,199 @@ static void scan_buf_inverted_th(struct quirc *qr, const uint8_t * restrict buf,
         gray[i] = (uint8_t)(buf[i] > cutoff);
     }
     quirc_end_binarized(qr);
+}
+
+static void fill_gray_half_box(struct quirc *qr, const uint8_t * restrict base_gray, int width, int height) {
+    int w, h;
+    uint8_t * restrict gray = quirc_begin(qr, &w, &h);
+
+    if (width >= 2 && height >= 2) {
+        for (int y = 0; y < h; y++) {
+            const uint8_t * restrict row0 = base_gray + (size_t)(y * 2) * (size_t)width;
+            const uint8_t * restrict row1 = row0 + (size_t)width;
+            uint8_t * restrict dst_row = gray + (size_t)y * (size_t)w;
+            for (int x = 0; x < w; x++) {
+                size_t sx = (size_t)x * 2U;
+                dst_row[x] = (uint8_t)(((unsigned int)row0[sx] + row0[sx + 1] + row1[sx] + row1[sx + 1] + 2U) >> 2);
+            }
+        }
+    } else {
+        for (int y = 0; y < h; y++) {
+            int sy0 = y * 2;
+            if (sy0 >= height) sy0 = height - 1;
+            int sy1 = (sy0 + 1 < height) ? (sy0 + 1) : sy0;
+            const uint8_t *row0 = base_gray + (size_t)sy0 * (size_t)width;
+            const uint8_t *row1 = base_gray + (size_t)sy1 * (size_t)width;
+            uint8_t *dst_row = gray + (size_t)y * (size_t)w;
+            for (int x = 0; x < w; x++) {
+                int sx0 = x * 2;
+                if (sx0 >= width) sx0 = width - 1;
+                int sx1 = (sx0 + 1 < width) ? (sx0 + 1) : sx0;
+                dst_row[x] = (uint8_t)(((unsigned int)row0[sx0] + row0[sx1] + row1[sx0] + row1[sx1] + 2U) >> 2);
+            }
+        }
+    }
+    quirc_end(qr);
+}
+
+/*
+ * Pure-C 8x8 block local adaptive binarizer (ZXing HybridBinarizer style).
+ * Computes per-8x8-block black points with flat-region smoothing and 5x5 block
+ * neighborhood averaging. Runs normal (<= th) pass and optionally reuses the
+ * same threshold grid for inverted (> th) pass. Falls back to global Otsu if
+ * the image is smaller than 40x40 or allocation fails.
+ */
+static int scan_buf_local_avg_ex(
+    struct quirc *qr,
+    const uint8_t * restrict gray,
+    int w,
+    int h,
+    int try_invert
+) {
+    if (w < 40 || h < 40) {
+        size_t count = (size_t)w * (size_t)h;
+        uint8_t inv_th = scan_buf_otsu_and_get_inv_th(qr, gray, count);
+        if (check_qr(qr, w, h)) return 1;
+        if (!try_invert) return 0;
+        scan_buf_inverted_th(qr, gray, count, inv_th);
+        return check_qr(qr, w, h);
+    }
+
+    int bw = (w + 7) >> 3;
+    int bh = (h + 7) >> 3;
+    size_t bcount = (size_t)bw * (size_t)bh;
+    uint8_t *bp = (uint8_t *)malloc(bcount);
+    uint8_t *th_grid = (uint8_t *)malloc(bcount);
+    if (!bp || !th_grid) {
+        free(bp);
+        free(th_grid);
+        size_t count = (size_t)w * (size_t)h;
+        uint8_t inv_th = scan_buf_otsu_and_get_inv_th(qr, gray, count);
+        if (check_qr(qr, w, h)) return 1;
+        if (!try_invert) return 0;
+        scan_buf_inverted_th(qr, gray, count, inv_th);
+        return check_qr(qr, w, h);
+    }
+
+    int max_x = w - 8;
+    int max_y = h - 8;
+    for (int by = 0; by < bh; by++) {
+        int y0 = by << 3;
+        if (y0 > max_y) y0 = max_y;
+        uint8_t *bp_row = bp + (size_t)by * (size_t)bw;
+        for (int bx = 0; bx < bw; bx++) {
+            int x0 = bx << 3;
+            if (x0 > max_x) x0 = max_x;
+            uint32_t sum = 0;
+            uint8_t mn = 255, mx = 0;
+            for (int dy = 0; dy < 8; dy++) {
+                const uint8_t *row = gray + (size_t)(y0 + dy) * (size_t)w + x0;
+                for (int dx = 0; dx < 8; dx++) {
+                    uint8_t v = row[dx];
+                    sum += v;
+                    if (v < mn) mn = v;
+                    if (v > mx) mx = v;
+                }
+            }
+            uint32_t avg = sum >> 6;
+            if ((uint32_t)(mx - mn) <= 24U) {
+                avg = (uint32_t)mn >> 1;
+                if (by > 0 && bx > 0) {
+                    uint32_t nb = ((uint32_t)bp[(size_t)(by - 1) * (size_t)bw + bx] +
+                                   2U * (uint32_t)bp_row[bx - 1] +
+                                   (uint32_t)bp[(size_t)(by - 1) * (size_t)bw + bx - 1]) >> 2;
+                    if ((uint32_t)mn < nb) {
+                        avg = nb;
+                    }
+                }
+            }
+            bp_row[bx] = (uint8_t)avg;
+        }
+    }
+
+    for (int by = 0; by < bh; by++) {
+        int cy = by < 2 ? 2 : (by > bh - 3 ? bh - 3 : by);
+        uint8_t *trow = th_grid + (size_t)by * (size_t)bw;
+        for (int bx = 0; bx < bw; bx++) {
+            int cx = bx < 2 ? 2 : (bx > bw - 3 ? bw - 3 : bx);
+            uint32_t tsum = 0;
+            for (int oy = -2; oy <= 2; oy++) {
+                const uint8_t *br = bp + (size_t)(cy + oy) * (size_t)bw + (cx - 2);
+                tsum += br[0] + br[1] + br[2] + br[3] + br[4];
+            }
+            trow[bx] = (uint8_t)((tsum * 5243U) >> 17);
+        }
+    }
+    free(bp);
+
+    /* Pass 1: normal (dark <= th) */
+    uint8_t * restrict dst = quirc_begin(qr, NULL, NULL);
+    for (int by = 0; by < bh; by++) {
+        int y0 = by << 3;
+        int y1 = y0 + 8;
+        if (y1 > h) y1 = h;
+        const uint8_t *trow = th_grid + (size_t)by * (size_t)bw;
+        for (int y = y0; y < y1; y++) {
+            const uint8_t * restrict sr = gray + (size_t)y * (size_t)w;
+            uint8_t * restrict dr = dst + (size_t)y * (size_t)w;
+            int full_bw = w >> 3;
+            for (int bx = 0; bx < full_bw; bx++) {
+                uint8_t th = trow[bx];
+                const uint8_t * restrict s8 = sr + (bx << 3);
+                uint8_t * restrict d8 = dr + (bx << 3);
+                for (int dx = 0; dx < 8; dx++) {
+                    d8[dx] = (uint8_t)(s8[dx] <= th);
+                }
+            }
+            if ((full_bw << 3) < w) {
+                uint8_t th = trow[full_bw];
+                for (int x = full_bw << 3; x < w; x++) {
+                    dr[x] = (uint8_t)(sr[x] <= th);
+                }
+            }
+        }
+    }
+    quirc_end_binarized(qr);
+    if (check_qr(qr, w, h)) {
+        free(th_grid);
+        return 1;
+    }
+
+    if (!try_invert) {
+        free(th_grid);
+        return 0;
+    }
+
+    /* Pass 2: inverted (bright > th) reusing th_grid */
+    dst = quirc_begin(qr, NULL, NULL);
+    for (int by = 0; by < bh; by++) {
+        int y0 = by << 3;
+        int y1 = y0 + 8;
+        if (y1 > h) y1 = h;
+        const uint8_t *trow = th_grid + (size_t)by * (size_t)bw;
+        for (int y = y0; y < y1; y++) {
+            const uint8_t * restrict sr = gray + (size_t)y * (size_t)w;
+            uint8_t * restrict dr = dst + (size_t)y * (size_t)w;
+            int full_bw = w >> 3;
+            for (int bx = 0; bx < full_bw; bx++) {
+                uint8_t th = trow[bx];
+                const uint8_t * restrict s8 = sr + (bx << 3);
+                uint8_t * restrict d8 = dr + (bx << 3);
+                for (int dx = 0; dx < 8; dx++) {
+                    d8[dx] = (uint8_t)(s8[dx] > th);
+                }
+            }
+            if ((full_bw << 3) < w) {
+                uint8_t th = trow[full_bw];
+                for (int x = full_bw << 3; x < w; x++) {
+                    dr[x] = (uint8_t)(sr[x] > th);
+                }
+            }
+        }
+    }
+    free(th_grid);
+    quirc_end_binarized(qr);
+    return check_qr(qr, w, h);
 }
 
 static void scan_buf_fixed_th(struct quirc *qr, const uint8_t * restrict buf, size_t total, uint8_t th) {
@@ -505,7 +694,7 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
 
     uint8_t min_y = 255, max_y = 0;
     uint8_t *base_gray = build_luma(
-        (const uint8_t *)pixels, width, height, stride, info.format, &min_y, &max_y);
+        (const uint8_t *)pixels, width, height, stride, info.format, is_small ? &min_y : NULL, is_small ? &max_y : NULL);
     AndroidBitmap_unlockPixels(env, bitmap);
     if (!base_gray) {
         return JNI_FALSE;
@@ -520,19 +709,19 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
     jboolean found = JNI_FALSE;
 
     if (is_small) {
-        /* 1.0x passes grouped before 2.0x resize */
+        /* 1.0x local adaptive (normal + inverted) + min_rgb before 2.0x resize */
         if (quirc_resize(qr, width, height) >= 0) {
-            uint8_t inv_th1 = scan_buf_otsu_and_get_inv_th(qr, base_gray, pixel_count);
-            if (check_qr(qr, width, height)) { found = JNI_TRUE; goto cleanup; }
-            scan_buf_inverted_th(qr, base_gray, pixel_count, inv_th1);
-            if (check_qr(qr, width, height)) { found = JNI_TRUE; goto cleanup; }
+            if (scan_buf_local_avg_ex(qr, base_gray, width, height, 1)) {
+                found = JNI_TRUE;
+                goto cleanup;
+            }
             if (scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format)) {
                 found = JNI_TRUE;
                 goto cleanup;
             }
         }
 
-        /* 2.0x midpoint bilinear upscale + cached buffer reuse */
+        /* 2.0x midpoint bilinear upscale: local adaptive (normal only) + fixed thresholds */
         if (width <= INT_MAX / 2 && height <= INT_MAX / 2 &&
             quirc_resize(qr, width * 2, height * 2) >= 0) {
             static const uint8_t ths[] = {50, 85, 115, 145, 170};
@@ -540,10 +729,7 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
             uint8_t *up2x = (uint8_t *)malloc(total2x);
             if (up2x) {
                 build_2x_midpoint(base_gray, width, height, up2x);
-                uint8_t inv_th2 = scan_buf_otsu_and_get_inv_th(qr, up2x, total2x);
-                if (check_qr(qr, width * 2, height * 2)) { free(up2x); found = JNI_TRUE; goto cleanup; }
-                scan_buf_inverted_th(qr, up2x, total2x, inv_th2);
-                if (check_qr(qr, width * 2, height * 2)) { free(up2x); found = JNI_TRUE; goto cleanup; }
+                if (scan_buf_local_avg_ex(qr, up2x, width * 2, height * 2, 0)) { free(up2x); found = JNI_TRUE; goto cleanup; }
                 for (size_t t = 0; t < sizeof(ths) / sizeof(ths[0]); t++) {
                     if (min_y >= ths[t] || max_y < ths[t]) continue;
                     scan_buf_fixed_th(qr, up2x, total2x, ths[t]);
@@ -551,10 +737,6 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
                 }
                 free(up2x);
             } else {
-                fill_gray_2x_stream(qr, base_gray, width, height, 0, -1);
-                if (check_qr(qr, width * 2, height * 2)) { found = JNI_TRUE; goto cleanup; }
-                fill_gray_2x_stream(qr, base_gray, width, height, 1, -1);
-                if (check_qr(qr, width * 2, height * 2)) { found = JNI_TRUE; goto cleanup; }
                 for (size_t t = 0; t < sizeof(ths) / sizeof(ths[0]); t++) {
                     if (min_y >= ths[t] || max_y < ths[t]) continue;
                     fill_gray_2x_stream(qr, base_gray, width, height, 0, (int)ths[t]);
@@ -569,27 +751,15 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
         if (sw < 1) sw = 1;
         if (sh < 1) sh = 1;
         if (quirc_resize(qr, sw, sh) >= 0) {
-            uint8_t *half_gray = build_half_from_gray(base_gray, width, height, sw, sh);
-            if (half_gray) {
-                size_t half_count = (size_t)sw * (size_t)sh;
-                uint8_t inv_th_h = scan_buf_otsu_and_get_inv_th(qr, half_gray, half_count);
-                if (check_qr(qr, sw, sh)) { free(half_gray); found = JNI_TRUE; goto cleanup; }
-                scan_buf_inverted_th(qr, half_gray, half_count, inv_th_h);
-                free(half_gray);
-                if (check_qr(qr, sw, sh)) { found = JNI_TRUE; goto cleanup; }
-            } else {
-                fill_gray_half_box(qr, base_gray, width, height, 0);
-                if (check_qr(qr, sw, sh)) { found = JNI_TRUE; goto cleanup; }
-                fill_gray_half_box(qr, base_gray, width, height, 1);
-                if (check_qr(qr, sw, sh)) { found = JNI_TRUE; goto cleanup; }
-            }
+            fill_gray_half_box(qr, base_gray, width, height);
+            if (check_qr(qr, sw, sh)) { found = JNI_TRUE; goto cleanup; }
         }
 
         if (quirc_resize(qr, width, height) >= 0) {
-            uint8_t inv_th1 = scan_buf_otsu_and_get_inv_th(qr, base_gray, pixel_count);
-            if (check_qr(qr, width, height)) { found = JNI_TRUE; goto cleanup; }
-            scan_buf_inverted_th(qr, base_gray, pixel_count, inv_th1);
-            if (check_qr(qr, width, height)) { found = JNI_TRUE; goto cleanup; }
+            if (scan_buf_local_avg_ex(qr, base_gray, width, height, 1)) {
+                found = JNI_TRUE;
+                goto cleanup;
+            }
             if (scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format)) {
                 found = JNI_TRUE;
                 goto cleanup;
