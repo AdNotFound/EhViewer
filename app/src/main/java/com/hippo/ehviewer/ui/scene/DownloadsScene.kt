@@ -54,7 +54,6 @@ import com.hippo.easyrecyclerview.FastScroller.OnDragHandlerListener
 import com.hippo.easyrecyclerview.HandlerDrawable
 import com.hippo.easyrecyclerview.LinearDividerItemDecoration
 import com.hippo.easyrecyclerview.MarginItemDecoration
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhUtils
@@ -69,7 +68,6 @@ import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.ehviewer.widget.SimpleRatingView
 import com.hippo.scene.Announcer
-import com.hippo.unifile.UniFile
 import com.hippo.util.launchIO
 import com.hippo.util.launchNonCancellable
 import com.hippo.util.launchUI
@@ -317,6 +315,8 @@ class DownloadsScene :
     }
 
     override fun onDestroyView() {
+        DownloadManager.commitDownloadOrder()
+        DownloadManager.commitLabelOrder()
         super.onDestroyView()
         if (null != mRecyclerView) {
             mRecyclerView!!.stopScroll()
@@ -595,12 +595,7 @@ class DownloadsScene :
                 // Pin to top
                 1 -> {
                     val pinList = downloadInfoList!!.reversed()
-                    val nowTimeStamp = System.currentTimeMillis()
-                    for (i in pinList.indices) {
-                        pinList[i].time = nowTimeStamp + i
-                        // DB Actions
-                        EhDB.putDownloadInfo(pinList[i])
-                    }
+                    DownloadManager.pinDownloads(pinList)
                     recyclerView.outOfCustomChoiceMode()
                     updateForLabel()
                 }
@@ -954,20 +949,22 @@ class DownloadsScene :
                 mRecyclerView!!.outOfCustomChoiceMode()
             }
 
+            // Resolve download directories before removing dirnames
+            val checked = mBuilder.isChecked
+            val files = if (checked) {
+                Array(mDownloadInfoList.size) { i ->
+                    SpiderDen.getGalleryDownloadDir(mDownloadInfoList[i].gid)
+                }
+            } else {
+                null
+            }
+
             // Delete
             // DownloadManager Actions
-            DownloadManager.deleteRangeDownload(mGidList)
+            DownloadManager.deleteRangeDownload(mGidList, removeDirname = checked)
 
             // Delete image files
-            val checked = mBuilder.isChecked
-            if (checked) {
-                val files = arrayOfNulls<UniFile>(mDownloadInfoList.size)
-                for ((i, info) in mDownloadInfoList.withIndex()) {
-                    // Put file
-                    files[i] = SpiderDen.getGalleryDownloadDir(info.gid)
-                    // DB Actions
-                    DownloadManager.removeDownloadDirname(info.gid)
-                }
+            if (files != null) {
                 // Other Actions
                 lifecycleScope.launchIO {
                     runCatching {
@@ -1316,21 +1313,33 @@ class DownloadsScene :
                 return false
             }
             // DownloadManager Actions
-            DownloadManager.moveLabel(fromPosition - LABEL_OFFSET, toPosition - LABEL_OFFSET)
+            DownloadManager.moveLabel(
+                fromPosition - LABEL_OFFSET,
+                toPosition - LABEL_OFFSET,
+                persist = false,
+            )
             val item = mLabels.removeAt(fromPosition)
             mLabels.add(toPosition, item)
             mLabelAdapter?.notifyItemMoved(fromPosition, toPosition)
             return true
         }
 
+        override fun clearView(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder,
+        ) {
+            super.clearView(recyclerView, viewHolder)
+            DownloadManager.commitLabelOrder()
+        }
+
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
     }
 
-    private fun moveDownloadItem(fromPosition: Int, toPosition: Int) {
+    private fun moveDownloadItem(fromPosition: Int, toPosition: Int, persist: Boolean = true) {
         when (mLabel) {
-            null -> DownloadManager.moveDownload(fromPosition, toPosition)
-            getString(R.string.default_download_label_name) -> DownloadManager.moveDownload(null, fromPosition, toPosition)
-            else -> DownloadManager.moveDownload(mLabel, fromPosition, toPosition)
+            null -> DownloadManager.moveDownload(fromPosition, toPosition, persist)
+            getString(R.string.default_download_label_name) -> DownloadManager.moveDownload(null, fromPosition, toPosition, persist)
+            else -> DownloadManager.moveDownload(mLabel, fromPosition, toPosition, persist)
         }
         mAdapter?.notifyItemMoved(fromPosition, toPosition)
     }
@@ -1356,8 +1365,16 @@ class DownloadsScene :
             if (fromPosition == toPosition) {
                 return false
             }
-            moveDownloadItem(fromPosition, toPosition)
+            moveDownloadItem(fromPosition, toPosition, persist = false)
             return true
+        }
+
+        override fun clearView(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder,
+        ) {
+            super.clearView(recyclerView, viewHolder)
+            DownloadManager.commitDownloadOrder()
         }
 
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
