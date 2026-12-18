@@ -280,6 +280,9 @@ class Image private constructor(
                             AdBlockManager.addHash(hash)
                         }
                         Log.d("AdBlockDebug", "Image blocked: hasQr=$hasQr (autoBlock=$blockOnQr), dHash=${hash.toULong().toString(16)}, isBlockedByHash=$isBlockedByHash")
+                        if (!image.image.bitmap.isRecycled) {
+                            image.image.bitmap.recycle()
+                        }
                         throw AdDetectedException()
                     }
                 }

@@ -444,19 +444,26 @@ object ThumbnailAdScanner {
             Log.d("AdBlockDebug", "scanPreview: execute returned null image for url=$url")
             return@withContext false
         }
+        var convertedBitmap: Bitmap? = null
         val originalBitmap = (image as? BitmapImageWithExtraInfo)?.image?.bitmap
             ?: (image as? BitmapImage)?.bitmap
-            ?: runCatching { image.toBitmap() }.getOrNull()
+            ?: runCatching { image.toBitmap() }.getOrNull()?.also { convertedBitmap = it }
             ?: run {
                 Log.d("AdBlockDebug", "scanPreview: failed to extract bitmap from image $image")
                 return@withContext false
             }
 
-        if (originalBitmap.isRecycled) return@withContext false
+        if (originalBitmap.isRecycled) {
+            convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
+            return@withContext false
+        }
 
         val canClip = canClip(preview, originalBitmap.width, originalBitmap.height)
         // Never classify an entire sprite when the requested slice is invalid.
-        if (preview.hasClipAspect() && !canClip) return@withContext false
+        if (preview.hasClipAspect() && !canClip) {
+            convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
+            return@withContext false
+        }
         val targetBitmap = if (canClip) {
             Bitmap.createBitmap(
                 originalBitmap,
@@ -472,16 +479,20 @@ object ThumbnailAdScanner {
         try {
             classifyBitmapAsAd(targetBitmap, "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip")
         } finally {
-            if (targetBitmap !== originalBitmap) {
+            if (targetBitmap !== originalBitmap && !targetBitmap.isRecycled) {
                 targetBitmap.recycle()
             }
+            convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
         }
     }
 
     private fun classifyBitmapAsAd(bitmap: Bitmap, debugLabel: String): Boolean {
-        val hash = getDHash(bitmap)
+        var hash = if (!AdBlockManager.isEmpty()) getDHash(bitmap) else 0L
         val isHashBlocked = hash != 0L && AdBlockManager.isBlocked(hash)
         val hasQr = if (isHashBlocked) false else hasQrCode(bitmap)
+        if (hasQr && hash == 0L) {
+            hash = getDHash(bitmap)
+        }
         Log.d("AdBlockDebug", "$debugLabel, hash=$hash, isHashBlocked=$isHashBlocked, hasQr=$hasQr")
         if (isHashBlocked) return true
         if (hasQr) {
@@ -507,21 +518,19 @@ object ThumbnailAdScanner {
             .build()
         val result = context.imageLoader.execute(request)
         val image = result.image ?: return null
-        val ownedBitmap = if (image is BitmapImageWithExtraInfo || image is BitmapImage) {
-            null
-        } else {
-            runCatching { image.toBitmap() }.getOrNull()
-        }
         val bitmap = (image as? BitmapImageWithExtraInfo)?.image?.bitmap
             ?: (image as? BitmapImage)?.bitmap
-            ?: ownedBitmap
+            ?: runCatching { image.toBitmap() }.getOrNull()
             ?: return null
 
         return try {
             if (bitmap.isRecycled) return null
             classifyBitmapAsAd(bitmap, debugLabel)
         } finally {
-            ownedBitmap?.recycle()
+            // Both memory and disk cache are disabled on this request, so we exclusively own the decoded bitmap.
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
         }
     }
 

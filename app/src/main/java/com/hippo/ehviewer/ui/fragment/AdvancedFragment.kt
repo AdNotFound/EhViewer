@@ -325,8 +325,12 @@ class AdvancedFragment : BasePreferenceFragment() {
             }
             return true
         } else if (KEY_CLEAR_AD_BLOCK == key) {
-            AdBlockManager.clear()
-            showTip(R.string.settings_advanced_clear_ad_block_success, BaseScene.LENGTH_SHORT)
+            lifecycleScope.launchIO {
+                AdBlockManager.clear()
+                withUIContext {
+                    showTip(R.string.settings_advanced_clear_ad_block_success, BaseScene.LENGTH_SHORT)
+                }
+            }
             return true
         } else if (KEY_SYNC_HOSTS == key) {
             preference.summary = getString(R.string.settings_advanced_sync_hosts_syncing)

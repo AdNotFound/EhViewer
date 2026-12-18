@@ -46,13 +46,14 @@ object AdBlockManager {
 
     @Volatile
     private var isLoaded = false
+
+    @Volatile
+    private var isEmptyCache = true
     private var matchCacheVersion = 0L
 
     fun isEmpty(): Boolean {
         ensureLoaded()
-        return synchronized(dataLock) {
-            blockedHashes.isEmpty()
-        }
+        return isEmptyCache
     }
 
     fun clear() {
@@ -63,6 +64,7 @@ object AdBlockManager {
             } else {
                 blockedHashes.clear()
                 clearIndexesLocked()
+                isEmptyCache = true
                 mutationVersion.incrementAndGet()
                 invalidateMatchCacheLocked()
                 true
@@ -124,9 +126,6 @@ object AdBlockManager {
                                 writer.newLine()
                             }
                         }
-                    }
-                    if (file.exists()) {
-                        file.delete()
                     }
                     if (!tempFile.renameTo(file)) {
                         tempFile.copyTo(file, overwrite = true)
@@ -215,8 +214,7 @@ object AdBlockManager {
                 cacheMatchResultLocked(hash, true)
                 return@synchronized true
             }
-            val candidates = collectCandidateHashesLocked(hash)
-            val blocked = candidates.any { hammingDistance(it, hash) <= 2 }
+            val blocked = hasMatchingHashLocked(hash)
             cacheMatchResultLocked(hash, blocked)
             blocked
         }
@@ -226,6 +224,7 @@ object AdBlockManager {
         if (!blockedHashes.add(hash)) {
             return false
         }
+        isEmptyCache = false
         repeat(CHUNK_COUNT) { index ->
             chunkIndexes[index]
                 .getOrPut(chunkOf(hash, index)) { HashSet() }
@@ -246,6 +245,7 @@ object AdBlockManager {
                 chunkIndexes[index].remove(key)
             }
         }
+        isEmptyCache = blockedHashes.isEmpty()
         return true
     }
 
@@ -269,6 +269,18 @@ object AdBlockManager {
     private fun cacheMatchResultLocked(hash: Long, blocked: Boolean) {
         refreshMatchCacheLocked()
         matchCache[hash] = blocked
+    }
+
+    private fun hasMatchingHashLocked(hash: Long): Boolean {
+        repeat(CHUNK_COUNT) { index ->
+            val bucket = chunkIndexes[index][chunkOf(hash, index)] ?: return@repeat
+            for (candidate in bucket) {
+                if (hammingDistance(candidate, hash) <= 2) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private fun collectCandidateHashesLocked(hash: Long): Set<Long> {
