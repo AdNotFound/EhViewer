@@ -91,6 +91,8 @@ import com.hippo.ehviewer.EhApplication.Companion.thumbCache
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
+import android.graphics.Typeface
+import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.UrlOpener
 import com.hippo.ehviewer.client.EhClient
 import androidx.core.graphics.ColorUtils
@@ -474,6 +476,34 @@ class GalleryDetailScene :
         outState.putBoolean(KEY_BASIC_INFO_ONLY, mBasicInfoOnly)
     }
 
+    private fun showAdScanDiagnosticsDialog() {
+        val ctx = context ?: return
+        val targetGid = mGalleryDetail?.gid ?: gid
+        val title = mGalleryDetail?.title ?: mGalleryInfo?.title
+        val report = DevDiagnostics.formatGalleryReport(targetGid, title)
+        val density = resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val padV = (12 * density).toInt()
+        val textView = TextView(ctx).apply {
+            text = report
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setTextIsSelectable(true)
+            setPadding(padH, padV, padH, padV)
+        }
+        val scrollView = ScrollView(ctx).apply {
+            addView(textView)
+        }
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.dev_diagnostics_title)
+            .setView(scrollView)
+            .setPositiveButton(android.R.string.copy) { _, _ ->
+                activity?.addTextToClipboard(report, false)
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
+    }
+
     private fun ensurePopMenu() {
         if (mPopupMenu != null || mOtherActions == null) {
             return
@@ -536,6 +566,11 @@ class GalleryDetailScene :
                             if (null != url && null != activity) {
                                 UrlOpener.openUrl(activity, url, false)
                             }
+                            return true
+                        }
+
+                        R.id.action_ad_scan_diagnostics -> {
+                            showAdScanDiagnosticsDialog()
                             return true
                         }
                     }
@@ -1458,6 +1493,7 @@ class GalleryDetailScene :
 
             mOtherActions -> {
                 ensurePopMenu()
+                mPopupMenu?.menu?.findItem(R.id.action_ad_scan_diagnostics)?.isVisible = Settings.developerMode
                 mPopupMenu?.show()
             }
 

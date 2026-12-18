@@ -180,6 +180,15 @@
             android:textColor="?android:attr/textColorPrimary" />
 
         <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/show_dev_hud"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="0dp"
+            android:text="@string/settings_read_show_dev_hud"
+            android:textColor="?android:attr/textColorPrimary"
+            android:visibility="gone" />
+
+        <androidx.appcompat.widget.SwitchCompat
             android:id="@+id/show_page_interval"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

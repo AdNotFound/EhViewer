@@ -45,6 +45,7 @@ import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
+import com.hippo.ehviewer.coil.adDiagnosticsContext
 import com.hippo.ehviewer.coil.analyzeAdFeatures
 import com.hippo.ehviewer.coil.scanQrCode
 import com.hippo.ehviewer.jni.isGif
@@ -218,7 +219,14 @@ class Image private constructor(
                 SizeResolver(Size(targetSize, targetSize))
             }
 
-        private suspend fun decodeCoil(data: Any, analyzeFeatures: Boolean = false, blockOnQr: Boolean = false): CoilImage {
+        private suspend fun decodeCoil(
+            data: Any,
+            analyzeFeatures: Boolean = false,
+            blockOnQr: Boolean = false,
+            gid: Long = -1L,
+            pageIndex: Int = -1,
+            diagStage: String = "full",
+        ): CoilImage {
             val req = ImageRequest.Builder(appCtx).apply {
                 data(data)
                 size(sizeResolver)
@@ -230,6 +238,9 @@ class Image private constructor(
                 if (analyzeFeatures) {
                     analyzeAdFeatures(true)
                     scanQrCode(blockOnQr)
+                    if (gid > 0L || pageIndex >= 0) {
+                        adDiagnosticsContext(gid, pageIndex, diagStage)
+                    }
                 }
             }.build()
             return when (val result = appCtx.imageLoader.execute(req)) {
@@ -238,7 +249,14 @@ class Image private constructor(
             }
         }
 
-        suspend fun decode(src: ImageSource, analyzeFeatures: Boolean = false, blockOnQr: Boolean = false): Image? {
+        suspend fun decode(
+            src: ImageSource,
+            analyzeFeatures: Boolean = false,
+            blockOnQr: Boolean = false,
+            gid: Long = -1L,
+            pageIndex: Int = -1,
+            diagStage: String = "full",
+        ): Image? {
             return runCatching {
                 val image = when (src) {
                     is UniFileSource -> {
@@ -254,18 +272,18 @@ class Image private constructor(
                                             src.close()
                                         }
                                     }
-                                    return decode(source, analyzeFeatures, blockOnQr)
+                                    return decode(source, analyzeFeatures, blockOnQr, gid, pageIndex, diagStage)
                                 }
                             }
                         }
-                        decodeCoil(src.source.uri, analyzeFeatures, blockOnQr)
+                        decodeCoil(src.source.uri, analyzeFeatures, blockOnQr, gid, pageIndex, diagStage)
                     }
 
                     is ByteBufferSource -> {
                         if (!isAtLeastU) {
                             rewriteGifSource(src.source)
                         }
-                        decodeCoil(src.source, analyzeFeatures, blockOnQr)
+                        decodeCoil(src.source, analyzeFeatures, blockOnQr, gid, pageIndex, diagStage)
                     }
                 }
 

@@ -82,6 +82,10 @@
     <string name="page_menu_save_to">保存到…</string>
     <string name="page_menu_download_original">下载原图</string>
     <string name="page_menu_copy_link">复制图片链接</string>
+    <string name="page_menu_copy_diagnostics">复制页面诊断信息</string>
+    <string name="action_ad_scan_diagnostics">广告扫描诊断</string>
+    <string name="dev_diagnostics_title">开发者诊断</string>
+    <string name="dev_diagnostics_copied">已复制诊断信息</string>
     <string name="gallery_menu_title">菜单</string>
     <string name="share_image">分享图片</string>
     <string name="start_download_original">开始下载原图，请稍候…</string>
@@ -498,6 +502,7 @@
     <string name="settings_read_show_clock">显示时钟</string>
     <string name="settings_read_show_progress">显示进度</string>
     <string name="settings_read_show_battery">显示电量</string>
+    <string name="settings_read_show_dev_hud">显示开发者悬浮窗</string>
     <string name="settings_read_show_page_interval">显示页面间隔</string>
     <string name="settings_read_turn_page_interval">自动翻页间隔（秒）</string>
     <string name="settings_read_volume_page">使用音量键翻页</string>

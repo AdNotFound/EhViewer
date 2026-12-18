@@ -26,6 +26,7 @@ import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
+import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.adblock.AdPageMarkUndo
 import com.hippo.ehviewer.adblock.AdPageMode
 import com.hippo.ehviewer.adblock.GalleryAdPageState
@@ -293,6 +294,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     fun notifyPageNetworkInfo(index: Int, info: String) {
         if (!Settings.developerMode) return
+        DevDiagnostics.recordPageNetwork(galleryInfo.gid, index, info)
         synchronized(mSpiderListeners) {
             mSpiderListeners.forEach {
                 it.onPageNetworkInfo(index, info)
@@ -1120,7 +1122,14 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                             if (src != null) {
                                 val isAd = try {
                                     src.use {
-                                        val img = Image.decode(it, analyzeFeatures = true, blockOnQr = true)
+                                        val img = Image.decode(
+                                    it,
+                                    analyzeFeatures = true,
+                                    blockOnQr = true,
+                                    gid = galleryInfo.gid,
+                                    pageIndex = index,
+                                    diagStage = "dl",
+                                )
                                         img?.recycle()
                                         false
                                     }
@@ -1208,7 +1217,16 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         mAdState.shouldAnalyzeFeatures(index, Settings.stripExtraneousAds)
                     val image = try {
                         val blockOnQr = analyzeFeatures && hasAdsTag
-                        mSemaphore.withPermit { Image.decode(it, analyzeFeatures = analyzeFeatures, blockOnQr = blockOnQr) }
+                        mSemaphore.withPermit {
+                            Image.decode(
+                                it,
+                                analyzeFeatures = analyzeFeatures,
+                                blockOnQr = blockOnQr,
+                                gid = galleryInfo.gid,
+                                pageIndex = index,
+                                diagStage = "reader",
+                            )
+                        }
                     } catch (e: AdDetectedException) {
                         markTailAdsFrom(index)
                         notifyGetImageFailure(index, AD_DETECTED_ERROR)

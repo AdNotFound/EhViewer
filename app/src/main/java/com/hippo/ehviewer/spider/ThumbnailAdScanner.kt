@@ -13,6 +13,7 @@ import coil3.toBitmap
 import com.hippo.ehviewer.EhApplication.Companion.imageCache
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
+import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryPreview
@@ -226,7 +227,7 @@ object ThumbnailAdScanner {
                     semaphore.withPermit {
                         if (index >= earliestHit.get()) return@withPermit
                         val isAd = runSuspendCatching {
-                            scanPreview(context, preview)
+                            scanPreview(context, preview, gid)
                         }.onFailure {
                             Log.e("AdBlockDebug", "scanPreview failed for page $index", it)
                         }.getOrDefault(false)
@@ -334,7 +335,7 @@ object ThumbnailAdScanner {
         for (preview in candidates) {
             currentCoroutineContext().ensureActive()
             val isAd = runSuspendCatching {
-                scanPreview(context, preview)
+                scanPreview(context, preview, gid)
             }.getOrDefault(false)
             if (isAd && preview.position !in AdPageStateStore.loadBypassedPages(gid)) {
                 return@withContext blockTailAdsFrom(
@@ -423,7 +424,7 @@ object ThumbnailAdScanner {
         preview.clipWidth <= bitmapWidth && preview.offsetX <= bitmapWidth - preview.clipWidth &&
         preview.clipHeight <= bitmapHeight && preview.offsetY <= bitmapHeight - preview.clipHeight
 
-    suspend fun scanPreview(context: Context, preview: GalleryPreview): Boolean = withContext(Dispatchers.IO) {
+    suspend fun scanPreview(context: Context, preview: GalleryPreview, gid: Long = -1L): Boolean = withContext(Dispatchers.IO) {
         val url = preview.imageUrl?.takeIf { it.isNotBlank() } ?: run {
             Log.d("AdBlockDebug", "scanPreview: preview ${preview.position} has no imageUrl")
             return@withContext false
@@ -477,7 +478,13 @@ object ThumbnailAdScanner {
         }
 
         try {
-            classifyBitmapAsAd(targetBitmap, "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip")
+            classifyBitmapAsAd(
+                bitmap = targetBitmap,
+                debugLabel = "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip",
+                gid = gid,
+                pageIndex = preview.position,
+                stage = "thumb",
+            )
         } finally {
             if (targetBitmap !== originalBitmap && !targetBitmap.isRecycled) {
                 targetBitmap.recycle()
@@ -486,12 +493,65 @@ object ThumbnailAdScanner {
         }
     }
 
-    private fun classifyBitmapAsAd(bitmap: Bitmap, debugLabel: String): Boolean {
-        var hash = if (!AdBlockManager.isEmpty()) getDHash(bitmap) else 0L
+    private fun classifyBitmapAsAd(
+        bitmap: Bitmap,
+        debugLabel: String,
+        gid: Long = -1L,
+        pageIndex: Int = -1,
+        stage: String = "thumb",
+    ): Boolean {
+        val diagEnabled = DevDiagnostics.isEnabled()
+        var hashNs = 0L
+        var qrNs = 0L
+        var hash = if (!AdBlockManager.isEmpty()) {
+            if (diagEnabled) {
+                val t0 = System.nanoTime()
+                val h = getDHash(bitmap)
+                hashNs += System.nanoTime() - t0
+                h
+            } else {
+                getDHash(bitmap)
+            }
+        } else {
+            0L
+        }
         val isHashBlocked = hash != 0L && AdBlockManager.isBlocked(hash)
-        val hasQr = if (isHashBlocked) false else hasQrCode(bitmap)
+        val hasQr = if (isHashBlocked) {
+            false
+        } else if (diagEnabled) {
+            val t0 = System.nanoTime()
+            val q = hasQrCode(bitmap)
+            qrNs += System.nanoTime() - t0
+            q
+        } else {
+            hasQrCode(bitmap)
+        }
         if (hasQr && hash == 0L) {
-            hash = getDHash(bitmap)
+            if (diagEnabled) {
+                val t0 = System.nanoTime()
+                hash = getDHash(bitmap)
+                hashNs += System.nanoTime() - t0
+            } else {
+                hash = getDHash(bitmap)
+            }
+        }
+        if (diagEnabled) {
+            val outcome = when {
+                isHashBlocked -> DevDiagnostics.AdOutcome.DHASH
+                hasQr -> DevDiagnostics.AdOutcome.QR
+                else -> DevDiagnostics.AdOutcome.CLEAN
+            }
+            DevDiagnostics.recordAdScan(
+                gid = gid,
+                pageIndex = pageIndex,
+                stage = stage,
+                qrMs = qrNs / 1_000_000f,
+                hashMs = hashNs / 1_000_000f,
+                dHash = hash,
+                outcome = outcome,
+                width = bitmap.width,
+                height = bitmap.height,
+            )
         }
         Log.d("AdBlockDebug", "$debugLabel, hash=$hash, isHashBlocked=$isHashBlocked, hasQr=$hasQr")
         if (isHashBlocked) return true
@@ -508,6 +568,9 @@ object ThumbnailAdScanner {
         context: Context,
         data: Any,
         debugLabel: String,
+        gid: Long = -1L,
+        pageIndex: Int = -1,
+        stage: String = "verify",
     ): Boolean? {
         val request = ImageRequest.Builder(context)
             .data(data)
@@ -525,7 +588,7 @@ object ThumbnailAdScanner {
 
         return try {
             if (bitmap.isRecycled) return null
-            classifyBitmapAsAd(bitmap, debugLabel)
+            classifyBitmapAsAd(bitmap, debugLabel, gid = gid, pageIndex = pageIndex, stage = stage)
         } finally {
             // Both memory and disk cache are disabled on this request, so we exclusively own the decoded bitmap.
             if (!bitmap.isRecycled) {
@@ -547,6 +610,9 @@ object ThumbnailAdScanner {
                     context = context,
                     data = snapshot.data.toFile(),
                     debugLabel = "verifyWithFullImage(cache) page ${preview.position}",
+                    gid = gid,
+                    pageIndex = preview.position,
+                    stage = "v_cache",
                 )
             }
         }.getOrNull()?.let { return@withContext it }
@@ -560,6 +626,9 @@ object ThumbnailAdScanner {
                         context = context,
                         data = file.uri,
                         debugLabel = "verifyWithFullImage(download) page ${preview.position}",
+                        gid = gid,
+                        pageIndex = preview.position,
+                        stage = "v_dl",
                     )
                 }
         }.getOrNull()?.let { return@withContext it }
@@ -574,6 +643,9 @@ object ThumbnailAdScanner {
             context = context,
             data = targetUrl,
             debugLabel = "verifyWithFullImage page ${preview.position}",
+            gid = gid,
+            pageIndex = preview.position,
+            stage = "v_net",
         ) ?: false
     }
 }

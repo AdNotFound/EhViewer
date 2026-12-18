@@ -20,8 +20,6 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 
@@ -41,13 +39,14 @@ import com.hippo.glview.view.GLRoot;
 import com.hippo.glview.view.GLView;
 import com.hippo.glview.widget.GLTextureView;
 import com.hippo.yorozuya.MathUtils;
-import com.hippo.yorozuya.OSUtils;
 import com.hippo.yorozuya.Pool;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -123,15 +122,83 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private final List<Integer> mMethodListTemp = new ArrayList<>(5);
     private final List<Object[]> mArgsListTemp = new ArrayList<>(5);
     private final AtomicInteger mCurrentIndex = new AtomicInteger(GalleryPageView.INVALID_INDEX);
-    private final Handler mHudHandler = new Handler(Looper.getMainLooper());
-    private final Runnable mHudTick = this::invalidate;
-    private DebugHud mDebugHud;
-    private boolean mShowHud;
-    private boolean mHudNeedsLayout;
+    private volatile boolean mCollectHudStats;
+    private volatile ReaderStats mReaderStats;
     private int mFpsRenderCount;
     private long mLastFpsTime;
     private int mFps;
+    private long mLastFrameNs;
+    private final float[] mFrameTimesMs = new float[32];
+    private final float[] mFrameTimesSorted = new float[32];
+    private int mFrameTimeIdx;
+    private int mFrameTimeCount;
     private long mLastHudCollectTime;
+
+    public static final class PageStats {
+        public final int index;
+        public final int state;
+        @Nullable
+        public final String networkInfo;
+        public final float downloadPercent;
+        @Nullable
+        public final String gifInfo;
+        public final int width;
+        public final int height;
+        public final int tiles;
+        public final float scale;
+
+        public PageStats(int index, int state, @Nullable String networkInfo,
+                         float downloadPercent, @Nullable String gifInfo,
+                         int width, int height, int tiles, float scale) {
+            this.index = index;
+            this.state = state;
+            this.networkInfo = networkInfo;
+            this.downloadPercent = downloadPercent;
+            this.gifInfo = gifInfo;
+            this.width = width;
+            this.height = height;
+            this.tiles = tiles;
+            this.scale = scale;
+        }
+    }
+
+    public static final class ReaderStats {
+        public final int currentIndex;
+        public final int activeFps;
+        public final float p50FrameMs;
+        public final float p95FrameMs;
+        public final int textureCount;
+        public final int totalTiles;
+        public final int layoutMode;
+        public final boolean doublePage;
+        public final long lastRenderUptimeMs;
+        @NonNull
+        public final List<PageStats> pages;
+
+        public ReaderStats(int currentIndex, int activeFps, float p50FrameMs, float p95FrameMs,
+                           int textureCount, int totalTiles, int layoutMode, boolean doublePage,
+                           long lastRenderUptimeMs, @NonNull List<PageStats> pages) {
+            this.currentIndex = currentIndex;
+            this.activeFps = activeFps;
+            this.p50FrameMs = p50FrameMs;
+            this.p95FrameMs = p95FrameMs;
+            this.textureCount = textureCount;
+            this.totalTiles = totalTiles;
+            this.layoutMode = layoutMode;
+            this.doublePage = doublePage;
+            this.lastRenderUptimeMs = lastRenderUptimeMs;
+            this.pages = pages;
+        }
+    }
+
+    public int getCurrentIndex() {
+        return mCurrentIndex.get();
+    }
+
+    @Nullable
+    public ReaderStats getReaderStats() {
+        return mReaderStats;
+    }
     private int mCurrentPairSize = 1;
     private boolean mPageStructureChanged = false;
     private BitSet mSpreadPages = new BitSet();
@@ -313,29 +380,6 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
                     new char[] { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' });
         }
         attachLayoutManager();
-        initDebugHud();
-    }
-
-    private void initDebugHud() {
-        if (mDebugHud != null) return;
-        mDebugHud = new DebugHud();
-        mDebugHud.setVisibility(mShowHud ? VISIBLE : GONE);
-        addComponent(mDebugHud);
-        if (mShowHud) {
-            clearStalePageInfo();
-        }
-    }
-
-    private void clearStalePageInfo() {
-        for (int i = 0, n = getComponentCount(); i < n; i++) {
-            GLView child = getComponent(i);
-            if (child instanceof GalleryPageView) {
-                GalleryPageView page = (GalleryPageView) child;
-                if (page.isLoaded()) {
-                    page.setNetworkInfo(null);
-                }
-            }
-        }
     }
 
     private void setPagerIntervalInternal(int interval) {
@@ -361,7 +405,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     @Override
     public void onDetachFromRoot() {
         // When detached, render() will not be called. So do it here
-        mHudHandler.removeCallbacks(mHudTick);
+        mReaderStats = null;
         detachLayoutManager();
         if (null != mPageTextTexture) {
             mPageTextTexture.recycle();
@@ -546,21 +590,6 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
             mSliderArea.set((int) (SLIDER_AREA[0] * width), (int) (SLIDER_AREA[1] * height),
                     (int) (SLIDER_AREA[2] * width), (int) (SLIDER_AREA[3] * height));
         }
-        layoutHud();
-    }
-
-    private void layoutHud() {
-        if (mDebugHud == null) return;
-        int vw = getWidth();
-        int vh = getHeight();
-        if (vw <= 0 || vh <= 0) return;
-        int hudWidthSpec = GLView.MeasureSpec.makeMeasureSpec(vw * 85 / 100,
-                GLView.MeasureSpec.AT_MOST);
-        int hudHeightSpec = GLView.MeasureSpec.makeMeasureSpec(0,
-                GLView.MeasureSpec.UNSPECIFIED);
-        mDebugHud.measure(hudWidthSpec, hudHeightSpec);
-        int hudHeight = mDebugHud.getMeasuredHeight();
-        mDebugHud.layout(0, vh - hudHeight, mDebugHud.getMeasuredWidth(), vh);
     }
 
     public void onDataChanged() {
@@ -971,7 +1000,21 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
 
     @Override
     public void render(GLCanvas canvas) {
-        mFpsRenderCount++;
+        if (mCollectHudStats) {
+            mFpsRenderCount++;
+            long nowNs = System.nanoTime();
+            if (mLastFrameNs != 0L) {
+                float deltaMs = (nowNs - mLastFrameNs) / 1_000_000f;
+                if (deltaMs > 0f && deltaMs < 250f) {
+                    mFrameTimesMs[mFrameTimeIdx] = deltaMs;
+                    mFrameTimeIdx = (mFrameTimeIdx + 1) % mFrameTimesMs.length;
+                    if (mFrameTimeCount < mFrameTimesMs.length) {
+                        mFrameTimeCount++;
+                    }
+                }
+            }
+            mLastFrameNs = nowNs;
+        }
         mWillFill = true;
         int oldCurrentIndex = mCurrentIndex.get();
 
@@ -986,14 +1029,6 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         fill();
         if (mLayoutManager != null) {
             mLayoutManager.syncPageWindow();
-        }
-        if (mDebugHud != null && getComponentCount() > 1
-                && getComponent(getComponentCount() - 1) != mDebugHud) {
-            bringComponentToFront(mDebugHud);
-        }
-        if (mHudNeedsLayout) {
-            mHudNeedsLayout = false;
-            layoutHud();
         }
         mWillFill = false;
 
@@ -1012,13 +1047,15 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         boolean pageStructureChanged = mPageStructureChanged;
         mPageStructureChanged = false;
 
-        if (oldCurrentIndex != newCurrentIndex || pairSizeChanged || pageStructureChanged) {
-            mLastHudCollectTime = 0;
-        }
-        long now = SystemClock.uptimeMillis();
-        if (now - mLastHudCollectTime > 500) {
-            mLastHudCollectTime = now;
-            collectHudData();
+        if (mCollectHudStats) {
+            if (oldCurrentIndex != newCurrentIndex || pairSizeChanged || pageStructureChanged) {
+                mLastHudCollectTime = 0;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (now - mLastHudCollectTime >= 250) {
+                mLastHudCollectTime = now;
+                publishReaderStats(now);
+            }
         }
 
         if ((oldCurrentIndex != newCurrentIndex || pairSizeChanged || pageStructureChanged) && mListener != null) {
@@ -1026,107 +1063,112 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
     }
 
-    public void setShowHud(boolean show) {
-        mShowHud = show;
-        if (mDebugHud != null) {
-            mDebugHud.setVisibility(show ? VISIBLE : GONE);
-            if (!show) {
-                mDebugHud.update(null);
-                mHudHandler.removeCallbacks(mHudTick);
-            } else {
-                clearStalePageInfo();
-                mHudNeedsLayout = true;
-            }
+    public void setCollectHudStats(boolean enable) {
+        mCollectHudStats = enable;
+        if (!enable) {
+            mReaderStats = null;
+            mFpsRenderCount = 0;
+            mLastFpsTime = 0L;
+            mLastFrameNs = 0L;
+            mFrameTimeCount = 0;
+            mFrameTimeIdx = 0;
+            mFps = 0;
+        } else {
+            mLastHudCollectTime = 0L;
+            mLastFpsTime = 0L;
+            mFpsRenderCount = 0;
+            invalidate();
         }
     }
 
-    private void collectHudData() {
-        if (mDebugHud == null || !mShowHud) return;
+    private float computePercentileFrameMs(double percentile) {
+        int n = mFrameTimeCount;
+        if (n <= 0) return 0f;
+        System.arraycopy(mFrameTimesMs, 0, mFrameTimesSorted, 0, n);
+        Arrays.sort(mFrameTimesSorted, 0, n);
+        int idx = Math.min(n - 1, (int) Math.ceil(n * percentile) - 1);
+        return mFrameTimesSorted[Math.max(0, idx)];
+    }
 
-        List<String> lines = new ArrayList<>(8);
-        int totalTiles = 0;
+    private void publishReaderStats(long now) {
+        float p50 = computePercentileFrameMs(0.50);
+        float p95 = computePercentileFrameMs(0.95);
 
-        // FPS
-        long now = SystemClock.uptimeMillis();
-        if (now - mLastFpsTime >= 1000) {
-            mFps = mFpsRenderCount;
-            mFpsRenderCount = 0;
+        if (mLastFpsTime == 0L) {
             mLastFpsTime = now;
+            if (p50 > 0.5f) {
+                mFps = Math.min(240, Math.round(1000f / p50));
+            }
+        } else {
+            long elapsed = now - mLastFpsTime;
+            if (elapsed >= 250L && mFpsRenderCount >= 2) {
+                mFps = Math.min(240, (int) Math.round(mFpsRenderCount * 1000.0 / elapsed));
+                mFpsRenderCount = 0;
+                mLastFpsTime = now;
+            } else if (elapsed >= 1000L) {
+                mFps = mFpsRenderCount > 0 ? Math.max(1, (int) Math.round(mFpsRenderCount * 1000.0 / elapsed)) : 0;
+                mFpsRenderCount = 0;
+                mLastFpsTime = now;
+            } else if (mFps == 0 && p50 > 0.5f) {
+                mFps = Math.min(240, Math.round(1000f / p50));
+            }
         }
 
-        // Memory
-        long memMax = OSUtils.getAppMaxMemory();
-        long memUsed = OSUtils.getAppAllocatedMemory();
-
-        lines.add(mFps + " fps │ " + (memUsed / 1048576) + "M/" + (memMax / 1048576) + "M");
-
-        // Collect page data
-        List<GalleryPageView> pages = new ArrayList<>(2);
+        int totalTiles = 0;
         int current = mCurrentIndex.get();
+        boolean doublePage = false;
+        List<PageStats> pageStatsList;
         if (current != GalleryPageView.INVALID_INDEX) {
             int start = getPagePairStart(current);
             int pairSize = getPagePairSize(current);
-            GalleryPageView primary = findPageByIndex(start);
-            if (primary != null) pages.add(primary);
-            if (pairSize > 1) {
-                GalleryPageView secondary = findPageByIndex(start + 1);
-                if (secondary != null) pages.add(secondary);
+            doublePage = pairSize > 1;
+            pageStatsList = new ArrayList<>(pairSize);
+            for (int offset = 0; offset < pairSize; offset++) {
+                GalleryPageView page = findPageByIndex(start + offset);
+                if (page == null) continue;
+                ImageView iv = page.getImageView();
+                ImageTexture tex = iv.getImageTexture();
+                String gifInfo = null;
+                int w = 0;
+                int h = 0;
+                int tiles = 0;
+                if (tex != null) {
+                    w = tex.getWidth();
+                    h = tex.getHeight();
+                    tiles = tex.getTileCount();
+                    totalTiles += tiles;
+                    if (tex.isRunning()) {
+                        gifInfo = tex.getAnimDebugInfo();
+                    }
+                }
+                pageStatsList.add(new PageStats(
+                        page.getIndex(),
+                        page.getPageState(),
+                        page.getCurrentNetworkInfo(),
+                        page.getDownloadPercent(),
+                        gifInfo,
+                        w,
+                        h,
+                        tiles,
+                        iv.getScale()
+                ));
             }
+        } else {
+            pageStatsList = Collections.emptyList();
         }
 
-        boolean isDoublePage = getPagePairSize(current) > 1;
-        for (int i = 0; i < pages.size(); i++) {
-            GalleryPageView page = pages.get(i);
-            int idx = page.getIndex();
-            int state = page.getPageState();
-            String prefix = isDoublePage ? (i == 0 ? "L " : "R ") : "";
-
-            if (state == GalleryPageView.PAGE_STATE_FAILED) {
-                lines.add(prefix + "#" + (idx + 1) + " FAILED");
-            } else if (state == GalleryPageView.PAGE_STATE_WAITING) {
-                String netInfo = page.getCurrentNetworkInfo();
-                if (netInfo != null) {
-                    lines.add(prefix + "#" + (idx + 1) + " " + netInfo);
-                } else {
-                    lines.add(prefix + "#" + (idx + 1) + " WAITING");
-                }
-            } else if (state == GalleryPageView.PAGE_STATE_NONE) {
-                lines.add(prefix + "#" + (idx + 1) + " —");
-            } else if (state == GalleryPageView.PAGE_STATE_FINISHED) {
-                lines.add(prefix + "#" + (idx + 1) + " OK");
-            } else {
-                float percent = page.getDownloadPercent();
-                String netInfo = page.getCurrentNetworkInfo();
-                if (netInfo != null) {
-                    lines.add(prefix + "#" + (idx + 1) + " " + netInfo);
-                } else if (percent > 0) {
-                    lines.add(prefix + "#" + (idx + 1) + " " + Math.round(percent * 100) + "%");
-                } else {
-                    lines.add(prefix + "#" + (idx + 1) + " DOWNLOADING");
-                }
-            }
-
-            ImageTexture tex = page.getImageView().getImageTexture();
-            if (tex != null) {
-                totalTiles += tex.getTileCount();
-                if (tex.isRunning()) {
-                    lines.add(prefix + "GIF " + tex.getAnimDebugInfo());
-                }
-            }
-        }
-
-        // Resource stats
-        int texCount = BasicTexture.getTextureCount();
-        lines.add("tex " + texCount + " │ tiles " + totalTiles);
-
-        int w = getWidth();
-        if (w > 0) {
-            mDebugHud.setWidthLimit(w * 80 / 100);
-        }
-        mDebugHud.update(lines.toArray(new String[0]));
-        mHudNeedsLayout = true;
-        mHudHandler.removeCallbacks(mHudTick);
-        mHudHandler.postDelayed(mHudTick, 500);
+        mReaderStats = new ReaderStats(
+                current,
+                mFps,
+                p50,
+                p95,
+                BasicTexture.getTextureCount(),
+                totalTiles,
+                mLayoutMode,
+                doublePage,
+                now,
+                pageStatsList
+        );
     }
 
     public GalleryPageView findPageByIndex(int id) {
