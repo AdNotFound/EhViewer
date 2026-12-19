@@ -25,6 +25,8 @@ import coil3.request.ImageRequest
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import com.hippo.ehviewer.adblock.AdBlockManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val analyzeAdFeaturesKey = Extras.Key(default = false)
 private val scanQrCodeKey = Extras.Key(default = false)
@@ -60,18 +62,20 @@ object AdBlockInterceptor : Interceptor {
             val image = result.image
             if (image is BitmapImageWithExtraInfo) {
                 val needQrScan = request.scanQrCode
-                val needHashCheck = !AdBlockManager.isEmpty()
-                if (!needQrScan && !needHashCheck) {
-                    return result
-                }
-                val classification = AdBlockManager.classifyBitmap(
-                    bitmap = image.image.bitmap,
-                    scanQr = needQrScan,
-                    persistQrHash = false,
-                    gid = request.getExtra(adDiagGidKey),
-                    pageIndex = request.getExtra(adDiagPageKey),
-                    stage = request.getExtra(adDiagStageKey),
-                )
+                val classification = withContext(Dispatchers.Default) {
+                    val needHashCheck = !AdBlockManager.isEmpty()
+                    if (!needQrScan && !needHashCheck) {
+                        return@withContext null
+                    }
+                    AdBlockManager.classifyBitmap(
+                        bitmap = image.image.bitmap,
+                        scanQr = needQrScan,
+                        persistQrHash = false,
+                        gid = request.getExtra(adDiagGidKey),
+                        pageIndex = request.getExtra(adDiagPageKey),
+                        stage = request.getExtra(adDiagStageKey),
+                    )
+                } ?: return result
                 val new = image.copy(
                     hasQrCode = classification.hasQrCode,
                     dHash = classification.dHash,
