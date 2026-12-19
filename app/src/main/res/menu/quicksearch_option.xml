@@ -19,6 +19,11 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
+        android:id="@+id/menu_qs_edit"
+        android:orderInCategory="50"
+        android:title="@string/edit_quick_search"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_qs_remove"
         android:orderInCategory="100"
         android:title="@string/delete"

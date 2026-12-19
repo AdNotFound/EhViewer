@@ -142,6 +142,10 @@
     <string name="readme">README</string>
     <string name="add_quick_search_tip">The state of gallery list will be saved as quick search. Perform a search first to save the state of search panel.</string>
     <string name="add_quick_search_dialog_title">Add Quick Search</string>
+    <string name="edit_quick_search">Edit</string>
+    <string name="edit_quick_search_dialog_title">Edit Quick Search</string>
+    <string name="quick_search_name_hint">Name</string>
+    <string name="quick_search_keyword_hint">Keywords or tags</string>
     <string name="save_progress">Save reading progress</string>
     <string name="name_is_empty">Name is empty</string>
     <string name="duplicate_name">This name is already in use.</string>

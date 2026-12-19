@@ -17,9 +17,12 @@
  */
 package com.hippo.ehviewer.widget
 
+import android.content.Context
 import androidx.annotation.StringRes
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.client.EhTagDatabase
 import com.hippo.ehviewer.client.EhTagIndex
+import com.hippo.ehviewer.client.TagSuggestionResult
 import java.util.Locale
 
 enum class SearchSyntaxMode {
@@ -33,6 +36,12 @@ enum class InsertBehavior {
     SURROUND_QUOTES,
     SUFFIX_ON_WORD,
 }
+
+data class TagSuggestionMatch(
+    val replaceStart: Int,
+    val operatorPrefix: String,
+    val results: List<TagSuggestionResult>,
+)
 
 data class ActiveToken(
     val start: Int,
@@ -341,5 +350,77 @@ object SearchSyntaxHelper {
         val lower = clean.lowercase(Locale.ROOT)
         if (!lower.endsWith(":")) return null
         return qualifiersForMode(mode).firstOrNull { it.token == lower && it.valueHintRes != null }
+    }
+
+    fun queryTagSuggestions(
+        text: String,
+        translate: Boolean,
+        maxSuggestions: Int,
+    ): TagSuggestionMatch? {
+        if (!EhTagDatabase.isInitialized()) return null
+        val activeToken = extractActiveToken(text)
+        if (activeToken.rawToken.isEmpty()) return null
+
+        var replaceStart = activeToken.start
+        var (operatorPrefix, bareToken) = splitTagSearchPrefix(activeToken.rawToken)
+        var results: List<TagSuggestionResult> = emptyList()
+
+        val unclosedNsToken = extractUnclosedNamespaceToken(text)
+        if (unclosedNsToken != null) {
+            val (nsOp, nsBare) = splitTagSearchPrefix(unclosedNsToken.rawToken)
+            if (nsBare.isNotEmpty() && !isNonTagQualifierToken(nsBare)) {
+                val nsHits = EhTagDatabase.suggestTags(nsBare, translate, maxSuggestions, contiguousOnly = true)
+                if (nsHits.isNotEmpty()) {
+                    replaceStart = unclosedNsToken.start
+                    operatorPrefix = nsOp
+                    results = nsHits
+                }
+            }
+        }
+
+        if (results.isEmpty()) {
+            val phraseMatch = findPhraseTagSuggestions(text, translate, maxSuggestions)
+            if (phraseMatch != null) {
+                replaceStart = phraseMatch.replaceStart
+                operatorPrefix = phraseMatch.operatorPrefix
+                results = phraseMatch.results
+            } else if (bareToken.isNotEmpty() && !isNonTagQualifierToken(bareToken)) {
+                results = EhTagDatabase.suggestTags(bareToken, translate, maxSuggestions)
+            }
+        }
+
+        return results.takeIf { it.isNotEmpty() }?.let {
+            TagSuggestionMatch(replaceStart, operatorPrefix, it)
+        }
+    }
+
+    private fun findPhraseTagSuggestions(
+        text: String,
+        translate: Boolean,
+        maxSuggestions: Int,
+    ): TagSuggestionMatch? {
+        for (candidate in extractTrailingPhraseCandidates(text)) {
+            val (op, bare) = splitTagSearchPrefix(candidate.rawToken)
+            if (bare.isEmpty() || isNonTagQualifierToken(bare)) continue
+            val hits = EhTagDatabase.suggestTags(bare, translate, maxSuggestions, contiguousOnly = true)
+            if (hits.any { !it.isNamespace }) {
+                return TagSuggestionMatch(candidate.start, op, hits)
+            }
+        }
+        return null
+    }
+
+    fun formatOperatorLabel(context: Context, operatorPrefix: String): String? {
+        if (operatorPrefix.isEmpty()) return null
+        val parts = mutableListOf<String>()
+        if (operatorPrefix.startsWith("-")) {
+            parts.add(context.getString(R.string.search_syntax_op_exclude))
+        } else if (operatorPrefix.startsWith("~")) {
+            parts.add(context.getString(R.string.search_syntax_op_or))
+        }
+        if (operatorPrefix.endsWith("weak:", ignoreCase = true)) {
+            parts.add(context.getString(R.string.search_syntax_op_weak))
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 }
