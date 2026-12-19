@@ -130,11 +130,14 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
                 val retained = mSpiderQueen.takeRetainedBlockedImage(index)
                 if (retained != null) {
                     notifyPageSucceed(index, retained)
-                    withUIContext { onApplied(undo) }
-                    return@launchIO
+                } else {
+                    onRequest(index)
                 }
+                withUIContext { onApplied(undo) }
+                return@launchIO
             }
-            refreshPageAfterAdChange(index)
+            removeCache(index)
+            onRequest(index)
             withUIContext { onApplied(undo) }
         }
     }
@@ -142,14 +145,9 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
     fun undoAdMark(undo: AdPageMarkUndo, onUndone: () -> Unit) {
         mSpiderQueen.launchIO {
             mSpiderQueen.undoAdMark(undo)
-            refreshPageAfterAdChange(undo.pageIndex)
+            onRequest(undo.pageIndex)
             withUIContext { onUndone() }
         }
-    }
-
-    private fun refreshPageAfterAdChange(index: Int) {
-        removeCache(index)
-        onForceRequest(index)
     }
 
     override fun isAdBlocked(index: Int): Boolean = mSpiderQueen.isAdBlocked(index)
