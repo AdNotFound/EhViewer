@@ -215,11 +215,11 @@ object EhEngine {
         return if (filter) (beforeFilterSize - list.size).coerceAtLeast(0) else 0
     }
 
-    suspend fun getGalleryList(url: String): GalleryListParser.Result {
+    suspend fun getGalleryList(url: String, filter: Boolean = true): GalleryListParser.Result {
         val referer = EhUrl.referer
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(GalleryListParser::parse)
-            .apply { filteredCount = fillGalleryList(galleryInfoList, url, true) }
+            .apply { filteredCount = fillGalleryList(galleryInfoList, url, filter) }
     }
 
     suspend fun fillGalleryListByApi(

@@ -48,6 +48,7 @@ class ProgressScene :
     private var mGid: Long = 0
     private var mPToken: String? = null
     private var mPage = 0
+    private var mRetriedExpandedSearch = false
     private var mTip: TextView? = null
     private var mViewTransition: ViewTransition? = null
 
@@ -86,21 +87,8 @@ class ProgressScene :
             if (mGid <= 0L || mGid == Long.MAX_VALUE) {
                 return false
             }
-            val url = ListUrlBuilder().apply {
-                category = EhUtils.ALL_CATEGORY
-                setIndex((mGid + 1).toString(), isNext = true)
-                advanceSearch = AdvanceSearchTable.SH or
-                    AdvanceSearchTable.SFL or
-                    AdvanceSearchTable.SFU or
-                    AdvanceSearchTable.SFT
-            }.build()
-            val request = EhRequest()
-                .setMethod(EhClient.METHOD_GET_GALLERY_LIST)
-                .setArgs(url)
-                .setCallback(
-                    GetGalleryByGidListener(context),
-                )
-            request.enqueue()
+            mRetriedExpandedSearch = false
+            enqueueGalleryByGid(context, expanded = false)
             return true
         }
         return false
@@ -193,6 +181,24 @@ class ProgressScene :
         }
     }
 
+    private fun enqueueGalleryByGid(context: Context, expanded: Boolean) {
+        val url = ListUrlBuilder().apply {
+            setIndex((mGid + 1).toString(), isNext = true)
+            if (expanded) {
+                category = EhUtils.ALL_CATEGORY
+                advanceSearch = AdvanceSearchTable.SH or
+                    AdvanceSearchTable.SFL or
+                    AdvanceSearchTable.SFU or
+                    AdvanceSearchTable.SFT
+            }
+        }.build()
+        EhRequest()
+            .setMethod(EhClient.METHOD_GET_GALLERY_LIST)
+            .setArgs(url, false)
+            .setCallback(GetGalleryByGidListener(context))
+            .enqueue()
+    }
+
     private fun onGetGalleryTokenSuccess(result: String) {
         val arg = Bundle()
         arg.putString(GalleryDetailScene.KEY_ACTION, GalleryDetailScene.ACTION_GID_TOKEN)
@@ -241,6 +247,10 @@ class ProgressScene :
             }
             if (matched != null) {
                 scene.onGetGalleryTokenSuccess(matched.token!!)
+            } else if (!scene.mRetriedExpandedSearch) {
+                val context = scene.context ?: application
+                scene.mRetriedExpandedSearch = true
+                scene.enqueueGalleryByGid(context, expanded = true)
             } else {
                 scene.onGetGalleryTokenFailure(
                     EhException(application.getString(R.string.error_gallery_not_found)),

@@ -48,6 +48,7 @@ object EhClient {
     suspend fun execute(method: Int, vararg params: Any?): Any? = when (method) {
         METHOD_GET_GALLERY_LIST -> EhEngine.getGalleryList(
             params[0] as String,
+            params.getOrNull(1) as? Boolean ?: true,
         )
 
         METHOD_GET_GALLERY_DETAIL -> EhEngine.getGalleryDetail(
