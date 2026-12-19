@@ -17,11 +17,9 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.util.Locale
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -38,8 +36,19 @@ private class CloudflareChallengeCoordinator(
     }
 
     private class InFlightChallenge {
-        val future = CompletableFuture<Throwable?>()
+        private val latch = CountDownLatch(1)
+
+        @Volatile
+        var failure: Throwable? = null
+            private set
         val waiters = AtomicInteger(0)
+
+        fun complete(error: Throwable?) {
+            failure = error
+            latch.countDown()
+        }
+
+        fun await(timeoutMs: Long): Boolean = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
     }
 
     private val solvedEpochs = ConcurrentHashMap<String, Long>()
@@ -76,20 +85,22 @@ private class CloudflareChallengeCoordinator(
 
         // Re-check epoch after winning leadership in case a previous leader just finished.
         if (currentEpoch(host) != initialEpoch) {
-            candidate.future.complete(null)
+            candidate.complete(null)
             inFlightByHost.remove(host, candidate)
             return Outcome.ALREADY_SOLVED
         }
 
         return try {
             solve()
-            solvedEpochs.compute(host) { _, prev -> (prev ?: 0L) + 1L }
+            synchronized(solvedEpochs) {
+                solvedEpochs[host] = (solvedEpochs[host] ?: 0L) + 1L
+            }
             lastFailureTimeMs.remove(host)
-            candidate.future.complete(null)
+            candidate.complete(null)
             Outcome.SOLVED
         } catch (t: Throwable) {
             lastFailureTimeMs[host] = clock()
-            candidate.future.complete(t)
+            candidate.complete(t)
             throw t
         } finally {
             inFlightByHost.remove(host, candidate)
@@ -109,14 +120,9 @@ private class CloudflareChallengeCoordinator(
                 if (isCancelled()) {
                     throw IOException("Canceled")
                 }
-                try {
-                    val failure = flight.future.get(waitPollMs, TimeUnit.MILLISECONDS)
-                    if (failure != null) {
-                        throw failure
-                    }
+                if (flight.await(waitPollMs)) {
+                    flight.failure?.let { throw it }
                     return Outcome.SOLVED
-                } catch (_: TimeoutException) {
-                    // Loop to re-check cancellation while leader is still solving.
                 }
             }
         } catch (e: InterruptedException) {

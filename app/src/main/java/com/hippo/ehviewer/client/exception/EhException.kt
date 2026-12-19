@@ -21,5 +21,11 @@ import com.hippo.ehviewer.GetText
 open class EhException : Exception {
     constructor(detailMessage: String?) : super(detailMessage)
     constructor(detailMessage: String?, cause: Throwable?) : super(detailMessage, cause)
-    constructor(@StringRes message: Int) : super(GetText.getString(message))
+    constructor(@StringRes message: Int) : super(safeGetString(message))
+}
+
+private fun safeGetString(@StringRes message: Int): String = try {
+    GetText.getString(message)
+} catch (_: UninitializedPropertyAccessException) {
+    "EhException($message)"
 }
