@@ -88,4 +88,7 @@ open class BaseGalleryInfo(
 
     @Ignore
     override var favoriteNote: String? = null,
+
+    @Ignore
+    override var expunged: Boolean = false,
 ) : GalleryInfo

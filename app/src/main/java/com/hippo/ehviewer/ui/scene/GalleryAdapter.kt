@@ -17,6 +17,7 @@ package com.hippo.ehviewer.ui.scene
 
 import android.annotation.SuppressLint
 import android.content.res.Resources
+import android.graphics.Paint
 import android.text.TextUtils
 import android.util.TypedValue.COMPLEX_UNIT_PX
 import android.view.LayoutInflater
@@ -207,7 +208,13 @@ internal abstract class GalleryAdapter(
                     category.text = newCategoryText
                     category.setBackgroundColor(EhUtils.getCategoryColor(gi.category))
                 }
-                holder.posted!!.text = gi.posted
+                val postedView = holder.posted!!
+                postedView.text = gi.posted
+                postedView.paintFlags = if (gi.expunged) {
+                    postedView.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                } else {
+                    postedView.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                }
                 if (gi.pages == 0 || !Settings.showGalleryPages) {
                     holder.pages.text = null
                     holder.pages.visibility = View.GONE
@@ -260,6 +267,11 @@ internal abstract class GalleryAdapter(
                     drawable.setColor(color)
                 }
                 holder.simpleLanguage.text = gi.simpleLanguage
+                val showFavourited = mShowFavourited && gi.favoriteSlot >= -1 && gi.favoriteSlot <= 10
+                val showDownloaded = downloadManager.containDownloadInfo(gi.gid)
+                holder.favourited?.visibility = if (showFavourited) View.VISIBLE else View.GONE
+                holder.downloaded?.visibility = if (showDownloaded) View.VISIBLE else View.GONE
+                holder.statusBadges?.visibility = if (showFavourited || showDownloaded) View.VISIBLE else View.GONE
             }
         }
         // Update transition name

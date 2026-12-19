@@ -202,6 +202,8 @@ object GalleryListParser {
         val posted = e.getElementById("posted_" + gi.gid)
         if (posted != null) {
             gi.posted = posted.text().trim { it <= ' ' }
+            gi.expunged = posted.selectFirst("s") != null ||
+                posted.attr("style").contains("line-through", ignoreCase = true)
             gi.favoriteSlot = parseFavoriteSlot(posted.attr("style"))
         }
         if (gi.favoriteSlot < 0) {
