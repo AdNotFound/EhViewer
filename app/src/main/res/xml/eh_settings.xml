@@ -60,6 +60,15 @@
         app:iconSpaceReserved="false" />
 
     <rikka.preference.SimpleMenuPreference
+        android:defaultValue="dot"
+        android:entries="@array/my_tags_list_mode_entries"
+        android:entryValues="@array/my_tags_list_mode_values"
+        android:key="highlight_my_tags_list_mode"
+        android:title="@string/settings_eh_highlight_my_tags_list"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+
+    <rikka.preference.SimpleMenuPreference
         android:defaultValue="-1"
         android:entries="@array/night_mode_entries"
         android:entryValues="@array/night_mode_values"

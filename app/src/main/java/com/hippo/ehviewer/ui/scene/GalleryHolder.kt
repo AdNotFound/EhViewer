@@ -37,5 +37,6 @@ internal class GalleryHolder(itemView: View) : RecyclerView.ViewHolder(itemView)
     val favourited: ImageView? = itemView.findViewById(R.id.favourited)
     val downloaded: ImageView? = itemView.findViewById(R.id.downloaded)
     val statusBadges: View? = itemView.findViewById(R.id.status_badges)
+    val myTagDot: View? = itemView.findViewById(R.id.my_tag_dot)
     val card: MaterialCardView = itemView.findViewById(R.id.card)
 }
