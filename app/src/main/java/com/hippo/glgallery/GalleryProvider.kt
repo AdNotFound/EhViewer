@@ -102,16 +102,19 @@ abstract class GalleryProvider {
 
     @JvmOverloads
     fun request(index: Int, isVisible: Boolean = true) {
-        mImageCache[index]?.let {
-            if (it.animated) {
+        val cached = synchronized(mImageCache) {
+            mImageCache[index]?.takeIf { it.obtain() }
+        }
+        if (cached != null) {
+            if (cached.animated) {
                 synchronized(mAnimatedCacheLock) {
                     mAnimatedCacheEntries[index]
                 }
             }
-            if (it.obtain()) {
-                notifyPageSucceed(index, it)
-            }
-        } ?: onRequest(index, isVisible)
+            notifyPageSucceed(index, cached)
+            return
+        }
+        onRequest(index, isVisible)
     }
 
     fun updatePageWindow(anchorIndex: Int, visiblePages: Set<Int>, adjacentPages: Set<Int>) {
@@ -223,21 +226,28 @@ abstract class GalleryProvider {
         val imageWrapper = ImageWrapper(image)
         var stoppedDuringPut = false
         var shouldTrimAnimated = false
+        var obtainedForDispatch = false
         synchronized(mImageCache) {
             if (mStopped) {
                 stoppedDuringPut = true
-            } else if (!mCriticalPressure && imageWrapper.obtain()) {
-                mImageCache.put(index, imageWrapper)
-                if (imageWrapper.animated) {
-                    val bytes = imageWrapper.estimatedNativeBytes
-                    synchronized(mAnimatedCacheLock) {
-                        val prev = mAnimatedCacheEntries.put(index, bytes)
-                        if (prev != null) {
-                            mAnimatedCacheBytes = (mAnimatedCacheBytes - prev).coerceAtLeast(0L)
+            } else {
+                // Hold the dispatch reference before inserting into mImageCache so immediate
+                // eviction inside SieveCache.put() or concurrent pressure trims cannot recycle
+                // the image before it reaches the UI.
+                obtainedForDispatch = imageWrapper.obtain()
+                if (obtainedForDispatch && !mCriticalPressure && imageWrapper.obtain()) {
+                    mImageCache.put(index, imageWrapper)
+                    if (imageWrapper.animated) {
+                        val bytes = imageWrapper.estimatedNativeBytes
+                        synchronized(mAnimatedCacheLock) {
+                            val prev = mAnimatedCacheEntries.put(index, bytes)
+                            if (prev != null) {
+                                mAnimatedCacheBytes = (mAnimatedCacheBytes - prev).coerceAtLeast(0L)
+                            }
+                            mAnimatedCacheBytes += bytes
                         }
-                        mAnimatedCacheBytes += bytes
+                        shouldTrimAnimated = true
                     }
-                    shouldTrimAnimated = true
                 }
             }
         }
@@ -248,8 +258,12 @@ abstract class GalleryProvider {
         if (shouldTrimAnimated) {
             trimAnimatedCache(mAnimatedCacheLimitBytes, keepIndex = index)
         }
-        if (imageWrapper.obtain()) {
-            notifyPageSucceed(index, imageWrapper)
+        if (obtainedForDispatch) {
+            if (mStopped) {
+                imageWrapper.release()
+            } else {
+                notifyPageSucceed(index, imageWrapper)
+            }
         }
     }
 

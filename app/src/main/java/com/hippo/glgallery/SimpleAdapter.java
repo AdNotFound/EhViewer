@@ -96,7 +96,7 @@ public class SimpleAdapter extends GalleryView.Adapter implements GalleryProvide
     @Override
     public void onPagePercent(int index, float percent) {
         GalleryPageView page = findPageByIndex(index);
-        if (page != null) {
+        if (page != null && page.getPageState() != GalleryPageView.PAGE_STATE_FINISHED) {
             page.showInfo();
             page.setImage(null);
             page.setPage(index + 1);
