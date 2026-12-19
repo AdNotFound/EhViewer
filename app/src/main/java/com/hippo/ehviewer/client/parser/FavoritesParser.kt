@@ -15,6 +15,7 @@
  */
 package com.hippo.ehviewer.client.parser
 
+import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.client.exception.NotLoggedInException
 import com.hippo.ehviewer.client.exception.ParseException
 import com.hippo.util.ExceptionUtils
@@ -44,14 +45,25 @@ object FavoritesParser {
             it.printStackTrace()
             throw ParseException("Parse favorites error")
         }
+        val sortOrder = d.select("select[onchange*=inline_set=fs_] option[selected]")
+            .firstOrNull()
+            ?.attr("value")
+            ?.let { value ->
+                when (value) {
+                    "f" -> FavListUrlBuilder.INLINE_SET_FAVORITED
+                    "p" -> FavListUrlBuilder.INLINE_SET_PUBLISHED
+                    else -> null
+                }
+            }
         val result = GalleryListParser.parse(d, body)
-        return Result(catArray.requireNoNulls(), countArray, result)
+        return Result(catArray.requireNoNulls(), countArray, result, sortOrder)
     }
 
     class Result(
         val catArray: Array<String>,
         val countArray: IntArray,
         galleryListResult: GalleryListParser.Result,
+        val sortOrder: String? = null,
     ) {
         val prev = galleryListResult.prev
         val next = galleryListResult.next

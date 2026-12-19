@@ -28,6 +28,7 @@ class FavListUrlBuilder(
     var jumpTo: String? = null,
     var keyword: String? = null,
     var favCat: Int = FAV_CAT_ALL,
+    var inlineSet: String? = null,
 ) : Parcelable {
     fun setIndex(index: String?, isNext: Boolean) {
         mNext = index.takeIf { isNext }
@@ -45,12 +46,15 @@ class FavListUrlBuilder(
         mPrev?.takeIf { it.isNotEmpty() }?.let { ub.addQuery("prev", it) }
         mNext?.takeIf { it.isNotEmpty() }?.let { ub.addQuery("next", it) }
         jumpTo?.takeIf { it.isNotEmpty() }?.let { ub.addQuery("seek", it) }
+        inlineSet?.takeIf { it.isNotEmpty() }?.let { ub.addQuery("inline_set", it) }
         return ub.build()
     }
 
     companion object {
         const val FAV_CAT_ALL = -1
         const val FAV_CAT_LOCAL = -2
+        const val INLINE_SET_FAVORITED = "fs_f"
+        const val INLINE_SET_PUBLISHED = "fs_p"
         fun isValidFavCat(favCat: Int): Boolean = favCat in 0..9
     }
 }

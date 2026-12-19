@@ -342,6 +342,9 @@
     <string name="need_sign_in">Signing in is required</string>
     <!-- Favorites Collection -->
     <string name="default_favorites_collection">Default favorites collection</string>
+    <string name="favorites_sort_order">Sort order</string>
+    <string name="favorites_sort_favorited">Favorited time</string>
+    <string name="favorites_sort_published">Published time</string>
     <string name="cloud_favorites">Cloud Favorites</string>
     <string name="let_me_select">Let me select</string>
     <!-- Favorites Fab Action -->

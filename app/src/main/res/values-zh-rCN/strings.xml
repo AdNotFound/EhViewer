@@ -314,6 +314,9 @@
     <string name="need_sign_in">需要登录</string>
     <!-- Favorites Collection -->
     <string name="default_favorites_collection">默认收藏夹</string>
+    <string name="favorites_sort_order">排序方式</string>
+    <string name="favorites_sort_favorited">按收藏时间</string>
+    <string name="favorites_sort_published">按发布时间</string>
     <string name="cloud_favorites">云端收藏</string>
     <string name="let_me_select">让我选择</string>
     <!-- Favorites Fab Action -->
