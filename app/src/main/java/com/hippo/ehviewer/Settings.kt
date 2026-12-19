@@ -146,7 +146,7 @@ object Settings {
     const val KEY_DOUBLE_PAGE_GAP = "double_page_gap"
     private const val DEFAULT_DOUBLE_PAGE_GAP = 0
     const val KEY_READ_IMAGE_LIMIT = "read_image_limit"
-    private const val DEFAULT_READ_IMAGE_LIMIT = 1 // 1x equivalent (index 1 in [3/4, 1, 4/3, 1.5, 2, 3])
+    private const val DEFAULT_READ_IMAGE_LIMIT = 4 // 2x equivalent (index 4 in [3/4, 1, 4/3, 1.5, 2, 3])
 
     /********************
      ****** Layout

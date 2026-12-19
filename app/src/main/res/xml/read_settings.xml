@@ -45,7 +45,7 @@
         app:iconSpaceReserved="false" />
 
     <com.hippo.ehviewer.preference.ScaleSeekBarPreference
-        android:defaultValue="1"
+        android:defaultValue="4"
         android:key="read_image_limit"
         android:title="@string/settings_read_image_limit"
         app:iconSpaceReserved="false" />
