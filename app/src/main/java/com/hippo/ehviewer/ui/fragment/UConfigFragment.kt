@@ -119,8 +119,17 @@ class UConfigFragment : BaseFragment() {
         .build()
 
     override fun onDestroyView() {
-        super.onDestroyView()
-        webView!!.destroy()
+        loaded = false
+        webView?.run {
+            stopLoading()
+            removeJavascriptInterface("SniBridge")
+            webViewClient = WebViewClient()
+            webChromeClient = null
+            (parent as? ViewGroup)?.removeView(this)
+            destroy()
+        }
+        webView = null
+        progress = null
 
         // Put cookies back to okhttp cookie store
         val cookieManager = CookieManager.getInstance()
@@ -139,6 +148,7 @@ class UConfigFragment : BaseFragment() {
                 }
             }
         }
+        super.onDestroyView()
     }
 
     override fun getFragmentTitle(): Int = R.string.u_config
@@ -165,4 +175,5 @@ class UConfigFragment : BaseFragment() {
             loaded = true
         }
     }
+
 }

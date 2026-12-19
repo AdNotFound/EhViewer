@@ -21,8 +21,11 @@ import android.util.AttributeSet;
 
 import androidx.appcompat.widget.AppCompatTextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class ObservedTextView extends AppCompatTextView {
-    private OnWindowAttachListener mOnWindowAttachListener;
+    private List<OnWindowAttachListener> mOnWindowAttachListeners;
 
     public ObservedTextView(Context context) {
         super(context);
@@ -40,8 +43,10 @@ public class ObservedTextView extends AppCompatTextView {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
 
-        if (mOnWindowAttachListener != null) {
-            mOnWindowAttachListener.onAttachedToWindow();
+        if (mOnWindowAttachListeners != null) {
+            for (OnWindowAttachListener listener : mOnWindowAttachListeners) {
+                listener.onAttachedToWindow();
+            }
         }
     }
 
@@ -49,13 +54,30 @@ public class ObservedTextView extends AppCompatTextView {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
 
-        if (mOnWindowAttachListener != null) {
-            mOnWindowAttachListener.onDetachedFromWindow();
+        if (mOnWindowAttachListeners != null) {
+            for (OnWindowAttachListener listener : mOnWindowAttachListeners) {
+                listener.onDetachedFromWindow();
+            }
         }
     }
 
-    public void setOnWindowAttachListener(OnWindowAttachListener onWindowAttachListener) {
-        mOnWindowAttachListener = onWindowAttachListener;
+    public void addOnWindowAttachListener(OnWindowAttachListener onWindowAttachListener) {
+        if (onWindowAttachListener == null) {
+            return;
+        }
+        if (mOnWindowAttachListeners == null) {
+            mOnWindowAttachListeners = new ArrayList<>();
+        }
+        mOnWindowAttachListeners.add(onWindowAttachListener);
+    }
+
+    public void clearOnWindowAttachListeners() {
+        if (mOnWindowAttachListeners != null) {
+            for (OnWindowAttachListener listener : mOnWindowAttachListeners) {
+                listener.onDetachedFromWindow();
+            }
+            mOnWindowAttachListeners.clear();
+        }
     }
 
     public interface OnWindowAttachListener {

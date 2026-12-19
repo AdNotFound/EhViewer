@@ -19,6 +19,7 @@ package com.hippo.util;
 import android.util.Log;
 import com.hippo.yorozuya.IOUtils;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 
 public final class LogCat {
@@ -26,13 +27,22 @@ public final class LogCat {
     }
 
     public static boolean save(OutputStream outputStream) {
+        Process p = null;
         try {
-            Process p = Runtime.getRuntime().exec("logcat -d");
-            IOUtils.copy(p.getInputStream(), outputStream);
+            p = Runtime.getRuntime().exec("logcat -d");
+            try (InputStream is = p.getInputStream()) {
+                IOUtils.copy(is, outputStream);
+            }
             return true;
         } catch (IOException e) {
             Log.e("LogCat", "Error saving logcat output", e);
             return false;
+        } finally {
+            if (p != null) {
+                IOUtils.closeQuietly(p.getErrorStream());
+                IOUtils.closeQuietly(p.getOutputStream());
+                p.destroy();
+            }
         }
     }
 }

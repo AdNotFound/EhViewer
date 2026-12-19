@@ -318,6 +318,11 @@ class DownloadsScene :
         DownloadManager.commitDownloadOrder()
         DownloadManager.commitLabelOrder()
         super.onDestroyView()
+        mFastScroller?.setOnDragHandlerListener(null)
+        mFastScroller?.detachedFromRecyclerView()
+        mFastScroller = null
+        mItemTouchHelper?.attachToRecyclerView(null)
+        mItemTouchHelper = null
         if (null != mRecyclerView) {
             mRecyclerView!!.stopScroll()
             mRecyclerView = null
@@ -326,7 +331,7 @@ class DownloadsScene :
             removeAboveSnackView(mFabLayout!!)
             mFabLayout = null
         }
-        mRecyclerView = null
+        mTip = null
         mViewTransition = null
         mAdapter = null
         mLayoutManager = null
@@ -529,6 +534,13 @@ class DownloadsScene :
         mLabelItemTouchHelper!!.attachToRecyclerView(recyclerView)
         recyclerView.adapter = mLabelAdapter
         return view
+    }
+
+    override fun onDestroyDrawerView() {
+        super.onDestroyDrawerView()
+        mLabelItemTouchHelper?.attachToRecyclerView(null)
+        mLabelItemTouchHelper = null
+        mLabelAdapter = null
     }
 
     override fun onBackPressed() {

@@ -38,16 +38,16 @@ public class SqlUtils {
 
     public static void dropAllTable(SQLiteDatabase db) {
         List<String> tables = new ArrayList<>();
-        Cursor cursor = db.rawQuery("SELECT * FROM sqlite_master WHERE type='table';", null);
-        cursor.moveToFirst();
-        while (!cursor.isAfterLast()) {
-            String tableName = cursor.getString(1);
-            if (!tableName.equals("android_metadata") &&
-                    !tableName.equals("sqlite_sequence"))
-                tables.add(tableName);
-            cursor.moveToNext();
+        try (Cursor cursor = db.rawQuery("SELECT * FROM sqlite_master WHERE type='table';", null)) {
+            cursor.moveToFirst();
+            while (!cursor.isAfterLast()) {
+                String tableName = cursor.getString(1);
+                if (!tableName.equals("android_metadata") &&
+                        !tableName.equals("sqlite_sequence"))
+                    tables.add(tableName);
+                cursor.moveToNext();
+            }
         }
-        cursor.close();
 
         for (String tableName : tables) {
             dropTable(db, tableName);

@@ -411,10 +411,10 @@ class GalleryDetailScene :
         mGalleryInfo?.let {
             // Other Actions
             viewLifecycleOwner.lifecycleScope.launchIO {
-                runCatching {
-                    val queen = SpiderQueen.obtainSpiderQueen(it, MODE_READ)
-                    val startPage = queen.awaitStartPage()
-                    SpiderQueen.releaseSpiderQueen(queen, MODE_READ)
+                runSuspendCatching {
+                    val startPage = SpiderQueen.withQueen(it, MODE_READ) { queen ->
+                        queen.awaitStartPage()
+                    }
                     withUIContext {
                         mRead!!.text = if (startPage == 0) {
                             getString(R.string.read)

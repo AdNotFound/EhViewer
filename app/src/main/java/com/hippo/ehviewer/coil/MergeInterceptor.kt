@@ -52,6 +52,7 @@ object MergeInterceptor : Interceptor {
                 // URL changed (e.g., stale cached URL vs fresh API URL for same position),
                 // discard the old request and start fresh with the new URL.
                 activeRequests.remove(key)
+                existing.deferred.cancel()
             }
             val gen = nextGeneration++
             activeRequests.getOrPut(key) {

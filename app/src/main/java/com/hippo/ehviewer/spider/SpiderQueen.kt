@@ -42,6 +42,7 @@ import com.hippo.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -83,7 +84,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     private var mOldDownloadDir: UniFile? = null
     private var mOldHashMap: MutableMap<String, Int>? = null
+    @Volatile
     private var mReadReference = 0
+    @Volatile
     private var mDownloadReference = 0
     private val mImageUrls = hashMapOf<Long, String>()
 
@@ -232,20 +235,27 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private fun setMode(@Mode mode: Int) {
         when (mode) {
             MODE_READ -> mReadReference++
-            MODE_DOWNLOAD -> mDownloadReference++
+            MODE_DOWNLOAD -> {
+                check(mDownloadReference == 0) { "mDownloadReference can't more than 1" }
+                mDownloadReference++
+            }
         }
-        check(mDownloadReference <= 1) { "mDownloadReference can't more than 1" }
     }
 
     private fun clearMode(@Mode mode: Int) {
         when (mode) {
-            MODE_READ -> mReadReference--
-            MODE_DOWNLOAD -> mDownloadReference--
+            MODE_READ -> {
+                check(mReadReference > 0) { "Mode reference < 0" }
+                mReadReference--
+            }
+            MODE_DOWNLOAD -> {
+                check(mDownloadReference > 0) { "Mode reference < 0" }
+                mDownloadReference--
+            }
         }
-        check(!(mReadReference < 0 || mDownloadReference < 0)) { "Mode reference < 0" }
     }
 
-    private val prepareJob = launchIO { doPrepare() }
+    private val prepareJob = launch(Dispatchers.IO, start = CoroutineStart.LAZY) { doPrepare() }
 
     private suspend fun doPrepare() {
         mSpiderDen.downloadDir = SpiderDen.getGalleryDownloadDir(galleryInfo.gid)?.takeIf { it.isDirectory }
@@ -924,9 +934,14 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                     if (!force && getPageState(index) != STATE_DOWNLOADING) {
                         val cachedSrc = mSpiderDen.getImageSource(index)
                         if (cachedSrc != null) {
-                            scheduler.cancelSilently(index)
-                            if (getPageState(index) != STATE_FINISHED) {
-                                updatePageState(index, STATE_FINISHED)
+                            try {
+                                scheduler.cancelSilently(index)
+                                if (getPageState(index) != STATE_FINISHED) {
+                                    updatePageState(index, STATE_FINISHED)
+                                }
+                            } catch (t: Throwable) {
+                                cachedSrc.close()
+                                throw t
                             }
                             decodeAndNotify(index, cachedSrc)
                             return
@@ -959,6 +974,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         const val STATE_FAILED = 3
         const val SPIDER_INFO_FILENAME = ".ehviewer"
         const val GET_FULL_HASH = true
+        private val sQueenLock = Any()
         private val sQueenMap = LongSparseArray<SpiderQueen>()
         private val PTOKEN_FAILED_MESSAGE = GetText.getString(R.string.error_get_ptoken_error)
         private val ERROR_TIMEOUT = GetText.getString(R.string.error_timeout)
@@ -969,7 +985,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private const val WORKER_DEBUG_TAG = "SpiderQueenWorker"
 
         fun reset(gid: Long) {
-            sQueenMap[gid]?.resetStates()
+            val queen = synchronized(sQueenLock) { sQueenMap[gid] }
+            queen?.resetStates()
         }
 
         private fun check509(url: String) {
@@ -978,21 +995,51 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
         fun obtainSpiderQueen(galleryInfo: GalleryInfo, @Mode mode: Int): SpiderQueen {
             val gid = galleryInfo.gid
-            return (sQueenMap[gid] ?: SpiderQueen(galleryInfo).also { sQueenMap[gid] = it }).apply {
-                setMode(mode)
-                launchIO { if (awaitReady()) updateMode() }
+            var created = false
+            val queen = synchronized(sQueenLock) {
+                (sQueenMap[gid] ?: SpiderQueen(galleryInfo).also {
+                    sQueenMap[gid] = it
+                    created = true
+                }).also {
+                    it.setMode(mode)
+                }
             }
+            if (created) {
+                queen.prepareJob.start()
+            }
+            queen.launchIO { if (queen.awaitReady()) queen.updateMode() }
+            return queen
         }
 
         fun releaseSpiderQueen(queen: SpiderQueen, @Mode mode: Int) {
-            queen.run {
-                clearMode(mode)
-                if (mReadReference == 0 && mDownloadReference == 0) {
-                    stop()
-                    sQueenMap.remove(galleryInfo.gid)
+            val shouldStop = synchronized(sQueenLock) {
+                queen.clearMode(mode)
+                if (queen.mReadReference == 0 && queen.mDownloadReference == 0) {
+                    if (sQueenMap[queen.galleryInfo.gid] === queen) {
+                        sQueenMap.remove(queen.galleryInfo.gid)
+                    }
+                    true
                 } else {
-                    launchIO { if (awaitReady()) updateMode() }
+                    false
                 }
+            }
+            if (shouldStop) {
+                queen.stop()
+            } else {
+                queen.launchIO { if (queen.awaitReady()) queen.updateMode() }
+            }
+        }
+
+        suspend inline fun <T> withQueen(
+            galleryInfo: GalleryInfo,
+            @Mode mode: Int,
+            block: (SpiderQueen) -> T,
+        ): T {
+            val queen = obtainSpiderQueen(galleryInfo, mode)
+            return try {
+                block(queen)
+            } finally {
+                releaseSpiderQueen(queen, mode)
             }
         }
 

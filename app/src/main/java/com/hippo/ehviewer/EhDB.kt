@@ -280,19 +280,20 @@ object EhDB {
                 context.deleteDatabase(ehExportName)
                 val newDb =
                     databaseBuilder(context, EhDatabase::class.java, ehExportName).build()
-
-                // Copy data to a export db
-                copyDao(db.downloadsDao(), newDb.downloadsDao())
-                copyDao(db.downloadLabelDao(), newDb.downloadLabelDao())
-                copyDao(db.downloadDirnameDao(), newDb.downloadDirnameDao())
-                copyDao(db.historyDao(), newDb.historyDao())
-                copyDao(db.quickSearchDao(), newDb.quickSearchDao())
-                copyDao(db.localFavoritesDao(), newDb.localFavoritesDao())
-                copyDao(db.filterDao(), newDb.filterDao())
-                copyDao(db.bookmarksBao(), newDb.bookmarksBao())
-
-                // Close export db so we can copy it
-                newDb.close()
+                try {
+                    // Copy data to a export db
+                    copyDao(db.downloadsDao(), newDb.downloadsDao())
+                    copyDao(db.downloadLabelDao(), newDb.downloadLabelDao())
+                    copyDao(db.downloadDirnameDao(), newDb.downloadDirnameDao())
+                    copyDao(db.historyDao(), newDb.historyDao())
+                    copyDao(db.quickSearchDao(), newDb.quickSearchDao())
+                    copyDao(db.localFavoritesDao(), newDb.localFavoritesDao())
+                    copyDao(db.filterDao(), newDb.filterDao())
+                    copyDao(db.bookmarksBao(), newDb.bookmarksBao())
+                } finally {
+                    // Close export db so we can copy it
+                    newDb.close()
+                }
 
                 // Copy export db to data dir
                 val dbFile = context.getDatabasePath(ehExportName)

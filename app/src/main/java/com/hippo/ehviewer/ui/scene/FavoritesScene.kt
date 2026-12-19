@@ -401,6 +401,8 @@ class FavoritesScene :
 
     override fun onDestroyView() {
         super.onDestroyView()
+        SimpleHandler.getInstance().removeCallbacks(showNormalFabsRunnable)
+        mSearchBarMover?.cancelAnimation()
         if (null != mHelper) {
             mHelper!!.destroy()
             if (1 == mHelper!!.shownViewIndex) {
@@ -419,6 +421,8 @@ class FavoritesScene :
         mSearchBar = null
         mSearchBarMover = null
         mLeftDrawable = null
+        mActionFabDrawable = null
+        mDrawerLayout = null
         mOldFavCat = null
         mOldKeyword = null
     }

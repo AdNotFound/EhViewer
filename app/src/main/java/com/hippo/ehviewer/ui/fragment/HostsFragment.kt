@@ -45,6 +45,7 @@ import rikka.core.res.resolveColor
 class HostsFragment : BaseFragment(), View.OnClickListener {
     private var hosts: Hosts? = null
     private var data: List<Pair<String, String>>? = null
+    private var recyclerView: RecyclerView? = null
     private var mViewTransition: ViewTransition? = null
     private var adapter: HostsAdapter? = null
 
@@ -63,6 +64,7 @@ class HostsFragment : BaseFragment(), View.OnClickListener {
     ): View? {
         val view = inflater.inflate(R.layout.activity_hosts, container, false)
         val recyclerView: RecyclerView = view.findViewById<EasyRecyclerView>(R.id.recycler_view)
+        this.recyclerView = recyclerView
         val tip = ViewUtils.`$$`(view, R.id.tip) as TextView
         mViewTransition = ViewTransition(recyclerView, tip)
         val fab = view.findViewById<FloatingActionButton>(R.id.fab)
@@ -85,6 +87,14 @@ class HostsFragment : BaseFragment(), View.OnClickListener {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         updateView(false)
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        recyclerView?.adapter = null
+        recyclerView = null
+        mViewTransition = null
+        adapter = null
     }
 
     fun onItemClick(position: Int): Boolean {

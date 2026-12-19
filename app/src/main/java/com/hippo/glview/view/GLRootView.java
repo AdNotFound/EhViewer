@@ -684,6 +684,14 @@ public class GLRootView extends GLSurfaceView
     protected void onDetachedFromWindow() {
         cancelPendingTopStripSample();
         unfreeze();
+        ArrayList<OnGLIdleListener> cancelled;
+        synchronized (mIdleListeners) {
+            cancelled = new ArrayList<>(mIdleListeners);
+            mIdleListeners.clear();
+        }
+        for (int i = 0, n = cancelled.size(); i < n; i++) {
+            cancelled.get(i).onGLIdleCancelled();
+        }
         ImageTexture.drainTilePool();
         super.onDetachedFromWindow();
     }

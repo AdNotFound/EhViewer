@@ -81,6 +81,12 @@ class DownloadService :
 
     override fun onDestroy() {
         super.onDestroy()
+        mDownloadingDelay?.release()
+        mDownloadingDelay = null
+        mDownloadedDelay?.release()
+        mDownloadedDelay = null
+        m509Delay?.release()
+        m509Delay = null
         mNotifyManager = null
         if (mDownloadManager != null) {
             mDownloadManager!!.setDownloadListener(null)
@@ -487,6 +493,11 @@ class DownloadService :
                     SimpleHandler.getInstance().postDelayed(this, DELAY)
                 }
             }
+        }
+
+        fun release() {
+            SimpleHandler.getInstance().removeCallbacks(this)
+            mPosted = false
         }
 
         override fun run() {

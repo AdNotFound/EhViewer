@@ -233,6 +233,11 @@ public class Slider extends View {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
 
+        if (mCheckForShowBubble != null) {
+            SimpleHandler.getInstance().removeCallbacks(mCheckForShowBubble);
+        }
+        mProgressAnimation.cancel();
+        mBubbleScaleAnimation.cancel();
         mPopup.dismiss();
     }
 

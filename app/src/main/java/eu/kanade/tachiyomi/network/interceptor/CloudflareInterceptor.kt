@@ -295,13 +295,15 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
             }
         }
 
-        latch.awaitFor30Seconds()
-        cancelled.set(true)
-
-        executor.execute {
-            webviewRef.getAndSet(null)?.run {
-                stopLoading()
-                destroy()
+        try {
+            latch.awaitFor30Seconds()
+        } finally {
+            cancelled.set(true)
+            executor.execute {
+                webviewRef.getAndSet(null)?.run {
+                    stopLoading()
+                    destroy()
+                }
             }
         }
 

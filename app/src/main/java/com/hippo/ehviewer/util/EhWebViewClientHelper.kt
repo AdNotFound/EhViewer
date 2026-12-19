@@ -102,6 +102,7 @@ object EhWebViewClientHelper {
             return null
         }
 
+        var response: Response? = null
         return try {
             val cookieManager = CookieManager.getInstance()
             val builder = Request.Builder().url(url.toString())
@@ -115,7 +116,7 @@ object EhWebViewClientHelper {
                 builder.header("Cookie", it)
             }
 
-            val response = EhApplication.webViewOkHttpClient.newCall(builder.build()).execute()
+            response = EhApplication.webViewOkHttpClient.newCall(builder.build()).execute()
             val code = response.code
             if (code !in 100..599 || code in 300..399) {
                 response.close()
@@ -145,6 +146,7 @@ object EhWebViewClientHelper {
                 body.byteStream(),
             )
         } catch (e: Exception) {
+            response?.close()
             e.printStackTrace()
             null
         }

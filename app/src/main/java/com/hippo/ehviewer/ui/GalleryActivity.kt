@@ -1003,6 +1003,11 @@ class GalleryActivity :
         mSidebarScrollHandler.removeCallbacksAndMessages(null)
         mSidebarAnimator?.cancel()
         mSidebarAnimator = null
+        mSeekBarPanelAnimator?.cancel()
+        mSeekBarPanelAnimator = null
+        if (::dialog.isInitialized && dialog.isShowing) {
+            dialog.dismiss()
+        }
         mReaderSidebarToggleController?.release()
         mReaderSidebarToggleController = null
         mReaderSidebarResizeHandle = null

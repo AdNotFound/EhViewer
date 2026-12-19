@@ -36,8 +36,12 @@ import com.hippo.unifile.openInputStream
 import com.hippo.util.launchUI
 import com.hippo.util.runSuspendCatching
 import com.hippo.util.withUIContext
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import okio.buffer
 import okio.source
 
@@ -45,103 +49,121 @@ class RestoreDownloadPreference(
     context: Context,
     attrs: AttributeSet? = null,
 ) : TaskPreference(context, attrs) {
-    private var restoreDirCount = 0
-    private val nonSpiderInfoItemList = mutableListOf<Long>()
-
     @SuppressLint("ParcelCreator")
     private class RestoreItem(val dirname: String, gid: Long, token: String) : BaseGalleryInfo(gid, token)
 
-    private fun getRestoreItem(dir: UniFile): RestoreItem? {
-        if (!dir.isDirectory) return null
-        return runCatching {
-            val result = dir.findFile(SPIDER_INFO_FILENAME)?.let {
-                readFromUniFile(it)?.run {
-                    GalleryDetailUrlParser.Result(gid, token!!)
-                }
-            } ?: dir.findFile(COMIC_INFO_FILE)?.let { file ->
-                file.openInputStream().source().buffer().use {
-                    GalleryDetailUrlParser.parse(it.readUtf8())
-                }.also {
-                    it?.apply { nonSpiderInfoItemList.add(gid) }
-                }
-            } ?: return null
-            val gid = result.gid
-            val dirname = dir.name!!
-            if (DownloadManager.containDownloadInfo(gid)) {
-                // Restore download dir to avoid re-download
-                val dbDirname = DownloadManager.getDownloadDirname(gid)
-                if (null == dbDirname || dirname != dbDirname) {
-                    DownloadManager.putDownloadDirname(gid, dirname)
-                    restoreDirCount++
-                }
-                return null
-            }
-            RestoreItem(dirname, gid, result.token)
-        }.onFailure {
-            it.printStackTrace()
-        }.getOrNull()
-    }
-
-    private suspend fun doRealWork(): List<RestoreItem>? {
-        val dir = Settings.downloadLocation ?: return null
-        val files = dir.listFiles() ?: return null
-        return runSuspendCatching {
-            files.mapNotNull { getRestoreItem(it) }.also {
-                fillGalleryListByApi(it, EhUrl.referer)
-            }
-        }.onFailure {
-            it.printStackTrace()
-        }.getOrNull()
-    }
-
     override val jobTitle = JOB_TITLE_RESTORE_DOWNLOAD
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun launchJob() {
-        if (singletonJob?.isActive == true) {
-            singletonJob?.invokeOnCompletion {
+        val activeJob = singletonJob?.takeIf { it.isActive }
+        if (activeJob != null) {
+            trackCompletion(activeJob) {
                 launchUI {
-                    mDialog.dismiss()
+                    dismissTaskDialog()
                 }
             }
         } else {
-            singletonJob = launch {
-                val result = doRealWork()
-                withUIContext {
-                    if (result == null) {
-                        showTip(RESTORE_FAILED)
-                    } else {
-                        if (result.isEmpty()) {
-                            showTip(RESTORE_COUNT_MSG(restoreDirCount))
-                        } else {
-                            var count = 0
-                            result.forEach { item ->
-                                if (null != item.title) {
-                                    val gid = item.gid
-                                    // Put to download
-                                    DownloadManager.addDownload(item, null)
-                                    // Put download dir to DB
-                                    DownloadManager.putDownloadDirname(gid, item.dirname)
-                                    // Create missing .ehviewer file
-                                    if (gid in nonSpiderInfoItemList) {
-                                        getGalleryDownloadDir(gid)?.run {
-                                            createFile(SPIDER_INFO_FILENAME)?.also {
-                                                SpiderInfo(gid, item.token, item.pages).saveToUniFile(it)
-                                            }
-                                        }
-                                    }
-                                    count++
-                                }
-                            }
-                            showTip(RESTORE_COUNT_MSG(count + restoreDirCount))
+            val newJob = backgroundScope.async { doRealWorkAndApply() }
+            singletonJob = newJob
+            newJob.invokeOnCompletion {
+                if (singletonJob === newJob) singletonJob = null
+            }
+            trackCompletion(newJob) { cause ->
+                if (cause == null) {
+                    val tip = newJob.getCompleted()
+                    launchUI {
+                        if (mTaskDialog != null) {
+                            showTip(tip)
+                            dismissTaskDialog()
                         }
                     }
-                    mDialog.dismiss()
                 }
             }
         }
     }
 
     companion object {
+        private fun getRestoreItem(
+            dir: UniFile,
+            nonSpiderInfoItemList: MutableList<Long>,
+            onDirRestored: () -> Unit,
+        ): RestoreItem? {
+            if (!dir.isDirectory) return null
+            return runCatching {
+                val result = dir.findFile(SPIDER_INFO_FILENAME)?.let {
+                    readFromUniFile(it)?.run {
+                        GalleryDetailUrlParser.Result(gid, token!!)
+                    }
+                } ?: dir.findFile(COMIC_INFO_FILE)?.let { file ->
+                    file.openInputStream().source().buffer().use {
+                        GalleryDetailUrlParser.parse(it.readUtf8())
+                    }.also {
+                        it?.apply { nonSpiderInfoItemList.add(gid) }
+                    }
+                } ?: return null
+                val gid = result.gid
+                val dirname = dir.name!!
+                if (DownloadManager.containDownloadInfo(gid)) {
+                    // Restore download dir to avoid re-download
+                    val dbDirname = DownloadManager.getDownloadDirname(gid)
+                    if (null == dbDirname || dirname != dbDirname) {
+                        DownloadManager.putDownloadDirname(gid, dirname)
+                        onDirRestored()
+                    }
+                    return null
+                }
+                RestoreItem(dirname, gid, result.token)
+            }.onFailure {
+                it.printStackTrace()
+            }.getOrNull()
+        }
+
+        private suspend fun doRealWorkAndApply(): String {
+            val dir = Settings.downloadLocation ?: return RESTORE_FAILED
+            val files = dir.listFiles() ?: return RESTORE_FAILED
+            var restoreDirCount = 0
+            val nonSpiderInfoItemList = mutableListOf<Long>()
+            val result = runSuspendCatching {
+                files.mapNotNull {
+                    getRestoreItem(it, nonSpiderInfoItemList) { restoreDirCount++ }
+                }.also {
+                    fillGalleryListByApi(it, EhUrl.referer)
+                }
+            }.onFailure {
+                it.printStackTrace()
+            }.getOrNull() ?: return RESTORE_FAILED
+
+            if (result.isEmpty()) {
+                return RESTORE_COUNT_MSG(restoreDirCount)
+            }
+
+            var count = 0
+            withUIContext {
+                result.forEach { item ->
+                    if (null != item.title) {
+                        val gid = item.gid
+                        // Put to download
+                        DownloadManager.addDownload(item, null)
+                        // Put download dir to DB
+                        DownloadManager.putDownloadDirname(gid, item.dirname)
+                        count++
+                    }
+                }
+            }
+            // Create missing .ehviewer files off the main thread
+            result.forEach { item ->
+                if (null != item.title && item.gid in nonSpiderInfoItemList) {
+                    getGalleryDownloadDir(item.gid)?.run {
+                        createFile(SPIDER_INFO_FILENAME)?.also {
+                            SpiderInfo(item.gid, item.token, item.pages).saveToUniFile(it)
+                        }
+                    }
+                }
+            }
+            return RESTORE_COUNT_MSG(count + restoreDirCount)
+        }
+
         private val JOB_TITLE_RESTORE_DOWNLOAD = GetText.getString(R.string.settings_download_restore_download_items)
         private val RESTORE_NOT_FOUND = GetText.getString(R.string.settings_download_restore_not_found)
         private val RESTORE_FAILED = GetText.getString(R.string.settings_download_restore_failed)
@@ -151,4 +173,7 @@ class RestoreDownloadPreference(
 }
 
 private const val COMIC_INFO_FILE = "ComicInfo.xml"
-private var singletonJob: Job? = null
+private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+@Volatile
+private var singletonJob: Deferred<String>? = null

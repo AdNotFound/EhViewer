@@ -221,17 +221,16 @@ static int archive_skip_to_index(archive_ctx *ctx, int index) {
 
 static int archive_get_ctx(archive_ctx **ctxptr, int idx) {
     int ret;
+    int pool_idx = -1;
     archive_ctx *ctx = NULL;
     pthread_mutex_lock(&ctx_pool_mutex);
     for (int i = 0; i < CTX_POOL_SIZE; i++) {
-        if (!ctx_pool[i])
+        if (!ctx_pool[i] || ctx_pool[i]->using || ctx_pool[i]->next_index > idx)
             continue;
-        if (ctx_pool[i]->using)
-            continue;
-        if (ctx_pool[i]->next_index > idx)
-            continue;
-        if (!ctx || ctx_pool[i]->next_index > ctx->next_index)
+        if (!ctx || ctx_pool[i]->next_index > ctx->next_index) {
             ctx = ctx_pool[i];
+            pool_idx = i;
+        }
         if (ctx->next_index == idx)
             break;
     }
@@ -244,10 +243,13 @@ static int archive_get_ctx(archive_ctx **ctxptr, int idx) {
         int victimIdx = 0;
         int replace = 1;
         ctx = archive_alloc_ctx();
+        if (!ctx)
+            return -1;
         pthread_mutex_lock(&ctx_pool_mutex);
         for (int i = 0; i < CTX_POOL_SIZE; i++) {
             if (!ctx_pool[i]) {
                 ctx_pool[i] = ctx;
+                pool_idx = i;
                 replace = 0;
                 break;
             }
@@ -258,7 +260,10 @@ static int archive_get_ctx(archive_ctx **ctxptr, int idx) {
                 victimIdx = i;
             }
         }
-        if (replace) ctx_pool[victimIdx] = ctx;
+        if (replace) {
+            ctx_pool[victimIdx] = ctx;
+            pool_idx = victimIdx;
+        }
         pthread_mutex_unlock(&ctx_pool_mutex);
         if (replace) archive_release_ctx(victimCtx);
     }
@@ -266,6 +271,10 @@ static int archive_get_ctx(archive_ctx **ctxptr, int idx) {
     if (ret != idx) {
         ret = archive_errno(ctx->arc);
         LOGE("Skip to index failed: %s", archive_error_string(ctx->arc));
+        pthread_mutex_lock(&ctx_pool_mutex);
+        if (ctx_pool && pool_idx >= 0 && ctx_pool[pool_idx] == ctx)
+            ctx_pool[pool_idx] = NULL;
+        pthread_mutex_unlock(&ctx_pool_mutex);
         archive_release_ctx(ctx);
         return ret;
     }
@@ -284,16 +293,16 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_openArchive(JNIEnv *env, jclass thiz, jint
         return 0;
     }
     archiveSize = size;
-    ctx_pool = calloc(CTX_POOL_SIZE, sizeof(archive_ctx **));
+    ctx_pool = calloc(CTX_POOL_SIZE, sizeof(archive_ctx *));
+    if (!ctx_pool) goto fail;
     ctx = archive_alloc_ctx();
-    if (!ctx) return 0;
+    if (!ctx) goto fail;
 
     entryCount = archive_list_all_entries(ctx);
     LOGI("%s%zu%s", "Found ", entryCount, " images in archive");
     if (!entryCount) {
         LOGE("%s%s", "Archive read failed: ", archive_error_string(ctx->arc));
-        archive_release_ctx(ctx);
-        return 0;
+        goto fail;
     }
 
     // We must read through the file|vm then we can know whether it is encrypted
@@ -321,11 +330,24 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_openArchive(JNIEnv *env, jclass thiz, jint
     archive_release_ctx(ctx);
 
     ctx = archive_alloc_ctx();
-    if (!ctx) return 0;
+    if (!ctx) goto fail;
     entries = calloc(entryCount, sizeof(entry));
     archive_map_entries_index(ctx, sort_entries);
     archive_release_ctx(ctx);
     return (int) entryCount;
+
+fail:
+    archive_release_ctx(ctx);
+    free(ctx_pool);
+    ctx_pool = NULL;
+    if (archiveAddr != MAP_FAILED) {
+        munmap(archiveAddr, archiveSize);
+        archiveAddr = MAP_FAILED;
+    }
+    archiveSize = 0;
+    entryCount = 0;
+    need_encrypt = false;
+    return 0;
 }
 
 JNIEXPORT jobject JNICALL
@@ -373,6 +395,7 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_closeArchive(JNIEnv *env, jclass thiz) {
     if (archiveAddr != MAP_FAILED) {
         munmap(archiveAddr, archiveSize);
         archiveAddr = MAP_FAILED;
+        archiveSize = 0;
     }
     for (int i = 0; i < MAX_PARALLEL_DECOMP; ++i) {
         free(decode_buffer[i]);
@@ -386,6 +409,7 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_closeArchive(JNIEnv *env, jclass thiz) {
         free(entries);
         entries = NULL;
     }
+    entryCount = 0;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -456,6 +480,8 @@ JNIEXPORT void JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_releaseByteBuffer(JNIEnv *env, jclass thiz, jobject buffer) {
     EH_UNUSED(thiz);
     void *addr = (*env)->GetDirectBufferAddress(env, buffer);
+    if (archiveAddr == MAP_FAILED || !addr)
+        return;
     if (!ADDR_IN_FILE_MAPPING(addr)) {
         release_decode_buffer(addr);
     }
