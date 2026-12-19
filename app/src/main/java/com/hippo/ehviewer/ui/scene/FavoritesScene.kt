@@ -60,10 +60,13 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.WindowInsetsAnimationHelper
 import com.hippo.ehviewer.client.EhClient
+import com.hippo.ehviewer.client.EhCookieStore
+import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhRequest
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.client.data.GalleryInfo
+import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.exception.AddFavoritesRangeException
 import com.hippo.ehviewer.client.parser.FavoritesParser
 import com.hippo.ehviewer.dao.QuickSearch
@@ -76,6 +79,8 @@ import com.hippo.ehviewer.widget.SearchBar
 import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.scene.Announcer
 import com.hippo.util.getParcelableCompat
+import com.hippo.util.launchIO
+import com.hippo.util.withUIContext
 import com.hippo.util.toEpochMillis
 import com.hippo.view.ViewTransition
 import com.hippo.widget.ContentLayout
@@ -89,6 +94,7 @@ import com.hippo.yorozuya.SimpleHandler
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -130,6 +136,8 @@ class FavoritesScene :
     private var mDrawerTitleView: TextView? = null
     private var mDrawerRecyclerView: EasyRecyclerView? = null
     private var mDrawerQuickSearch = false
+    private var mMyTagsCacheVersion = MyTagsCache.version
+    private var mLastHighlightMyTags = Settings.highlightMyTags
     private var mPrevFavCat: Int? = null
     private var mPrevKeyword: String? = null
     private var mClient: EhClient? = null
@@ -176,9 +184,36 @@ class FavoritesScene :
         }
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     override fun onResume() {
         super.onResume()
         mAdapter?.type = Settings.listMode
+        val highlightMyTags = Settings.highlightMyTags
+        val currentTagsVersion = MyTagsCache.version
+        if (mLastHighlightMyTags != highlightMyTags ||
+            (highlightMyTags && mMyTagsCacheVersion != currentTagsVersion)
+        ) {
+            mAdapter?.notifyDataSetChanged()
+        }
+        mLastHighlightMyTags = highlightMyTags
+        mMyTagsCacheVersion = currentTagsVersion
+        if (highlightMyTags) {
+            val memberId = EhUrl.HOST_E.toHttpUrlOrNull()
+                ?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
+            val site = Settings.gallerySite
+            if (MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) {
+                lifecycleScope.launchIO {
+                    MyTagsCache.fetchAndCacheAll(memberId, site, EhEngine::getMyTags) {
+                        withUIContext {
+                            if (isAdded) {
+                                mMyTagsCacheVersion = MyTagsCache.version
+                                mAdapter?.notifyDataSetChanged()
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun onInit() {

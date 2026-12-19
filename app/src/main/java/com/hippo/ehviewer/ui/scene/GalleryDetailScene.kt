@@ -1986,28 +1986,10 @@ class GalleryDetailScene :
     private fun prefetchMyTagsIfNeeded(memberId: String?, site: Int) {
         if (!MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) return
         lifecycleScope.launchIO {
-            runCatching { EhEngine.getMyTags(1) }.onSuccess { firstPage ->
-                MyTagsCache.updateFromPage(memberId, site, firstPage)
+            MyTagsCache.fetchAndCacheAll(memberId, site, EhEngine::getMyTags) {
                 withUIContext {
                     if (isAdded && mTags != null) {
                         bindTags(mGalleryDetail?.tags)
-                    }
-                }
-                val remaining = MyTagsCache.missingTagSets(memberId, site, firstPage.tagSets)
-                if (remaining.isNotEmpty()) {
-                    var updated = false
-                    for (tagSetNum in remaining) {
-                        runCatching { EhEngine.getMyTags(tagSetNum) }.onSuccess { extraPage ->
-                            MyTagsCache.updateFromPage(memberId, site, extraPage)
-                            updated = true
-                        }
-                    }
-                    if (updated) {
-                        withUIContext {
-                            if (isAdded && mTags != null) {
-                                bindTags(mGalleryDetail?.tags)
-                            }
-                        }
                     }
                 }
             }

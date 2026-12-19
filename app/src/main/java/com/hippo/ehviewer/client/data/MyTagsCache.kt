@@ -156,6 +156,70 @@ object MyTagsCache {
         }
     }
 
+    /**
+     * Resolves the highest-priority highlight color across [rawTags] under a single lock acquisition.
+     */
+    fun findHighlightColor(
+        memberId: String?,
+        site: Int,
+        rawTags: Array<String>?,
+    ): String? {
+        if (rawTags.isNullOrEmpty()) return null
+        val key = scopeOrNull(memberId, site) ?: return null
+        synchronized(lock) {
+            if (activeScope != key || tagSets.isEmpty()) return null
+            var bestColor: String? = null
+            var bestWeight = Int.MIN_VALUE
+            for (rawTag in rawTags) {
+                val normalized = rawTag.trim().lowercase(Locale.ROOT)
+                if (normalized.isEmpty()) continue
+                for (set in tagSets.values) {
+                    if (!set.tagSetEnabled) continue
+                    val found = set.tagsByRawLower[normalized] ?: continue
+                    val color = when {
+                        found.color.isNotEmpty() -> found.color
+                        found.watched && set.tagSetColor.isNotEmpty() -> set.tagSetColor
+                        else -> ""
+                    }
+                    if (color.isNotEmpty() && found.weight > bestWeight) {
+                        bestWeight = found.weight
+                        bestColor = color
+                    }
+                }
+            }
+            return bestColor
+        }
+    }
+
+    /**
+     * One-shot session prefetch for all enabled/available tag sets in [memberId] + [site].
+     * Invokes [onUpdated] after the first page and again if additional tag sets are loaded.
+     */
+    suspend fun fetchAndCacheAll(
+        memberId: String?,
+        site: Int,
+        fetchPage: suspend (Int) -> MyTagsPageResult,
+        onUpdated: suspend () -> Unit,
+    ) {
+        runCatching { fetchPage(1) }.onSuccess { firstPage ->
+            updateFromPage(memberId, site, firstPage)
+            onUpdated()
+            val remaining = missingTagSets(memberId, site, firstPage.tagSets)
+            if (remaining.isNotEmpty()) {
+                var updated = false
+                for (tagSetNum in remaining) {
+                    runCatching { fetchPage(tagSetNum) }.onSuccess { extraPage ->
+                        updateFromPage(memberId, site, extraPage)
+                        updated = true
+                    }
+                }
+                if (updated) {
+                    onUpdated()
+                }
+            }
+        }
+    }
+
     fun clear() {
         synchronized(lock) {
             activeScope = null
