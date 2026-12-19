@@ -311,11 +311,11 @@ class GalleryListScene :
         mLastHighlightMyTagsMode = highlightMode
         mMyTagsCacheVersion = currentTagsVersion
         if (highlightMyTags) {
-            val memberId = EhUrl.HOST_E.toHttpUrlOrNull()
-                ?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
             val site = Settings.gallerySite
-            if (MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) {
-                lifecycleScope.launchIO {
+            lifecycleScope.launchIO {
+                val memberId = EhUrl.HOST_E.toHttpUrlOrNull()
+                    ?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
+                if (MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) {
                     MyTagsCache.fetchAndCacheAll(memberId, site, EhEngine::getMyTags) {
                         withUIContext {
                             if (isAdded) {

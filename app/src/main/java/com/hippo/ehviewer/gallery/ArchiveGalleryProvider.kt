@@ -134,13 +134,29 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
     }
 
     private suspend fun doRealWork(index: Int) {
-        val buffer = extractToByteBuffer(index)
-        buffer ?: return
-        check(buffer.isDirect)
-        val src = object : ByteBufferSource {
-            override val source: ByteBuffer = buffer
-            override fun close() {
-                releaseByteBuffer(buffer)
+        val rawBuffer = extractToByteBuffer(index)
+        rawBuffer ?: return
+        check(rawBuffer.isDirect)
+        val buffer: ByteBuffer
+        val src: ByteBufferSource
+        if (mightBeAnimated(rawBuffer)) {
+            val dup = rawBuffer.duplicate()
+            val owned = ByteBuffer.allocateDirect(dup.remaining())
+            owned.put(dup)
+            owned.flip()
+            releaseByteBuffer(rawBuffer)
+            buffer = owned
+            src = object : ByteBufferSource {
+                override val source: ByteBuffer = buffer
+                override fun close() = Unit
+            }
+        } else {
+            buffer = rawBuffer
+            src = object : ByteBufferSource {
+                override val source: ByteBuffer = buffer
+                override fun close() {
+                    releaseByteBuffer(buffer)
+                }
             }
         }
         runCatching {
@@ -161,6 +177,28 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
             throw it
         }
         notifyPageSucceed(index, image)
+    }
+
+    private fun mightBeAnimated(buffer: ByteBuffer): Boolean {
+        val pos = buffer.position()
+        val rem = buffer.remaining()
+        if (rem >= 4 &&
+            buffer.get(pos) == 'G'.code.toByte() &&
+            buffer.get(pos + 1) == 'I'.code.toByte() &&
+            buffer.get(pos + 2) == 'F'.code.toByte() &&
+            buffer.get(pos + 3) == '8'.code.toByte()
+        ) {
+            return true
+        }
+        return rem >= 12 &&
+            buffer.get(pos) == 'R'.code.toByte() &&
+            buffer.get(pos + 1) == 'I'.code.toByte() &&
+            buffer.get(pos + 2) == 'F'.code.toByte() &&
+            buffer.get(pos + 3) == 'F'.code.toByte() &&
+            buffer.get(pos + 8) == 'W'.code.toByte() &&
+            buffer.get(pos + 9) == 'E'.code.toByte() &&
+            buffer.get(pos + 10) == 'B'.code.toByte() &&
+            buffer.get(pos + 11) == 'P'.code.toByte()
     }
 
     override fun onForceRequest(index: Int) {
