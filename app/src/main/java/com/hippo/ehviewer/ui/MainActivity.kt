@@ -367,16 +367,22 @@ class MainActivity :
     }
 
     private fun checkDownloadLocation() {
-        val uniFile = Settings.downloadLocation
-        // null == uniFile for first start
-        if (null == uniFile || uniFile.ensureDir()) {
-            return
+        lifecycleScope.launchIO {
+            val uniFile = Settings.downloadLocation
+            // null == uniFile for first start
+            if (null == uniFile || uniFile.ensureDir()) {
+                return@launchIO
+            }
+            withUIContext {
+                if (!isFinishing && !isDestroyed) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle(R.string.waring)
+                        .setMessage(R.string.invalid_download_location)
+                        .setPositiveButton(R.string.get_it, null)
+                        .show()
+                }
+            }
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.waring)
-            .setMessage(R.string.invalid_download_location)
-            .setPositiveButton(R.string.get_it, null)
-            .show()
     }
 
     private fun checkMeteredNetwork() {

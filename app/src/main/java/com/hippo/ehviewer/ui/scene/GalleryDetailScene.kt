@@ -993,20 +993,45 @@ class GalleryDetailScene :
             if (galleryDetail.previewSet != null) {
                 // Ad-block results that landed while this scene was stopped are
                 // never replayed (adBlockEvents is a replay-0 SharedFlow), so
-                // rebind when the persisted blocked set no longer matches what
-                // the preview grid currently shows.
-                if (computeBlockedPages(galleryDetail) == mBoundBlockedPages) {
-                    return
+                // rebind on UI thread only when the persisted blocked set differs.
+                val targetGid = galleryDetail.gid
+                lifecycleScope.launchIO {
+                    val loaded = AdPageStateStore.loadEffectiveBlockedPages(targetGid)
+                    withUIContext {
+                        if (!isAdded || mGalleryDetail?.gid != targetGid) {
+                            return@withUIContext
+                        }
+                        if (loaded == mBoundBlockedPages) {
+                            return@withUIContext
+                        }
+                        val cachedDetail = galleryDetailCache[gid] ?: mGalleryDetail ?: return@withUIContext
+                        if (cachedDetail.previewSet == null) {
+                            return@withUIContext
+                        }
+                        mGalleryDetail = cachedDetail
+                        mPreviews?.visibility = View.VISIBLE
+                        bindPreviews(cachedDetail, loaded)
+                    }
                 }
+                return
             }
         }
         val cachedDetail = galleryDetailCache[gid] ?: mGalleryDetail ?: return
         if (cachedDetail.previewSet == null) {
             return
         }
+        val targetGid = cachedDetail.gid
         mGalleryDetail = cachedDetail
         mPreviews?.visibility = View.VISIBLE
-        bindPreviews(cachedDetail)
+        lifecycleScope.launchIO {
+            val loaded = AdPageStateStore.loadEffectiveBlockedPages(targetGid)
+            withUIContext {
+                if (!isAdded || mGalleryDetail?.gid != targetGid) {
+                    return@withUIContext
+                }
+                bindPreviews(cachedDetail, loaded)
+            }
+        }
     }
 
     private fun request(): Boolean {
@@ -1356,7 +1381,7 @@ class GalleryDetailScene :
 
     private fun computeBlockedPages(gd: GalleryDetail): Set<Int> = AdPageStateStore.loadEffectiveBlockedPages(gd.gid)
 
-    private fun bindPreviews(gd: GalleryDetail) {
+    private fun bindPreviews(gd: GalleryDetail, preloadedBlockedPages: Set<Int>? = null) {
         val inflater = layoutInflater
         val resources = resourcesOrNull
         if (null == resources || null == mGridLayout || null == mPreviewText) {
@@ -1375,8 +1400,20 @@ class GalleryDetailScene :
         }
         mGridLayout!!.setColumnSize(Settings.previewSize)
         mGridLayout!!.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE)
-        val blockedPages = computeBlockedPages(gd)
+        val blockedPages = preloadedBlockedPages ?: mBoundBlockedPages
         mBoundBlockedPages = blockedPages
+        if (preloadedBlockedPages == null) {
+            val targetGid = gd.gid
+            lifecycleScope.launchIO {
+                val loaded = AdPageStateStore.loadEffectiveBlockedPages(targetGid)
+                withUIContext {
+                    if (!isAdded || mGalleryDetail?.gid != targetGid || loaded == mBoundBlockedPages) {
+                        return@withUIContext
+                    }
+                    bindPreviews(gd, loaded)
+                }
+            }
+        }
         val size = previewCount.coerceAtMost(previewSet.size())
         for (i in 0 until size) {
             val view = inflater.inflate(R.layout.item_gallery_preview, mGridLayout, false)
