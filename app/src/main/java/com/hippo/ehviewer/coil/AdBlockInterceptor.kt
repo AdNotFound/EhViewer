@@ -25,9 +25,6 @@ import coil3.request.ImageRequest
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import com.hippo.ehviewer.adblock.AdBlockManager
-import com.hippo.ehviewer.debug.DevDiagnostics
-import com.hippo.ehviewer.jni.getDHash
-import com.hippo.ehviewer.jni.hasQrCode
 
 private val analyzeAdFeaturesKey = Extras.Key(default = false)
 private val scanQrCodeKey = Extras.Key(default = false)
@@ -64,70 +61,21 @@ object AdBlockInterceptor : Interceptor {
             if (image is BitmapImageWithExtraInfo) {
                 val needQrScan = request.scanQrCode
                 val needHashCheck = !AdBlockManager.isEmpty()
-                // Early exit: Skip if QR scanning and hash checking are not required.
                 if (!needQrScan && !needHashCheck) {
                     return result
                 }
-                val bitmap = image.image.bitmap
-                val diagEnabled = DevDiagnostics.isEnabled()
-                var hashNs = 0L
-                var qrNs = 0L
-                var hash = if (needHashCheck) {
-                    if (diagEnabled) {
-                        val t0 = System.nanoTime()
-                        val h = getDHash(bitmap)
-                        hashNs += System.nanoTime() - t0
-                        h
-                    } else {
-                        getDHash(bitmap)
-                    }
-                } else {
-                    0L
-                }
-                val blockedByHash = hash != 0L && AdBlockManager.isBlocked(hash)
-                val hasQr = if (needQrScan && !blockedByHash) {
-                    if (diagEnabled) {
-                        val t0 = System.nanoTime()
-                        val q = hasQrCode(bitmap)
-                        qrNs += System.nanoTime() - t0
-                        q
-                    } else {
-                        hasQrCode(bitmap)
-                    }
-                } else {
-                    false
-                }
-                if (hasQr && hash == 0L) {
-                    if (diagEnabled) {
-                        val t0 = System.nanoTime()
-                        hash = getDHash(bitmap)
-                        hashNs += System.nanoTime() - t0
-                    } else {
-                        hash = getDHash(bitmap)
-                    }
-                }
-                if (diagEnabled) {
-                    val outcome = when {
-                        blockedByHash -> DevDiagnostics.AdOutcome.DHASH
-                        hasQr -> DevDiagnostics.AdOutcome.QR
-                        else -> DevDiagnostics.AdOutcome.CLEAN
-                    }
-                    DevDiagnostics.recordAdScan(
-                        gid = request.getExtra(adDiagGidKey),
-                        pageIndex = request.getExtra(adDiagPageKey),
-                        stage = request.getExtra(adDiagStageKey),
-                        qrMs = qrNs / 1_000_000f,
-                        hashMs = hashNs / 1_000_000f,
-                        dHash = hash,
-                        outcome = outcome,
-                        width = bitmap.width,
-                        height = bitmap.height,
-                    )
-                }
+                val classification = AdBlockManager.classifyBitmap(
+                    bitmap = image.image.bitmap,
+                    scanQr = needQrScan,
+                    persistQrHash = false,
+                    gid = request.getExtra(adDiagGidKey),
+                    pageIndex = request.getExtra(adDiagPageKey),
+                    stage = request.getExtra(adDiagStageKey),
+                )
                 val new = image.copy(
-                    hasQrCode = hasQr,
-                    dHash = hash,
-                    isBlockedByHash = blockedByHash,
+                    hasQrCode = classification.hasQrCode,
+                    dHash = classification.dHash,
+                    isBlockedByHash = classification.isBlockedByHash,
                 )
                 return result.copy(image = new)
             }

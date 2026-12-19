@@ -42,7 +42,6 @@ import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
 import com.hippo.ehviewer.jni.getDHash
-import com.hippo.ehviewer.jni.hasQrCode
 import com.hippo.image.AdDetectedException
 import com.hippo.image.Image
 import com.hippo.unifile.UniFile
@@ -242,7 +241,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         if (!hasAds) return
         val src = mSpiderDen.getImageSource(index)
         if (src != null) {
-            val image = Image.decode(src, analyzeFeatures = false, blockOnQr = false)
+            val image = Image.decode(src)
             image?.let {
                 try {
                     val bitmap = (it.image as? BitmapImageWithExtraInfo)?.image?.bitmap
@@ -1216,12 +1215,11 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                     val analyzeFeatures = mayBeAd && hasAdsTag &&
                         mAdState.shouldAnalyzeFeatures(index, Settings.stripExtraneousAds)
                     val image = try {
-                        val blockOnQr = analyzeFeatures && hasAdsTag
                         mSemaphore.withPermit {
                             Image.decode(
                                 it,
                                 analyzeFeatures = analyzeFeatures,
-                                blockOnQr = blockOnQr,
+                                blockOnQr = analyzeFeatures,
                                 gid = galleryInfo.gid,
                                 pageIndex = index,
                                 diagStage = "reader",

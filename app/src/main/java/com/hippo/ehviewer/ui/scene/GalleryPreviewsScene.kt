@@ -341,37 +341,25 @@ class GalleryPreviewsScene : ToolbarScene() {
             val info = mGalleryInfo!!
             val token = info.token
             if (!token.isNullOrEmpty()) {
+                val appContext = context?.applicationContext
+                val totalPages = info.pages.takeIf { it > 0 } ?: (mHelper?.size() ?: 0)
+                val gd = info as? GalleryDetail
+                val ppp = gd?.previewSet?.size()?.takeIf { it > 0 }
+                    ?: if (gd != null && gd.previewPages > 0) gd.pages / gd.previewPages else 40
                 viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                     val currentCache = loadReaderPreviewCache(info.gid, token)?.toMutableMap() ?: mutableMapOf()
                     for (p in list) {
                         currentCache[p.position] = p
                     }
                     saveReaderPreviewCache(info.gid, token, currentCache)
-                }
-            }
-
-            if (Settings.stripExtraneousAds && info.hasAds) {
-                val totalPages = info.pages.takeIf { it > 0 } ?: (mHelper?.size() ?: 0)
-                val appContext = requireContext().applicationContext
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val newlyBlocked = ThumbnailAdScanner.scanLoadedTailPreviews(
-                        context = appContext,
-                        gid = info.gid,
-                        token = token.orEmpty(),
-                        totalPages = totalPages,
-                        previews = list,
-                    )
-                    if (newlyBlocked.isNotEmpty()) {
-                        mBlockedPages.addAll(newlyBlocked)
-                        val data = mHelper?.data
-                        if (data != null) {
-                            for (pageIdx in newlyBlocked) {
-                                val pos = data.indexOfFirst { it.position == pageIdx }
-                                if (pos >= 0) {
-                                    mAdapter?.notifyItemChanged(pos)
-                                }
-                            }
-                        }
+                    if (appContext != null && Settings.stripExtraneousAds && info.hasAds && totalPages > 0) {
+                        ThumbnailAdScanner.launchScan(
+                            appContext,
+                            info.gid,
+                            token,
+                            totalPages,
+                            ppp,
+                        )
                     }
                 }
             }

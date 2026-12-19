@@ -16,7 +16,11 @@
  */
 package com.hippo.ehviewer.adblock
 
+import android.graphics.Bitmap
 import com.hippo.ehviewer.AppConfig
+import com.hippo.ehviewer.debug.DevDiagnostics
+import com.hippo.ehviewer.jni.getDHash
+import com.hippo.ehviewer.jni.hasQrCode
 import com.hippo.util.launchIO
 import kotlinx.coroutines.DelicateCoroutinesApi
 import java.io.File
@@ -24,6 +28,14 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+
+data class AdClassification(
+    val dHash: Long = 0L,
+    val isBlockedByHash: Boolean = false,
+    val hasQrCode: Boolean = false,
+) {
+    val isAd: Boolean get() = isBlockedByHash || hasQrCode
+}
 
 object AdBlockManager {
     private const val CHUNK_BITS = 16
@@ -54,6 +66,88 @@ object AdBlockManager {
     fun isEmpty(): Boolean {
         ensureLoaded()
         return isEmptyCache
+    }
+
+    fun version(): Long {
+        ensureLoaded()
+        return mutationVersion.get()
+    }
+
+    fun classifyBitmap(
+        bitmap: Bitmap,
+        scanQr: Boolean = true,
+        persistQrHash: Boolean = false,
+        gid: Long = -1L,
+        pageIndex: Int = -1,
+        stage: String = "full",
+    ): AdClassification {
+        val needHashCheck = !isEmpty()
+        if (!scanQr && !needHashCheck) {
+            return AdClassification()
+        }
+        val diagEnabled = DevDiagnostics.isEnabled()
+        var hashNs = 0L
+        var qrNs = 0L
+        var hash = if (needHashCheck) {
+            if (diagEnabled) {
+                val t0 = System.nanoTime()
+                val h = getDHash(bitmap)
+                hashNs += System.nanoTime() - t0
+                h
+            } else {
+                getDHash(bitmap)
+            }
+        } else {
+            0L
+        }
+        val blockedByHash = hash != 0L && isBlocked(hash)
+        val hasQr = if (scanQr && !blockedByHash) {
+            if (diagEnabled) {
+                val t0 = System.nanoTime()
+                val q = hasQrCode(bitmap)
+                qrNs += System.nanoTime() - t0
+                q
+            } else {
+                hasQrCode(bitmap)
+            }
+        } else {
+            false
+        }
+        if (hasQr && hash == 0L) {
+            if (diagEnabled) {
+                val t0 = System.nanoTime()
+                hash = getDHash(bitmap)
+                hashNs += System.nanoTime() - t0
+            } else {
+                hash = getDHash(bitmap)
+            }
+        }
+        if (diagEnabled) {
+            val outcome = when {
+                blockedByHash -> DevDiagnostics.AdOutcome.DHASH
+                hasQr -> DevDiagnostics.AdOutcome.QR
+                else -> DevDiagnostics.AdOutcome.CLEAN
+            }
+            DevDiagnostics.recordAdScan(
+                gid = gid,
+                pageIndex = pageIndex,
+                stage = stage,
+                qrMs = qrNs / 1_000_000f,
+                hashMs = hashNs / 1_000_000f,
+                dHash = hash,
+                outcome = outcome,
+                width = bitmap.width,
+                height = bitmap.height,
+            )
+        }
+        if (persistQrHash && hasQr && hash != 0L) {
+            addHash(hash)
+        }
+        return AdClassification(
+            dHash = hash,
+            isBlockedByHash = blockedByHash,
+            hasQrCode = hasQr,
+        )
     }
 
     fun clear() {

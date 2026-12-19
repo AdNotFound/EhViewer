@@ -11,23 +11,18 @@ import coil3.size.SizeResolver
 import coil3.toBitmap
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
-import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
-import com.hippo.ehviewer.jni.getDHash
-import com.hippo.ehviewer.jni.hasQrCode
 import com.hippo.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -48,12 +43,66 @@ object ThumbnailAdScanner {
     val adBlockEvents = _adBlockEvents.asSharedFlow()
 
     fun notifyAdBlocked(gid: Long, pageIndex: Int, isBlocked: Boolean = true) {
+        clearCleanPage(gid, pageIndex)
         _adBlockEvents.tryEmit(AdBlockEvent(gid, pageIndex, isBlocked))
     }
 
     private const val TAIL_SCAN_CONCURRENCY = 4
+    private const val MAX_CLEAN_GALLERIES = 256
 
     private val activeScans = ConcurrentHashMap<Long, Job>()
+    private val cleanCacheLock = Any()
+    private val scannedCleanPages = object : LinkedHashMap<Long, MutableSet<Int>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, MutableSet<Int>>?): Boolean =
+            size > MAX_CLEAN_GALLERIES
+    }
+    private var cleanCacheVersion = -1L
+
+    private fun refreshCleanCacheVersionLocked() {
+        val currentVersion = AdBlockManager.version()
+        if (cleanCacheVersion != currentVersion) {
+            scannedCleanPages.clear()
+            cleanCacheVersion = currentVersion
+        }
+    }
+
+    private fun getCleanPages(gid: Long): Set<Int> {
+        if (gid <= 0L) return emptySet()
+        return synchronized(cleanCacheLock) {
+            refreshCleanCacheVersionLocked()
+            scannedCleanPages[gid]?.toSet() ?: emptySet()
+        }
+    }
+
+    private fun markPageClean(gid: Long, pageIndex: Int) {
+        if (gid <= 0L || pageIndex < 0) return
+        synchronized(cleanCacheLock) {
+            refreshCleanCacheVersionLocked()
+            scannedCleanPages.getOrPut(gid) { HashSet() }.add(pageIndex)
+        }
+    }
+
+    private fun clearCleanPage(gid: Long, pageIndex: Int) {
+        if (gid <= 0L || pageIndex < 0) return
+        synchronized(cleanCacheLock) {
+            val pages = scannedCleanPages[gid] ?: return
+            pages.remove(pageIndex)
+            if (pages.isEmpty()) {
+                scannedCleanPages.remove(gid)
+            }
+        }
+    }
+
+    private fun clearCleanPages(gid: Long, indices: Collection<Int>) {
+        if (gid <= 0L || indices.isEmpty()) return
+        synchronized(cleanCacheLock) {
+            val pages = scannedCleanPages[gid] ?: return
+            pages.removeAll(indices.toSet())
+            if (pages.isEmpty()) {
+                scannedCleanPages.remove(gid)
+            }
+        }
+    }
 
     fun launchScan(
         context: Context,
@@ -105,11 +154,12 @@ object ThumbnailAdScanner {
         if (!Settings.stripExtraneousAds || totalPages <= 0) return@withContext
         val initialState = AdPageStateStore.loadSnapshot(gid)
         val effectiveBypassed = initialState.bypassedPages + bypassPages
+        val cleanPages = getCleanPages(gid)
         val targetIndices = tailScanIndices(
             totalPages = totalPages,
             blockedPages = initialState.blockedPages,
             bypassedPages = effectiveBypassed,
-        )
+        ).filter { it !in cleanPages }
         Log.d("AdBlockDebug", "scanGalleryPreviews: gid=$gid, targetIndices=$targetIndices, totalPages=$totalPages")
         if (targetIndices.isEmpty()) return@withContext
 
@@ -213,11 +263,15 @@ object ThumbnailAdScanner {
                     if (index >= earliestHit.get()) return@launch
                     semaphore.withPermit {
                         if (index >= earliestHit.get()) return@withPermit
-                        val isAd = runSuspendCatching {
-                            scanPreview(context, preview, gid)
+                        val scanOutcome = runSuspendCatching {
+                            scanPreviewOutcome(context, preview, gid = gid)
                         }.onFailure {
                             Log.e("AdBlockDebug", "scanPreview failed for page $index", it)
-                        }.getOrDefault(false)
+                        }.getOrNull()
+                        val isAd = scanOutcome == true
+                        if (scanOutcome == false) {
+                            markPageClean(gid, index)
+                        }
 
                         Log.d("AdBlockDebug", "scanGalleryPreviews: page $index isAd=$isAd")
                         if (isAd && index !in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) {
@@ -252,38 +306,6 @@ object ThumbnailAdScanner {
             )
             Log.d("AdBlockDebug", "scanGalleryPreviews: ad detected for page $hitIndex, blocked tail and skipped remaining scans")
         }
-    }
-
-    suspend fun scanLoadedTailPreviews(
-        context: Context,
-        gid: Long,
-        token: String,
-        totalPages: Int,
-        previews: List<GalleryPreview>,
-    ): List<Int> = withContext(Dispatchers.IO) {
-        if (!Settings.stripExtraneousAds || totalPages <= 0) return@withContext emptyList()
-        val state = AdPageStateStore.loadSnapshot(gid)
-        val tailStart = tailScanStartIndex(totalPages)
-        val candidates = previews.filter {
-            it.position >= tailStart &&
-                it.position !in state.blockedPages &&
-                it.position !in state.bypassedPages
-        }.sortedBy { it.position }
-        for (preview in candidates) {
-            currentCoroutineContext().ensureActive()
-            val isAd = runSuspendCatching {
-                scanPreview(context, preview, gid)
-            }.getOrDefault(false)
-            if (isAd && preview.position !in AdPageStateStore.loadBypassedPages(gid)) {
-                return@withContext blockTailAdsFrom(
-                    gid = gid,
-                    token = token,
-                    totalPages = totalPages,
-                    startAdIndex = preview.position,
-                )
-            }
-        }
-        emptyList()
     }
 
     internal fun inferInitialPreviewPerPage(
@@ -355,6 +377,7 @@ object ThumbnailAdScanner {
             totalPages = totalPages,
             pages = pages,
         )
+        clearCleanPages(gid, newlyBlocked)
         for (page in newlyBlocked) {
             _adBlockEvents.tryEmit(AdBlockEvent(gid, page, true))
         }
@@ -366,10 +389,17 @@ object ThumbnailAdScanner {
         preview.clipWidth <= bitmapWidth && preview.offsetX <= bitmapWidth - preview.clipWidth &&
         preview.clipHeight <= bitmapHeight && preview.offsetY <= bitmapHeight - preview.clipHeight
 
-    suspend fun scanPreview(context: Context, preview: GalleryPreview, gid: Long = -1L): Boolean = withContext(Dispatchers.IO) {
+    suspend fun scanPreview(context: Context, preview: GalleryPreview, gid: Long = -1L): Boolean =
+        scanPreviewOutcome(context, preview, gid = gid) == true
+
+    private suspend fun scanPreviewOutcome(
+        context: Context,
+        preview: GalleryPreview,
+        gid: Long = -1L,
+    ): Boolean? = withContext(Dispatchers.IO) {
         val url = preview.imageUrl?.takeIf { it.isNotBlank() } ?: run {
             Log.d("AdBlockDebug", "scanPreview: preview ${preview.position} has no imageUrl")
-            return@withContext false
+            return@withContext null
         }
         val request = ImageRequest.Builder(context)
             .data(url)
@@ -385,7 +415,7 @@ object ThumbnailAdScanner {
         val result = context.imageLoader.execute(request)
         val image = result.image ?: run {
             Log.d("AdBlockDebug", "scanPreview: execute returned null image for url=$url")
-            return@withContext false
+            return@withContext null
         }
         var convertedBitmap: Bitmap? = null
         val originalBitmap = (image as? BitmapImageWithExtraInfo)?.image?.bitmap
@@ -393,19 +423,19 @@ object ThumbnailAdScanner {
             ?: runCatching { image.toBitmap() }.getOrNull()?.also { convertedBitmap = it }
             ?: run {
                 Log.d("AdBlockDebug", "scanPreview: failed to extract bitmap from image $image")
-                return@withContext false
+                return@withContext null
             }
 
         if (originalBitmap.isRecycled) {
             convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
-            return@withContext false
+            return@withContext null
         }
 
         val canClip = canClip(preview, originalBitmap.width, originalBitmap.height)
         // Never classify an entire sprite when the requested slice is invalid.
         if (preview.hasClipAspect() && !canClip) {
             convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
-            return@withContext false
+            return@withContext null
         }
         val targetBitmap = if (canClip) {
             Bitmap.createBitmap(
@@ -420,13 +450,19 @@ object ThumbnailAdScanner {
         }
 
         try {
-            classifyBitmapAsAd(
+            val classification = AdBlockManager.classifyBitmap(
                 bitmap = targetBitmap,
-                debugLabel = "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip",
+                scanQr = true,
+                persistQrHash = true,
                 gid = gid,
                 pageIndex = preview.position,
                 stage = "thumb",
             )
+            Log.d(
+                "AdBlockDebug",
+                "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip, hash=${classification.dHash}, isHashBlocked=${classification.isBlockedByHash}, hasQr=${classification.hasQrCode}",
+            )
+            classification.isAd
         } finally {
             if (targetBitmap !== originalBitmap && !targetBitmap.isRecycled) {
                 targetBitmap.recycle()
@@ -434,76 +470,4 @@ object ThumbnailAdScanner {
             convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
         }
     }
-
-    private fun classifyBitmapAsAd(
-        bitmap: Bitmap,
-        debugLabel: String,
-        gid: Long = -1L,
-        pageIndex: Int = -1,
-        stage: String = "thumb",
-    ): Boolean {
-        val diagEnabled = DevDiagnostics.isEnabled()
-        var hashNs = 0L
-        var qrNs = 0L
-        var hash = if (!AdBlockManager.isEmpty()) {
-            if (diagEnabled) {
-                val t0 = System.nanoTime()
-                val h = getDHash(bitmap)
-                hashNs += System.nanoTime() - t0
-                h
-            } else {
-                getDHash(bitmap)
-            }
-        } else {
-            0L
-        }
-        val isHashBlocked = hash != 0L && AdBlockManager.isBlocked(hash)
-        val hasQr = if (isHashBlocked) {
-            false
-        } else if (diagEnabled) {
-            val t0 = System.nanoTime()
-            val q = hasQrCode(bitmap)
-            qrNs += System.nanoTime() - t0
-            q
-        } else {
-            hasQrCode(bitmap)
-        }
-        if (hasQr && hash == 0L) {
-            if (diagEnabled) {
-                val t0 = System.nanoTime()
-                hash = getDHash(bitmap)
-                hashNs += System.nanoTime() - t0
-            } else {
-                hash = getDHash(bitmap)
-            }
-        }
-        if (diagEnabled) {
-            val outcome = when {
-                isHashBlocked -> DevDiagnostics.AdOutcome.DHASH
-                hasQr -> DevDiagnostics.AdOutcome.QR
-                else -> DevDiagnostics.AdOutcome.CLEAN
-            }
-            DevDiagnostics.recordAdScan(
-                gid = gid,
-                pageIndex = pageIndex,
-                stage = stage,
-                qrMs = qrNs / 1_000_000f,
-                hashMs = hashNs / 1_000_000f,
-                dHash = hash,
-                outcome = outcome,
-                width = bitmap.width,
-                height = bitmap.height,
-            )
-        }
-        Log.d("AdBlockDebug", "$debugLabel, hash=$hash, isHashBlocked=$isHashBlocked, hasQr=$hasQr")
-        if (isHashBlocked) return true
-        if (hasQr) {
-            if (hash != 0L) {
-                AdBlockManager.addHash(hash)
-            }
-            return true
-        }
-        return false
-    }
-
 }
