@@ -227,7 +227,7 @@ class GalleryListScene :
     private var mAdapter: GalleryListAdapter? = null
     private var mHelper: GalleryListHelper? = null
     private var mMyTagsCacheVersion = MyTagsCache.version
-    private var mLastHighlightMyTags = Settings.highlightMyTags
+    private var mLastHighlightMyTagsMode = Settings.highlightMyTagsListMode
     private var mViewTransition: ViewTransition? = null
     private var mSearchBar: SearchBar? = null
     private var mSearchBarMover: SearchBarMover? = null
@@ -296,18 +296,19 @@ class GalleryListScene :
     override fun onResume() {
         super.onResume()
         mAdapter?.type = Settings.listMode
-        val highlightMyTags = Settings.highlightMyTags
+        val highlightMode = Settings.highlightMyTagsListMode
+        val highlightMyTags = highlightMode != Settings.MY_TAGS_LIST_OFF
         val currentTagsVersion = MyTagsCache.version
         if (mHasFirstRefresh && ::mUrlBuilder.isInitialized &&
             mUrlBuilder.mode == MODE_SUBSCRIPTION && mMyTagsCacheVersion != currentTagsVersion
         ) {
             mHelper?.refresh()
-        } else if (mLastHighlightMyTags != highlightMyTags ||
+        } else if (mLastHighlightMyTagsMode != highlightMode ||
             (highlightMyTags && mMyTagsCacheVersion != currentTagsVersion)
         ) {
             mAdapter?.notifyDataSetChanged()
         }
-        mLastHighlightMyTags = highlightMyTags
+        mLastHighlightMyTagsMode = highlightMode
         mMyTagsCacheVersion = currentTagsVersion
         if (highlightMyTags) {
             val memberId = EhUrl.HOST_E.toHttpUrlOrNull()

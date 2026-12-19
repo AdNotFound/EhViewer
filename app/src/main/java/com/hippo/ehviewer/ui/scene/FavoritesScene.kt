@@ -137,7 +137,7 @@ class FavoritesScene :
     private var mDrawerRecyclerView: EasyRecyclerView? = null
     private var mDrawerQuickSearch = false
     private var mMyTagsCacheVersion = MyTagsCache.version
-    private var mLastHighlightMyTags = Settings.highlightMyTags
+    private var mLastHighlightMyTagsMode = Settings.highlightMyTagsListMode
     private var mFavSortOrder: String? = null
     private var mPrevFavCat: Int? = null
     private var mPrevKeyword: String? = null
@@ -189,14 +189,15 @@ class FavoritesScene :
     override fun onResume() {
         super.onResume()
         mAdapter?.type = Settings.listMode
-        val highlightMyTags = Settings.highlightMyTags
+        val highlightMode = Settings.highlightMyTagsListMode
+        val highlightMyTags = highlightMode != Settings.MY_TAGS_LIST_OFF
         val currentTagsVersion = MyTagsCache.version
-        if (mLastHighlightMyTags != highlightMyTags ||
+        if (mLastHighlightMyTagsMode != highlightMode ||
             (highlightMyTags && mMyTagsCacheVersion != currentTagsVersion)
         ) {
             mAdapter?.notifyDataSetChanged()
         }
-        mLastHighlightMyTags = highlightMyTags
+        mLastHighlightMyTagsMode = highlightMode
         mMyTagsCacheVersion = currentTagsVersion
         if (highlightMyTags) {
             val memberId = EhUrl.HOST_E.toHttpUrlOrNull()

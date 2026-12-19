@@ -763,6 +763,10 @@
     <string name="favorites_quick_search_empty">暫無快速搜尋，搜尋後可儲存常用關鍵字</string>
     <string name="settings_eh_highlight_my_tags">顯示標籤顏色</string>
     <string name="settings_eh_highlight_my_tags_summary">在畫廊詳情頁中高亮顯示「我的標籤」設定的顏色</string>
+    <string name="settings_eh_highlight_my_tags_list">列表卡片標籤顏色提示</string>
+    <string name="settings_eh_highlight_my_tags_list_off">關閉</string>
+    <string name="settings_eh_highlight_my_tags_list_dot">彩色圓點</string>
+    <string name="settings_eh_highlight_my_tags_list_border">卡片邊框</string>
     <string name="my_tags_tag_updated">已更新標籤</string>
     <string name="my_tags_search_tag">搜尋此標籤</string>
     <string name="my_tags_batch_edit">批次編輯</string>

@@ -19,6 +19,7 @@ import android.annotation.SuppressLint
 import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue.COMPLEX_UNIT_PX
 import android.view.LayoutInflater
@@ -280,15 +281,39 @@ internal abstract class GalleryAdapter(
                 val showDownloaded = downloadManager.containDownloadInfo(gi.gid)
                 holder.favourited?.visibility = if (showFavourited) View.VISIBLE else View.GONE
                 holder.downloaded?.visibility = if (showDownloaded) View.VISIBLE else View.GONE
-                holder.statusBadges?.visibility = if (showFavourited || showDownloaded) View.VISIBLE else View.GONE
             }
         }
-        val highlightColor = resolveHighlightColor(gi.simpleTags)
-        if (highlightColor != null) {
+        val mode = Settings.highlightMyTagsListMode
+        val highlightColor = if (mode != Settings.MY_TAGS_LIST_OFF) {
+            resolveHighlightColor(gi.simpleTags)
+        } else {
+            null
+        }
+        val showBorder = mode == Settings.MY_TAGS_LIST_BORDER && highlightColor != null
+        if (showBorder) {
             holder.card.strokeWidth = mHighlightStrokeWidth
-            holder.card.strokeColor = highlightColor
+            holder.card.strokeColor = highlightColor!!
         } else if (holder.card.strokeWidth != 0) {
             holder.card.strokeWidth = 0
+        }
+        val showDot = mode == Settings.MY_TAGS_LIST_DOT && highlightColor != null
+        holder.myTagDot?.let { dot ->
+            if (showDot) {
+                val bg = (dot.background as? GradientDrawable) ?: GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    dot.background = this
+                }
+                bg.setColor(highlightColor!!)
+                dot.visibility = View.VISIBLE
+            } else {
+                dot.visibility = View.GONE
+            }
+        }
+        if (mType == TYPE_GRID) {
+            val showFavourited = holder.favourited?.visibility == View.VISIBLE
+            val showDownloaded = holder.downloaded?.visibility == View.VISIBLE
+            holder.statusBadges?.visibility =
+                if (showFavourited || showDownloaded || showDot) View.VISIBLE else View.GONE
         }
 
         // Update transition name
@@ -299,7 +324,7 @@ internal abstract class GalleryAdapter(
     }
 
     private fun resolveHighlightColor(simpleTags: Array<String>?): Int? {
-        if (!Settings.highlightMyTags || simpleTags.isNullOrEmpty()) return null
+        if (simpleTags.isNullOrEmpty()) return null
         val memberId = mHostEUrl?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
             ?: return null
         val hex = MyTagsCache.findHighlightColor(memberId, Settings.gallerySite, simpleTags)

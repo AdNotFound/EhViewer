@@ -830,6 +830,10 @@
     <string name="search_syntax_hint_gid">继续输入纯数字画廊 ID（如 gid:123456）</string>
     <string name="settings_eh_highlight_my_tags">显示标签颜色</string>
     <string name="settings_eh_highlight_my_tags_summary">在画廊详情页中高亮显示「我的标签」设定的颜色</string>
+    <string name="settings_eh_highlight_my_tags_list">列表卡片标签颜色提示</string>
+    <string name="settings_eh_highlight_my_tags_list_off">关闭</string>
+    <string name="settings_eh_highlight_my_tags_list_dot">彩色圆点</string>
+    <string name="settings_eh_highlight_my_tags_list_border">卡片边框</string>
     <string name="my_tags_tag_updated">已更新标签</string>
     <string name="my_tags_search_tag">搜索此标签</string>
     <string name="my_tags_batch_edit">批量编辑</string>

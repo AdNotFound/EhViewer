@@ -709,6 +709,10 @@
     <string name="favorites_quick_search_empty">クイック検索はありません。検索後にキーワードを保存できます</string>
     <string name="settings_eh_highlight_my_tags">タグの色を表示</string>
     <string name="settings_eh_highlight_my_tags_summary">ギャラリー詳細ページでマイタグに設定した色を反映します</string>
+    <string name="settings_eh_highlight_my_tags_list">リストカードのマイタグ表示</string>
+    <string name="settings_eh_highlight_my_tags_list_off">オフ</string>
+    <string name="settings_eh_highlight_my_tags_list_dot">カラー点</string>
+    <string name="settings_eh_highlight_my_tags_list_border">カード枠線</string>
     <string name="my_tags_tag_updated">タグを更新しました</string>
     <string name="my_tags_search_tag">このタグを検索</string>
     <string name="my_tags_batch_edit">一括編集</string>

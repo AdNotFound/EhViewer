@@ -907,6 +907,10 @@
     <string name="search_syntax_hint_gid">Enter numeric gallery ID (e.g. gid:123456)</string>
     <string name="settings_eh_highlight_my_tags">Show tag colors</string>
     <string name="settings_eh_highlight_my_tags_summary">Highlight tags on gallery detail pages using My tags colors</string>
+    <string name="settings_eh_highlight_my_tags_list">Highlight gallery cards</string>
+    <string name="settings_eh_highlight_my_tags_list_off">Off</string>
+    <string name="settings_eh_highlight_my_tags_list_dot">Color dot</string>
+    <string name="settings_eh_highlight_my_tags_list_border">Card border</string>
     <string name="my_tags_tag_updated">Tag updated</string>
     <string name="my_tags_search_tag">Search this tag</string>
     <string name="my_tags_batch_edit">Batch edit</string>

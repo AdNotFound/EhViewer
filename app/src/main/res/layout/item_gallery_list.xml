@@ -109,6 +109,12 @@
             android:orientation="horizontal"
             android:showDividers="middle">
 
+            <View
+                android:id="@+id/my_tag_dot"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:visibility="gone" />
+
             <ImageView
                 android:contentDescription="@string/ui_downloaded"
                 android:id="@+id/downloaded"
