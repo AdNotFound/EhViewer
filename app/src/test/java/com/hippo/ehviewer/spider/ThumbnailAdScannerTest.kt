@@ -119,28 +119,94 @@ class ThumbnailAdScannerTest {
     }
 
     @Test
-    fun testTailPagesToBlockFromMarksSubsequentTailPagesAndRespectsBypass() {
+    fun testTailPagesToBlockFromRequiresConsecutiveHitsToCascade() {
+        // Isolated single hit in tail window only blocks itself.
         assertEquals(
-            listOf(96, 97, 99),
+            listOf(96),
             ThumbnailAdScanner.tailPagesToBlockFrom(
                 startAdIndex = 96,
                 totalPages = 100,
                 bypassedPages = setOf(98),
             ),
         )
-        // Candidate before tail window only blocks itself.
+        // Consecutive hit with previous blocked page in tail window cascades and respects bypass.
         assertEquals(
-            listOf(89),
+            listOf(95, 96, 97, 99),
             ThumbnailAdScanner.tailPagesToBlockFrom(
-                startAdIndex = 89,
+                startAdIndex = 96,
+                totalPages = 100,
+                bypassedPages = setOf(98),
+                existingBlocked = setOf(95),
+            ),
+        )
+        // Consecutive hit with next blocked page in tail window cascades and respects bypass.
+        assertEquals(
+            listOf(96, 97, 99),
+            ThumbnailAdScanner.tailPagesToBlockFrom(
+                startAdIndex = 96,
+                totalPages = 100,
+                bypassedPages = setOf(98),
+                existingBlocked = setOf(97),
+            ),
+        )
+        // Adjacent page before tail window (89 + 90) does not trigger tail cascade.
+        assertEquals(
+            listOf(90),
+            ThumbnailAdScanner.tailPagesToBlockFrom(
+                startAdIndex = 90,
                 totalPages = 100,
                 bypassedPages = emptySet(),
+                existingBlocked = setOf(89),
+            ),
+        )
+        // Bypassed adjacent page does not form a consecutive pair.
+        assertEquals(
+            listOf(96),
+            ThumbnailAdScanner.tailPagesToBlockFrom(
+                startAdIndex = 96,
+                totalPages = 100,
+                bypassedPages = setOf(95),
+                existingBlocked = setOf(95),
             ),
         )
         assertEquals(
             emptyList<Int>(),
             ThumbnailAdScanner.tailPagesToBlockFrom(
                 startAdIndex = 100,
+                totalPages = 100,
+                bypassedPages = emptySet(),
+            ),
+        )
+    }
+
+    @Test
+    fun testResolveTailPagesToBlockHandlesNonConsecutiveAndConsecutiveHits() {
+        // Non-consecutive hits in tail window only block the hit pages themselves.
+        assertEquals(
+            listOf(92, 95),
+            ThumbnailAdScanner.resolveTailPagesToBlock(
+                hitIndices = setOf(92, 95),
+                existingBlocked = emptySet(),
+                totalPages = 100,
+                bypassedPages = emptySet(),
+            ),
+        )
+        // Earlier isolated hit plus later consecutive pair keeps the isolated hit and cascades from the pair.
+        assertEquals(
+            listOf(92, 95, 96, 97, 99),
+            ThumbnailAdScanner.resolveTailPagesToBlock(
+                hitIndices = setOf(92, 95, 96),
+                existingBlocked = emptySet(),
+                totalPages = 100,
+                bypassedPages = setOf(98),
+            ),
+        )
+        // Unrelated existing consecutive pair does not cascade when new hit is isolated.
+        assertEquals(
+            listOf(95),
+            ThumbnailAdScanner.resolveTailPagesToBlock(
+                hitIndices = setOf(95),
+                existingBlocked = setOf(90, 91),
                 totalPages = 100,
                 bypassedPages = emptySet(),
             ),

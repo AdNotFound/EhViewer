@@ -260,16 +260,21 @@ object ThumbnailAdScanner {
         }
         if (candidates.isEmpty()) return
 
-        val earliestHit = AtomicInteger(Int.MAX_VALUE)
+        val tailStart = tailScanStartIndex(totalPages)
+        val earliestCascadeStart = AtomicInteger(Int.MAX_VALUE)
+        val detectedHits = HashSet<Int>()
+        val hitLock = Any()
         val semaphore = Semaphore(TAIL_SCAN_CONCURRENCY)
         val jobs = ArrayList<Pair<Int, Job>>(candidates.size)
 
         coroutineScope {
             for ((index, preview) in candidates) {
                 val job = launch(start = CoroutineStart.LAZY) {
-                    if (index >= earliestHit.get()) return@launch
+                    val cascade = earliestCascadeStart.get()
+                    if (cascade != Int.MAX_VALUE && index > cascade + 1) return@launch
                     semaphore.withPermit {
-                        if (index >= earliestHit.get()) return@withPermit
+                        val activeCascade = earliestCascadeStart.get()
+                        if (activeCascade != Int.MAX_VALUE && index > activeCascade + 1) return@withPermit
                         val scanOutcome = runSuspendCatching {
                             scanPreviewOutcome(context, preview, gid = gid)
                         }.onFailure {
@@ -281,14 +286,34 @@ object ThumbnailAdScanner {
                         }
 
                         Log.d("AdBlockDebug", "scanGalleryPreviews: page $index isAd=$isAd")
-                        if (isAd && index !in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) {
-                            val prev = earliestHit.getAndAccumulate(index, ::minOf)
-                            if (index < prev) {
-                                // Cancel strictly later pages, while letting earlier pages finish
-                                // so blocking always starts from the earliest ad page.
-                                for ((otherIndex, otherJob) in jobs) {
-                                    if (otherIndex > index) {
-                                        otherJob.cancel()
+                        if (isAd) {
+                            val currentBypassed = AdPageStateStore.loadBypassedPages(gid) + bypassPages
+                            if (index !in currentBypassed) {
+                                val cascadeStart = synchronized(hitLock) {
+                                    detectedHits.add(index)
+                                    val prevBlocked = (index - 1) >= tailStart &&
+                                        (index - 1) !in currentBypassed &&
+                                        ((index - 1) in detectedHits || (index - 1) in initialBlocked)
+                                    val nextBlocked = index >= tailStart &&
+                                        (index + 1) < totalPages &&
+                                        (index + 1) !in currentBypassed &&
+                                        ((index + 1) in detectedHits || (index + 1) in initialBlocked)
+                                    when {
+                                        prevBlocked -> index - 1
+                                        nextBlocked -> index
+                                        else -> null
+                                    }
+                                }
+                                if (cascadeStart != null) {
+                                    val prev = earliestCascadeStart.getAndAccumulate(cascadeStart, ::minOf)
+                                    if (cascadeStart < prev) {
+                                        // Cancel pages strictly after the consecutive pair, while letting
+                                        // earlier pages finish so earlier hits or pairs are not missed.
+                                        for ((otherIndex, otherJob) in jobs) {
+                                            if (otherIndex > cascadeStart + 1) {
+                                                otherJob.cancel()
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -302,16 +327,27 @@ object ThumbnailAdScanner {
             }
         }
 
-        val hitIndex = earliestHit.get()
-        if (hitIndex != Int.MAX_VALUE && hitIndex !in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) {
-            blockTailAdsFrom(
+        val hitsSnapshot = synchronized(hitLock) { detectedHits.toSet() }
+        if (hitsSnapshot.isNotEmpty()) {
+            val finalBypassed = AdPageStateStore.loadBypassedPages(gid) + bypassPages
+            val pagesToBlock = resolveTailPagesToBlock(
+                hitIndices = hitsSnapshot,
+                existingBlocked = initialBlocked,
+                totalPages = totalPages,
+                bypassedPages = finalBypassed,
+            )
+            val newlyBlocked = persistBlockedTailPages(
                 gid = gid,
                 token = token,
                 totalPages = totalPages,
-                startAdIndex = hitIndex,
-                bypassPages = bypassPages,
+                pages = pagesToBlock,
             )
-            Log.d("AdBlockDebug", "scanGalleryPreviews: ad detected for page $hitIndex, blocked tail and skipped remaining scans")
+            if (newlyBlocked.isNotEmpty()) {
+                Log.d(
+                    "AdBlockDebug",
+                    "scanGalleryPreviews: hits=$hitsSnapshot, blocked=${newlyBlocked.size} pages ($newlyBlocked)",
+                )
+            }
         }
     }
 
@@ -352,32 +388,62 @@ object ThumbnailAdScanner {
         }
     }
 
+    internal fun resolveTailPagesToBlock(
+        hitIndices: Set<Int>,
+        existingBlocked: Set<Int>,
+        totalPages: Int,
+        bypassedPages: Set<Int>,
+    ): List<Int> {
+        if (totalPages <= 0 || hitIndices.isEmpty()) return emptyList()
+        val validHits = hitIndices.filterTo(HashSet()) { it in 0 until totalPages && it !in bypassedPages }
+        if (validHits.isEmpty()) return emptyList()
+
+        val allAdPages = HashSet<Int>(existingBlocked.size + validHits.size)
+        for (page in existingBlocked) {
+            if (page in 0 until totalPages && page !in bypassedPages) {
+                allAdPages.add(page)
+            }
+        }
+        allAdPages.addAll(validHits)
+
+        val tailStart = tailScanStartIndex(totalPages)
+        val cascadeStart = allAdPages
+            .asSequence()
+            .filter { it in tailStart until (totalPages - 1) }
+            .filter { (it + 1) in allAdPages && (it in validHits || (it + 1) in validHits) }
+            .minOrNull()
+
+        val result = linkedSetOf<Int>()
+        result.addAll(validHits)
+        if (cascadeStart != null) {
+            for (page in cascadeStart until totalPages) {
+                if (page !in bypassedPages) {
+                    result.add(page)
+                }
+            }
+        }
+        return result.sorted()
+    }
+
     internal fun tailPagesToBlockFrom(
         startAdIndex: Int,
         totalPages: Int,
         bypassedPages: Set<Int>,
-    ): List<Int> {
-        if (startAdIndex < 0 || startAdIndex >= totalPages) return emptyList()
-        val endRange = if (startAdIndex >= tailScanStartIndex(totalPages)) {
-            startAdIndex until totalPages
-        } else {
-            startAdIndex..startAdIndex
-        }
-        return endRange.filter { it !in bypassedPages }
-    }
+        existingBlocked: Set<Int> = emptySet(),
+    ): List<Int> = resolveTailPagesToBlock(
+        hitIndices = setOf(startAdIndex),
+        existingBlocked = existingBlocked,
+        totalPages = totalPages,
+        bypassedPages = bypassedPages,
+    )
 
-    internal suspend fun blockTailAdsFrom(
+    private suspend fun persistBlockedTailPages(
         gid: Long,
         token: String,
         totalPages: Int,
-        startAdIndex: Int,
-        bypassPages: Set<Int> = emptySet(),
+        pages: List<Int>,
     ): List<Int> = withContext(Dispatchers.IO) {
-        val pages = tailPagesToBlockFrom(
-            startAdIndex = startAdIndex,
-            totalPages = totalPages,
-            bypassedPages = bypassPages,
-        )
+        if (pages.isEmpty()) return@withContext emptyList()
         val newlyBlocked = AdPageStateStore.persistBlockedPages(
             gid = gid,
             token = token,

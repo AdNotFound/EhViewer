@@ -97,6 +97,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private var mReadReference = 0
     private var mDownloadReference = 0
     private val mAdState = GalleryAdPageState()
+    private val mTailAdLock = Any()
     private var mThumbnailScanJob: Job? = null
     private var mAdBlockJob: Job? = null
 
@@ -195,22 +196,33 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     }
 
     private fun markTailAdsFrom(startIndex: Int, downloadMode: Boolean = false) {
-        val candidatePages = ThumbnailAdScanner.tailPagesToBlockFrom(
-            startAdIndex = startIndex,
-            totalPages = mPageStateArray.size,
-            bypassedPages = mAdState.alwaysShownSnapshot(),
-        )
-        val filteredPages = if (::mSpiderInfo.isInitialized) {
-            candidatePages.filter { !mSpiderInfo.isBypassedAdPage(it) }
-        } else {
-            candidatePages
-        }
-        val addedInState = mAdState.markBlockedRespectingBypass(filteredPages)
-        val newlyBlocked = mutableListOf<Int>()
-        for (page in filteredPages) {
-            val addedInInfo = if (::mSpiderInfo.isInitialized) mSpiderInfo.addBlockedAdPage(page) else false
-            if (page in addedInState || addedInInfo || page == startIndex) {
-                newlyBlocked.add(page)
+        val newlyBlocked = synchronized(mTailAdLock) {
+            val bypassedPages = buildSet {
+                addAll(mAdState.alwaysShownSnapshot())
+                if (::mSpiderInfo.isInitialized) {
+                    addAll(mSpiderInfo.bypassedAdPagesSnapshot())
+                }
+            }
+            val existingBlocked = buildSet {
+                addAll(mAdState.blockedSnapshot())
+                if (::mSpiderInfo.isInitialized) {
+                    addAll(mSpiderInfo.blockedAdPagesSnapshot())
+                }
+            }
+            val filteredPages = ThumbnailAdScanner.tailPagesToBlockFrom(
+                startAdIndex = startIndex,
+                totalPages = mPageStateArray.size,
+                bypassedPages = bypassedPages,
+                existingBlocked = existingBlocked,
+            )
+            val addedInState = mAdState.markBlockedRespectingBypass(filteredPages)
+            buildList {
+                for (page in filteredPages) {
+                    val addedInInfo = if (::mSpiderInfo.isInitialized) mSpiderInfo.addBlockedAdPage(page) else false
+                    if (page in addedInState || addedInInfo || page == startIndex) {
+                        add(page)
+                    }
+                }
             }
         }
         if (newlyBlocked.isEmpty()) return
