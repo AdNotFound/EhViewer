@@ -40,4 +40,5 @@ interface AbstractGalleryInfo {
     var favoriteSlot: Int
     var favoriteName: String?
     var favoriteNote: String?
+    var expunged: Boolean
 }

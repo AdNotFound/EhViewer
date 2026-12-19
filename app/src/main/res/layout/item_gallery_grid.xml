@@ -66,6 +66,38 @@
 
     </RelativeLayout>
 
+    <LinearLayout
+        android:id="@+id/status_badges"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|left"
+        android:layout_margin="4dp"
+        android:background="#66000000"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="2dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/downloaded"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:contentDescription="@string/ui_downloaded"
+            android:visibility="gone"
+            app:srcCompat="@drawable/v_download_x16"
+            app:tint="@android:color/white" />
+
+        <ImageView
+            android:id="@+id/favourited"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:contentDescription="@string/favorited"
+            android:visibility="gone"
+            app:srcCompat="@drawable/v_heart_x16"
+            app:tint="@android:color/white" />
+
+    </LinearLayout>
+
     <TextView
         android:id="@+id/category"
         android:layout_width="32dp"
