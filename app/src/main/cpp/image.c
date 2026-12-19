@@ -128,9 +128,11 @@ Java_com_hippo_ehviewer_jni_ImageKt_nativeTexImage(JNIEnv *env, jclass clazz, jo
     if (width * height > IMAGE_TILE_MAX_SIZE)
         return;
     AndroidBitmapInfo info;
+    if (AndroidBitmap_getInfo(env, bitmap, &info) < 0)
+        return;
     void *pixels = NULL;
-    AndroidBitmap_lockPixels(env, bitmap, &pixels);
-    AndroidBitmap_getInfo(env, bitmap, &info);
+    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0 || !pixels)
+        return;
     bool is_f16 = info.format == ANDROID_BITMAP_FORMAT_RGBA_F16;
     copy_pixels(pixels, info.width, info.height, offset_x, offset_y, tile_buffer, width, height, 0, 0, width, height, is_f16 ? 8 : 4);
     AndroidBitmap_unlockPixels(env, bitmap);

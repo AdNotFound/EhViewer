@@ -154,6 +154,10 @@ import com.hippo.util.isAtLeastQ
 import com.hippo.util.isAtLeastS
 import com.hippo.util.launchIO
 import com.hippo.util.launchNonCancellable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 import com.hippo.util.loadHtml
 import com.hippo.util.runSuspendCatching
 import com.hippo.util.withUIContext
@@ -1644,6 +1648,7 @@ class GalleryDetailScene :
                         .show()
                     lifecycleScope.launchIO {
                         var success = false
+                        try {
                         val url = EhUrl.getGalleryDetailUrl(
                             newerVersion.gid,
                             newerVersion.token,
@@ -1701,7 +1706,9 @@ class GalleryDetailScene :
                             it.printStackTrace()
                         }
                         withUIContext {
-                            dialog.dismiss()
+                            if (dialog.isShowing) {
+                                dialog.dismiss()
+                            }
                             if (success) {
                                 showTip(R.string.added_to_download_list, LENGTH_SHORT)
                             } else {
@@ -1711,6 +1718,13 @@ class GalleryDetailScene :
                         if (!success) {
                             SpiderDen.getGalleryDownloadDir(newerVersion.gid)?.takeIf { it.exists() }?.delete()
                             EhDownloadManager.removeDownloadDirname(newerVersion.gid)
+                        }
+                        } finally {
+                            withContext(Dispatchers.Main.immediate + NonCancellable) {
+                                if (dialog.isShowing) {
+                                    dialog.dismiss()
+                                }
+                            }
                         }
                     }
                 }
@@ -2132,7 +2146,7 @@ class GalleryDetailScene :
                 tag,
                 vote,
             )
-            .setCallback(VoteTagListener(context))
+            .setCallback(VoteTagListener(context, this))
         request.enqueue(activity)
     }
 
@@ -2393,21 +2407,28 @@ class GalleryDetailScene :
         }
     }
 
-    private inner class VoteTagListener(context: Context) : EhCallback<GalleryDetailScene?, Pair<String, Array<GalleryTagGroup>?>>(context) {
+    private class VoteTagListener(
+        context: Context,
+        scene: GalleryDetailScene,
+    ) : EhCallback<GalleryDetailScene?, Pair<String, Array<GalleryTagGroup>?>>(context) {
+        private val sceneRef = WeakReference(scene)
+
         override fun onSuccess(result: Pair<String, Array<GalleryTagGroup>?>) {
             if (result.first.isNotEmpty()) {
-                showTip(result.first, LENGTH_SHORT)
+                showTip(result.first, BaseScene.LENGTH_SHORT)
             } else {
-                mGalleryDetail?.tags = result.second
-                if (isAdded) {
-                    bindTags(result.second)
+                sceneRef.get()?.let { scene ->
+                    scene.mGalleryDetail?.tags = result.second
+                    if (scene.isAdded) {
+                        scene.bindTags(result.second)
+                    }
                 }
-                showTip(R.string.tag_vote_successfully, LENGTH_SHORT)
+                showTip(R.string.tag_vote_successfully, BaseScene.LENGTH_SHORT)
             }
         }
 
         override fun onFailure(e: Exception) {
-            showTip(R.string.vote_failed, LENGTH_LONG)
+            showTip(R.string.vote_failed, BaseScene.LENGTH_LONG)
         }
 
         override fun onCancel() {}
@@ -2512,18 +2533,20 @@ class GalleryDetailScene :
         override fun onCancel() {}
     }
 
-    private inner class RateGalleryListener(
+    private class RateGalleryListener(
         context: Context,
+        scene: GalleryDetailScene,
     ) : EhCallback<GalleryDetailScene?, RateGalleryParser.Result>(context) {
+        private val sceneRef = WeakReference(scene)
+
         override fun onSuccess(result: RateGalleryParser.Result) {
-            showTip(R.string.rate_successfully, LENGTH_SHORT)
-            val scene = this@GalleryDetailScene
-            scene.onRateGallerySuccess(result)
+            showTip(R.string.rate_successfully, BaseScene.LENGTH_SHORT)
+            sceneRef.get()?.onRateGallerySuccess(result)
         }
 
         override fun onFailure(e: Exception) {
             e.printStackTrace()
-            showTip(R.string.rate_failed, LENGTH_LONG)
+            showTip(R.string.rate_failed, BaseScene.LENGTH_LONG)
         }
 
         override fun onCancel() {}
@@ -2882,7 +2905,7 @@ class GalleryDetailScene :
                     mRatingBar!!.rating,
                 )
                 .setCallback(
-                    RateGalleryListener(context),
+                    RateGalleryListener(context, this@GalleryDetailScene),
                 )
             request.enqueue(activity)
         }

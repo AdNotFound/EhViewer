@@ -174,6 +174,7 @@ class SearchBar @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         suggestionJob?.cancel()
+        cancelProgressAnimator()
         super.onDetachedFromWindow()
     }
 

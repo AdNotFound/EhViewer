@@ -92,6 +92,7 @@ import com.hippo.yorozuya.AnimationUtils
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ResourcesUtils
 import com.hippo.yorozuya.SimpleAnimatorListener
+import java.lang.ref.WeakReference
 import com.hippo.yorozuya.StringUtils
 import com.hippo.yorozuya.ViewUtils
 import com.hippo.yorozuya.collect.IntList
@@ -479,7 +480,7 @@ class GalleryCommentsScene :
                 id,
                 vote,
             )
-            .setCallback(VoteCommentListener(context))
+            .setCallback(VoteCommentListener(context, this))
         request.enqueue(activity)
     }
 
@@ -984,7 +985,12 @@ class GalleryCommentsScene :
         }
     }
 
-    private inner class VoteCommentListener(context: Context) : EhCallback<GalleryCommentsScene?, VoteCommentParser.Result>(context) {
+    private class VoteCommentListener(
+        context: Context,
+        scene: GalleryCommentsScene,
+    ) : EhCallback<GalleryCommentsScene?, VoteCommentParser.Result>(context) {
+        private val sceneRef = WeakReference(scene)
+
         override fun onSuccess(result: VoteCommentParser.Result) {
             showTip(
                 if (result.expectVote > 0) {
@@ -994,14 +1000,13 @@ class GalleryCommentsScene :
                 } else {
                     R.string.cancel_vote_down_successfully
                 },
-                LENGTH_SHORT,
+                BaseScene.LENGTH_SHORT,
             )
-            val scene = this@GalleryCommentsScene
-            scene.onVoteCommentSuccess(result)
+            sceneRef.get()?.onVoteCommentSuccess(result)
         }
 
         override fun onFailure(e: Exception) {
-            showTip(R.string.vote_failed, LENGTH_LONG)
+            showTip(R.string.vote_failed, BaseScene.LENGTH_LONG)
         }
 
         override fun onCancel() {}
