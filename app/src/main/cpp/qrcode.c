@@ -28,6 +28,8 @@
 #define SMALL_IMAGE_MAX_SIDE 600
 #define SMALL_IMAGE_MAX_PIXELS ((size_t)600U * 600U)
 #define LARGE_1X_FALLBACK_MAX_PIXELS ((size_t)1600U * 1600U)
+#define COLOR_PIXEL_DIFF_THRESHOLD 48U
+#define COLOR_PIXEL_MIN_COUNT 64U
 
 /*
  * Geometric sanity gate for fallback DATA_ECC / FORMAT_ECC detections.
@@ -304,7 +306,8 @@ static uint8_t *build_luma(
     size_t stride,
     int format,
     uint8_t *out_min_y,
-    uint8_t *out_max_y
+    uint8_t *out_max_y,
+    int *out_has_color
 ) {
     if (width <= 0 || height <= 0 || (size_t)width > SIZE_MAX / (size_t)height) {
         return NULL;
@@ -317,6 +320,7 @@ static uint8_t *build_luma(
 
     uint8_t min_y = 255;
     uint8_t max_y = 0;
+    size_t color_count = 0;
 
     if (format == ANDROID_BITMAP_FORMAT_RGBA_8888) {
         if (out_min_y && out_max_y) {
@@ -335,9 +339,24 @@ static uint8_t *build_luma(
             for (int y = 0; y < height; y++) {
                 const uint8_t * restrict row = src + (size_t)y * stride;
                 uint8_t * restrict dst_y = luma + (size_t)y * (size_t)width;
-                for (int x = 0; x < width; x++) {
-                    const uint8_t *p = row + (size_t)x * 4U;
-                    dst_y[x] = (uint8_t)((77U * p[0] + 150U * p[1] + 29U * p[2]) >> 8);
+                if (out_has_color && color_count < COLOR_PIXEL_MIN_COUNT) {
+                    for (int x = 0; x < width; x++) {
+                        const uint8_t *p = row + (size_t)x * 4U;
+                        uint32_t r = p[0], g = p[1], b = p[2];
+                        dst_y[x] = (uint8_t)((77U * r + 150U * g + 29U * b) >> 8);
+                        uint32_t mn = r < g ? r : g;
+                        if (b < mn) mn = b;
+                        uint32_t mx = r > g ? r : g;
+                        if (b > mx) mx = b;
+                        if (mx - mn >= COLOR_PIXEL_DIFF_THRESHOLD) {
+                            color_count++;
+                        }
+                    }
+                } else {
+                    for (int x = 0; x < width; x++) {
+                        const uint8_t *p = row + (size_t)x * 4U;
+                        dst_y[x] = (uint8_t)((77U * p[0] + 150U * p[1] + 29U * p[2]) >> 8);
+                    }
                 }
             }
         }
@@ -345,15 +364,35 @@ static uint8_t *build_luma(
         for (int y = 0; y < height; y++) {
             const uint16_t *row = (const uint16_t *)(src + (size_t)y * stride);
             uint8_t *dst_y = luma + (size_t)y * (size_t)width;
-            for (int x = 0; x < width; x++) {
-                uint16_t p = row[x];
-                uint32_t r = (uint32_t)((p >> 11) << 3);
-                uint32_t g = (uint32_t)(((p >> 5) & 0x3f) << 2);
-                uint32_t b = (uint32_t)((p & 0x1f) << 3);
-                uint8_t yv = (uint8_t)((77U * r + 150U * g + 29U * b) >> 8);
-                dst_y[x] = yv;
-                if (yv < min_y) min_y = yv;
-                if (yv > max_y) max_y = yv;
+            if (out_has_color && color_count < COLOR_PIXEL_MIN_COUNT) {
+                for (int x = 0; x < width; x++) {
+                    uint16_t p = row[x];
+                    uint32_t r = (uint32_t)((p >> 11) << 3);
+                    uint32_t g = (uint32_t)(((p >> 5) & 0x3f) << 2);
+                    uint32_t b = (uint32_t)((p & 0x1f) << 3);
+                    uint8_t yv = (uint8_t)((77U * r + 150U * g + 29U * b) >> 8);
+                    dst_y[x] = yv;
+                    if (yv < min_y) min_y = yv;
+                    if (yv > max_y) max_y = yv;
+                    uint32_t mn = r < g ? r : g;
+                    if (b < mn) mn = b;
+                    uint32_t mx = r > g ? r : g;
+                    if (b > mx) mx = b;
+                    if (mx - mn >= COLOR_PIXEL_DIFF_THRESHOLD) {
+                        color_count++;
+                    }
+                }
+            } else {
+                for (int x = 0; x < width; x++) {
+                    uint16_t p = row[x];
+                    uint32_t r = (uint32_t)((p >> 11) << 3);
+                    uint32_t g = (uint32_t)(((p >> 5) & 0x3f) << 2);
+                    uint32_t b = (uint32_t)((p & 0x1f) << 3);
+                    uint8_t yv = (uint8_t)((77U * r + 150U * g + 29U * b) >> 8);
+                    dst_y[x] = yv;
+                    if (yv < min_y) min_y = yv;
+                    if (yv > max_y) max_y = yv;
+                }
             }
         }
     } else {
@@ -363,6 +402,7 @@ static uint8_t *build_luma(
 
     if (out_min_y) *out_min_y = min_y;
     if (out_max_y) *out_max_y = max_y;
+    if (out_has_color) *out_has_color = (color_count >= COLOR_PIXEL_MIN_COUNT);
     return luma;
 }
 
@@ -759,8 +799,11 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
     }
 
     uint8_t min_y = 255, max_y = 0;
+    int has_color = 1;
     uint8_t *base_gray = build_luma(
-        (const uint8_t *)pixels, width, height, stride, info.format, is_small ? &min_y : NULL, is_small ? &max_y : NULL);
+        (const uint8_t *)pixels, width, height, stride, info.format,
+        is_small ? &min_y : NULL, is_small ? &max_y : NULL,
+        is_small ? NULL : &has_color);
     AndroidBitmap_unlockPixels(env, bitmap);
     if (!base_gray) {
         return JNI_FALSE;
@@ -826,7 +869,7 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
                 found = JNI_TRUE;
                 goto cleanup;
             }
-            if (scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format, 0)) {
+            if (has_color && scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format, 0)) {
                 found = JNI_TRUE;
                 goto cleanup;
             }
