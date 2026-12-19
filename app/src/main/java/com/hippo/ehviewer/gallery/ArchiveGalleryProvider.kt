@@ -64,9 +64,25 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
     private val hostJob = launch(start = CoroutineStart.LAZY) {
         closeJob.get()?.join()
         Log.d(DEBUG_TAG, "Open archive $uri")
-        pfd = context.contentResolver.openFileDescriptor(uri, "r")!!
-        size = openArchive(pfd.fd, pfd.statSize, true)
+        val openedPfd = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")
+        }.getOrElse { e ->
+            Log.w(DEBUG_TAG, "Failed to open archive descriptor $uri", e)
+            null
+        }
+        if (openedPfd == null) {
+            size = 0
+            return@launch
+        }
+        pfd = openedPfd
+        size = runCatching {
+            openArchive(pfd.fd, pfd.statSize, true)
+        }.getOrElse { e ->
+            Log.w(DEBUG_TAG, "Failed to open archive $uri", e)
+            0
+        }
         if (size == 0) {
+            runCatching { pfd.close() }
             return@launch
         }
         if (needPassword()) {
