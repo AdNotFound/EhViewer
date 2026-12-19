@@ -48,7 +48,7 @@ class ProgressScene :
     private var mGid: Long = 0
     private var mPToken: String? = null
     private var mPage = 0
-    private var mRetriedExpandedSearch = false
+    private var mRetriedExpunged = false
     private var mTip: TextView? = null
     private var mViewTransition: ViewTransition? = null
 
@@ -87,8 +87,8 @@ class ProgressScene :
             if (mGid <= 0L || mGid == Long.MAX_VALUE) {
                 return false
             }
-            mRetriedExpandedSearch = false
-            enqueueGalleryByGid(context, expanded = false)
+            mRetriedExpunged = false
+            enqueueGalleryByGid(context, includeExpunged = false)
             return true
         }
         return false
@@ -129,6 +129,7 @@ class ProgressScene :
         mGid = savedInstanceState.getLong(KEY_GID, -1)
         mPToken = savedInstanceState.getString(KEY_PTOKEN, null)
         mPage = savedInstanceState.getInt(KEY_PAGE, -1)
+        mRetriedExpunged = savedInstanceState.getBoolean(KEY_RETRIED_EXPUNGED, false)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -139,6 +140,7 @@ class ProgressScene :
         outState.putLong(KEY_GID, mGid)
         outState.putString(KEY_PTOKEN, mPToken)
         outState.putInt(KEY_PAGE, mPage)
+        outState.putBoolean(KEY_RETRIED_EXPUNGED, mRetriedExpunged)
     }
 
     override fun onCreateView(
@@ -181,16 +183,14 @@ class ProgressScene :
         }
     }
 
-    private fun enqueueGalleryByGid(context: Context, expanded: Boolean) {
+    private fun enqueueGalleryByGid(context: Context, includeExpunged: Boolean) {
         val url = ListUrlBuilder().apply {
+            category = EhUtils.ALL_CATEGORY
             setIndex((mGid + 1).toString(), isNext = true)
-            if (expanded) {
-                category = EhUtils.ALL_CATEGORY
-                advanceSearch = AdvanceSearchTable.SH or
-                    AdvanceSearchTable.SFL or
-                    AdvanceSearchTable.SFU or
-                    AdvanceSearchTable.SFT
-            }
+            advanceSearch = AdvanceSearchTable.SFL or
+                AdvanceSearchTable.SFU or
+                AdvanceSearchTable.SFT or
+                if (includeExpunged) AdvanceSearchTable.SH else 0
         }.build()
         EhRequest()
             .setMethod(EhClient.METHOD_GET_GALLERY_LIST)
@@ -247,10 +247,10 @@ class ProgressScene :
             }
             if (matched != null) {
                 scene.onGetGalleryTokenSuccess(matched.token!!)
-            } else if (!scene.mRetriedExpandedSearch) {
+            } else if (!scene.mRetriedExpunged) {
                 val context = scene.context ?: application
-                scene.mRetriedExpandedSearch = true
-                scene.enqueueGalleryByGid(context, expanded = true)
+                scene.mRetriedExpunged = true
+                scene.enqueueGalleryByGid(context, includeExpunged = true)
             } else {
                 scene.onGetGalleryTokenFailure(
                     EhException(application.getString(R.string.error_gallery_not_found)),
@@ -275,5 +275,6 @@ class ProgressScene :
         const val KEY_PAGE = "page"
         private const val KEY_VALID = "valid"
         private const val KEY_ERROR = "error"
+        private const val KEY_RETRIED_EXPUNGED = "retried_expunged"
     }
 }
