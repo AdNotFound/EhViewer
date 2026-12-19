@@ -152,7 +152,12 @@ object LocalFavoritesStore {
                     dbGids.remove(gid)
                 }
             }
-            gidSet.retainAll(dbGids)
+            val it = gidSet.iterator()
+            while (it.hasNext()) {
+                if (it.next() !in dbGids) {
+                    it.remove()
+                }
+            }
             gidSet.addAll(dbGids)
         }
     }

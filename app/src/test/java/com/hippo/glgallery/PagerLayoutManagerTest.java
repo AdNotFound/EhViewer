@@ -22,7 +22,8 @@ public class PagerLayoutManagerTest {
         assertEquals(GLView.VISIBLE, state.primaryVisibility);
         assertEquals("Secondary page error must remain visible for user/retry",
                 GLView.VISIBLE, state.secondaryVisibility);
-        assertEquals(3, state.secondaryPagePosition);
+        assertEquals(2, state.primaryPagePosition);
+        assertEquals(1, state.secondaryPagePosition);
         assertTrue(state.bringSecondaryToFront);
     }
 
@@ -36,7 +37,8 @@ public class PagerLayoutManagerTest {
         assertEquals(GLView.VISIBLE, state.secondaryVisibility);
         assertEquals("Primary page error must remain visible for user/retry",
                 GLView.VISIBLE, state.primaryVisibility);
-        assertEquals(4, state.primaryPagePosition);
+        assertEquals(2, state.primaryPagePosition);
+        assertEquals(1, state.secondaryPagePosition);
         assertTrue(state.bringPrimaryToFront);
         assertFalse("Loaded secondary must not cover the primary retry text",
                 state.bringSecondaryToFront);
@@ -51,23 +53,26 @@ public class PagerLayoutManagerTest {
                 false);
         assertEquals(GLView.VISIBLE, state.primaryVisibility);
         assertEquals(GLView.VISIBLE, state.secondaryVisibility);
-        assertEquals(3, state.primaryPagePosition);
+        assertEquals(1, state.primaryPagePosition);
+        assertEquals(2, state.secondaryPagePosition);
         assertTrue(state.bringPrimaryToFront);
         assertFalse("Loaded secondary must not cover the primary retry text",
                 state.bringSecondaryToFront);
     }
 
     @Test
-    public void testSecondaryImageStaysInFrontWhilePrimaryIsLoading() {
+    public void testPrimaryLoadingIndicatorStaysVisibleAndInFrontWhileSecondaryIsLoaded() {
         PagerLayoutManager.PairLayoutState state = PagerLayoutManager.resolvePairLayoutState(
                 false, false,
                 true, false,
                 true, false,
                 true);
-        assertEquals(GLView.GONE, state.primaryVisibility);
+        assertEquals(GLView.VISIBLE, state.primaryVisibility);
         assertEquals(GLView.VISIBLE, state.secondaryVisibility);
-        assertFalse(state.bringPrimaryToFront);
-        assertTrue(state.bringSecondaryToFront);
+        assertEquals(2, state.primaryPagePosition);
+        assertEquals(1, state.secondaryPagePosition);
+        assertTrue(state.bringPrimaryToFront);
+        assertFalse(state.bringSecondaryToFront);
     }
 
     @Test
