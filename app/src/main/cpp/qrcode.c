@@ -106,7 +106,69 @@ static int is_valid_qr_quad(const struct quirc_code *code, int scan_w, int scan_
     return 1;
 }
 
-static int check_qr(struct quirc *qr, int scan_w, int scan_h) {
+static inline int qr_cell(const struct quirc_code *code, int x, int y) {
+    int i = y * code->size + x;
+    return (code->cell_bitmap[i >> 3] >> (i & 7)) & 1;
+}
+
+/*
+ * Verify intrinsic QR structural invariants on ECC-failed candidates:
+ * 1) Horizontal/vertical timing patterns (row 6 / col 6, modules 8..size-9)
+ *    must alternate dark/light (1, 0, 1, 0, ...) with >= timing_pct% match.
+ * 2) White 1-module separators bordering the three 7x7 finder patterns
+ *    must be light (0) with >= sep_pct% match.
+ */
+static int has_valid_qr_structure(const struct quirc_code *code, int timing_pct, int sep_pct) {
+    int n = code->size;
+    if (n < 21 || n > 177 || ((n - 17) & 3) != 0) {
+        return 0;
+    }
+
+    int t_total = 0;
+    int t_match = 0;
+    for (int i = 8; i < n - 8; i++) {
+        int expected = (i & 1) == 0 ? 1 : 0;
+        if (qr_cell(code, i, 6) == expected) t_match++;
+        if (qr_cell(code, 6, i) == expected) t_match++;
+        t_total += 2;
+    }
+    if (t_total == 0 || t_match * 100 < t_total * timing_pct) {
+        return 0;
+    }
+
+    int s_total = 0;
+    int s_light = 0;
+    for (int i = 0; i < 8; i++) {
+        /* Top-left finder separator: row 7 (x=0..7) and col 7 (y=0..6) */
+        if (qr_cell(code, i, 7) == 0) s_light++;
+        s_total++;
+        if (i < 7) {
+            if (qr_cell(code, 7, i) == 0) s_light++;
+            s_total++;
+        }
+        /* Top-right finder separator: row 7 (x=n-8..n-1) and col n-8 (y=0..6) */
+        if (qr_cell(code, n - 8 + i, 7) == 0) s_light++;
+        s_total++;
+        if (i < 7) {
+            if (qr_cell(code, n - 8, i) == 0) s_light++;
+            s_total++;
+        }
+        /* Bottom-left finder separator: row n-8 (x=0..7) and col 7 (y=n-7..n-1) */
+        if (qr_cell(code, i, n - 8) == 0) s_light++;
+        s_total++;
+        if (i < 7) {
+            if (qr_cell(code, 7, n - 7 + i) == 0) s_light++;
+            s_total++;
+        }
+    }
+    if (s_light * 100 < s_total * sep_pct) {
+        return 0;
+    }
+
+    return 1;
+}
+
+static int check_qr_ex(struct quirc *qr, int scan_w, int scan_h, int relaxed_ecc) {
     int count = quirc_count(qr);
     for (int i = 0; i < count; i++) {
         struct quirc_code code;
@@ -116,8 +178,10 @@ static int check_qr(struct quirc *qr, int scan_w, int scan_h) {
         if (err == QUIRC_SUCCESS) {
             return 1;
         }
-        if ((err == QUIRC_ERROR_DATA_ECC || err == QUIRC_ERROR_FORMAT_ECC) &&
-            is_valid_qr_quad(&code, scan_w, scan_h)) {
+        if ((err == QUIRC_ERROR_DATA_ECC ||
+             (relaxed_ecc && err == QUIRC_ERROR_FORMAT_ECC)) &&
+            is_valid_qr_quad(&code, scan_w, scan_h) &&
+            (relaxed_ecc || has_valid_qr_structure(&code, 70, 75))) {
             return 1;
         }
     }
@@ -313,7 +377,8 @@ static int scan_min_rgb_lazy(
     int width,
     int height,
     size_t stride,
-    int format
+    int format,
+    int relaxed_ecc
 ) {
     void *pixels = NULL;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0) {
@@ -356,7 +421,7 @@ static int scan_min_rgb_lazy(
 
     AndroidBitmap_unlockPixels(env, bitmap);
     quirc_end(qr);
-    return check_qr(qr, width, height);
+    return check_qr_ex(qr, width, height, relaxed_ecc);
 }
 
 static uint8_t scan_buf_otsu_and_get_inv_th(struct quirc *qr, const uint8_t *buf, size_t total) {
@@ -424,15 +489,16 @@ static int scan_buf_local_avg_ex(
     const uint8_t * restrict gray,
     int w,
     int h,
-    int try_invert
+    int try_invert,
+    int relaxed_ecc
 ) {
     if (w < 40 || h < 40) {
         size_t count = (size_t)w * (size_t)h;
         uint8_t inv_th = scan_buf_otsu_and_get_inv_th(qr, gray, count);
-        if (check_qr(qr, w, h)) return 1;
+        if (check_qr_ex(qr, w, h, relaxed_ecc)) return 1;
         if (!try_invert) return 0;
         scan_buf_inverted_th(qr, gray, count, inv_th);
-        return check_qr(qr, w, h);
+        return check_qr_ex(qr, w, h, relaxed_ecc);
     }
 
     int bw = (w + 7) >> 3;
@@ -445,10 +511,10 @@ static int scan_buf_local_avg_ex(
         free(th_grid);
         size_t count = (size_t)w * (size_t)h;
         uint8_t inv_th = scan_buf_otsu_and_get_inv_th(qr, gray, count);
-        if (check_qr(qr, w, h)) return 1;
+        if (check_qr_ex(qr, w, h, relaxed_ecc)) return 1;
         if (!try_invert) return 0;
         scan_buf_inverted_th(qr, gray, count, inv_th);
-        return check_qr(qr, w, h);
+        return check_qr_ex(qr, w, h, relaxed_ecc);
     }
 
     int max_x = w - 8;
@@ -530,7 +596,7 @@ static int scan_buf_local_avg_ex(
         }
     }
     quirc_end_binarized(qr);
-    if (check_qr(qr, w, h)) {
+    if (check_qr_ex(qr, w, h, relaxed_ecc)) {
         free(th_grid);
         return 1;
     }
@@ -569,7 +635,7 @@ static int scan_buf_local_avg_ex(
     }
     free(th_grid);
     quirc_end_binarized(qr);
-    return check_qr(qr, w, h);
+    return check_qr_ex(qr, w, h, relaxed_ecc);
 }
 
 static void scan_buf_fixed_th(struct quirc *qr, const uint8_t * restrict buf, size_t total, uint8_t th) {
@@ -678,11 +744,11 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
         size_t half_count = (size_t)sw * (size_t)sh;
         if (quirc_resize(qr, sw, sh) >= 0) {
             uint8_t inv_th = scan_buf_otsu_and_get_inv_th(qr, half_gray, half_count);
-            if (check_qr(qr, sw, sh)) {
+            if (check_qr_ex(qr, sw, sh, 0)) {
                 found = JNI_TRUE;
             } else {
                 scan_buf_inverted_th(qr, half_gray, half_count, inv_th);
-                if (check_qr(qr, sw, sh)) {
+                if (check_qr_ex(qr, sw, sh, 0)) {
                     found = JNI_TRUE;
                 }
             }
@@ -711,11 +777,11 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
     if (is_small) {
         /* 1.0x local adaptive (normal + inverted) + min_rgb before 2.0x resize */
         if (quirc_resize(qr, width, height) >= 0) {
-            if (scan_buf_local_avg_ex(qr, base_gray, width, height, 1)) {
+            if (scan_buf_local_avg_ex(qr, base_gray, width, height, 1, 1)) {
                 found = JNI_TRUE;
                 goto cleanup;
             }
-            if (scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format)) {
+            if (scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format, 1)) {
                 found = JNI_TRUE;
                 goto cleanup;
             }
@@ -729,18 +795,18 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
             uint8_t *up2x = (uint8_t *)malloc(total2x);
             if (up2x) {
                 build_2x_midpoint(base_gray, width, height, up2x);
-                if (scan_buf_local_avg_ex(qr, up2x, width * 2, height * 2, 0)) { free(up2x); found = JNI_TRUE; goto cleanup; }
+                if (scan_buf_local_avg_ex(qr, up2x, width * 2, height * 2, 0, 1)) { free(up2x); found = JNI_TRUE; goto cleanup; }
                 for (size_t t = 0; t < sizeof(ths) / sizeof(ths[0]); t++) {
                     if (min_y >= ths[t] || max_y < ths[t]) continue;
                     scan_buf_fixed_th(qr, up2x, total2x, ths[t]);
-                    if (check_qr(qr, width * 2, height * 2)) { free(up2x); found = JNI_TRUE; goto cleanup; }
+                    if (check_qr_ex(qr, width * 2, height * 2, 1)) { free(up2x); found = JNI_TRUE; goto cleanup; }
                 }
                 free(up2x);
             } else {
                 for (size_t t = 0; t < sizeof(ths) / sizeof(ths[0]); t++) {
                     if (min_y >= ths[t] || max_y < ths[t]) continue;
                     fill_gray_2x_stream(qr, base_gray, width, height, 0, (int)ths[t]);
-                    if (check_qr(qr, width * 2, height * 2)) { found = JNI_TRUE; goto cleanup; }
+                    if (check_qr_ex(qr, width * 2, height * 2, 1)) { found = JNI_TRUE; goto cleanup; }
                 }
             }
         }
@@ -752,15 +818,15 @@ Java_com_hippo_ehviewer_jni_QrCodeKt_hasQrCode(JNIEnv *env, jclass clazz, jobjec
         if (sh < 1) sh = 1;
         if (quirc_resize(qr, sw, sh) >= 0) {
             fill_gray_half_box(qr, base_gray, width, height);
-            if (check_qr(qr, sw, sh)) { found = JNI_TRUE; goto cleanup; }
+            if (check_qr_ex(qr, sw, sh, 0)) { found = JNI_TRUE; goto cleanup; }
         }
 
         if (quirc_resize(qr, width, height) >= 0) {
-            if (scan_buf_local_avg_ex(qr, base_gray, width, height, 1)) {
+            if (scan_buf_local_avg_ex(qr, base_gray, width, height, 1, 0)) {
                 found = JNI_TRUE;
                 goto cleanup;
             }
-            if (scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format)) {
+            if (scan_min_rgb_lazy(env, bitmap, qr, width, height, stride, info.format, 0)) {
                 found = JNI_TRUE;
                 goto cleanup;
             }

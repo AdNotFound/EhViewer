@@ -109,7 +109,7 @@ class ThumbnailAdScannerTest {
             ),
         )
         assertEquals(
-            listOf(0, 1, 2),
+            listOf(1, 2),
             ThumbnailAdScanner.tailScanIndices(
                 totalPages = 3,
                 blockedPages = emptySet(),

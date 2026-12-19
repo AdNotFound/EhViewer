@@ -1113,7 +1113,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                             return
                         }
                         val totalPages = mPageStateArray.size
-                        val mayBeAd = index >= totalPages - 10
+                        val mayBeAd = index >= ThumbnailAdScanner.tailScanStartIndex(totalPages)
                         // Reading checks ads during display decoding; downloads need a separate check.
                         if (isDownloadMode && mayBeAd && hasAds &&
                             mAdState.shouldAnalyzeFeatures(index, Settings.stripExtraneousAds)
@@ -1211,7 +1211,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         return
                     }
                     val totalPages = mPageStateArray.size
-                    val mayBeAd = index >= totalPages - 10
+                    val mayBeAd = index >= ThumbnailAdScanner.tailScanStartIndex(totalPages)
                     val hasAdsTag = hasAds
                     val analyzeFeatures = mayBeAd && hasAdsTag &&
                         mAdState.shouldAnalyzeFeatures(index, Settings.stripExtraneousAds)

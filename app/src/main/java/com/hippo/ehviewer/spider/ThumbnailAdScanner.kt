@@ -282,10 +282,11 @@ object ThumbnailAdScanner {
         val bypassedNow = postScanState.bypassedPages + bypassPages
         if (blockedNow.isEmpty()) return
 
-        val minBlocked = blockedNow.filter { it >= maxOf(0, totalPages - 10) }.minOrNull() ?: return
-        if (minBlocked <= 0) return
+        val tailStart = tailScanStartIndex(totalPages)
+        val minBlocked = blockedNow.filter { it >= tailStart }.minOrNull() ?: return
+        if (minBlocked <= 1) return
 
-        val candidates = ((minBlocked - 2).coerceAtLeast(0) until minBlocked)
+        val candidates = ((minBlocked - 2).coerceAtLeast(1) until minBlocked)
             .filter { it !in blockedNow && it !in bypassedNow }
             .reversed()
         if (candidates.isEmpty()) return
@@ -327,8 +328,9 @@ object ThumbnailAdScanner {
     ): List<Int> = withContext(Dispatchers.IO) {
         if (!Settings.stripExtraneousAds || totalPages <= 0) return@withContext emptyList()
         val state = AdPageStateStore.loadSnapshot(gid)
+        val tailStart = tailScanStartIndex(totalPages)
         val candidates = previews.filter {
-            it.position >= totalPages - 10 &&
+            it.position >= tailStart &&
                 it.position !in state.blockedPages &&
                 it.position !in state.bypassedPages
         }.sortedBy { it.position }
@@ -370,12 +372,17 @@ object ThumbnailAdScanner {
         return totalPreviewPages <= 0 || previewPage < totalPreviewPages - 1
     }
 
+    internal fun tailScanStartIndex(totalPages: Int): Int {
+        if (totalPages <= 1) return totalPages
+        return maxOf(1, maxOf(totalPages / 2, totalPages - 10))
+    }
+
     internal fun tailScanIndices(
         totalPages: Int,
         blockedPages: Set<Int>,
         bypassedPages: Set<Int>,
     ): List<Int> {
-        val startIndex = maxOf(0, totalPages - 10)
+        val startIndex = tailScanStartIndex(totalPages)
         return (startIndex until totalPages).filter {
             it !in blockedPages && it !in bypassedPages
         }
@@ -387,7 +394,7 @@ object ThumbnailAdScanner {
         bypassedPages: Set<Int>,
     ): List<Int> {
         if (startAdIndex < 0 || startAdIndex >= totalPages) return emptyList()
-        val endRange = if (startAdIndex >= maxOf(0, totalPages - 10)) {
+        val endRange = if (startAdIndex >= tailScanStartIndex(totalPages)) {
             startAdIndex until totalPages
         } else {
             startAdIndex..startAdIndex
