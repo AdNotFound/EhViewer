@@ -470,6 +470,8 @@
     <string name="settings_eh_tag_translations_source_url">https://placeholder</string>
     <string name="settings_eh_filter">Blockers</string>
     <string name="settings_eh_filter_summary">Block gallery or comment by title, uploader, tags and commenter</string>
+    <string name="settings_eh_remember_search_category">Remember search categories</string>
+    <string name="settings_eh_remember_search_category_summary">Reuse the last selected categories when searching</string>
     <string name="settings_eh_metered_network_warning">Metered network warning</string>
     <string name="settings_eh_request_news">Request news page on start</string>
     <string name="settings_eh_hide_hv_events">Hide HV event Notifications</string>

@@ -420,7 +420,8 @@ class GalleryListScene :
             mFabLayout!!.getSecondaryFabAt(0)!!.setImageResource(if (isTopList) R.drawable.ic_baseline_format_list_numbered_24 else R.drawable.v_magnify_x24)
         }
 
-        mSearchLayout?.setCategory(if (category == EhUtils.NONE) Settings.savedCategory else category)
+        val defaultCategory = if (Settings.rememberSearchCategory) Settings.savedCategory else EhUtils.ALL_CATEGORY
+        mSearchLayout?.setCategory(if (category == EhUtils.NONE) defaultCategory else category)
 
         // Update fab visibility
         mFabLayout!!.setSecondaryFabVisibilityAt(1, !isPopular)
