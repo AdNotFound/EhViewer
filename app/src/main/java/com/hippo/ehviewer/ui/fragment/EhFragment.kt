@@ -66,7 +66,10 @@ class EhFragment : BasePreferenceFragment() {
         thumbSize.onPreferenceChangeListener = this
         thumbShowTitle.onPreferenceChangeListener = this
         if (EhCookieStore.hasSignedIn()) {
-            account?.summary = Settings.displayName
+            val savedName = Settings.displayName?.takeUnless {
+                it.isEmpty() || it == getString(R.string.getting_display_name)
+            }
+            account?.summary = savedName
                 ?: EhCookieStore.getCookieValue(EhUrl.HOST_E.toHttpUrl(), EhCookieStore.KEY_IPB_MEMBER_ID)
                 ?: getString(R.string.default_display_name)
         }

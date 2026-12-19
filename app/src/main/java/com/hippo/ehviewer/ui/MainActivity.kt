@@ -33,6 +33,7 @@ import android.util.TypedValue
 import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -97,6 +98,7 @@ import com.hippo.widget.DrawerView
 import com.hippo.widget.LoadImageView
 import com.hippo.yorozuya.SimpleHandler
 import com.hippo.yorozuya.ViewUtils
+import kotlinx.coroutines.Job
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 class MainActivity :
@@ -125,6 +127,9 @@ class MainActivity :
     private var mRightDrawer: DrawerView? = null
     private var mAvatar: LoadImageView? = null
     private var mDisplayName: TextView? = null
+    private var mDisplayNameProgress: ProgressBar? = null
+    private var mManualProfileSyncing = false
+    private var mManualProfileSyncJob: Job? = null
     private var mNavCheckedItem = 0
 
     override var containerViewId: Int = R.id.fragment_container
@@ -252,6 +257,7 @@ class MainActivity :
             val headerLayout = mNavView!!.getHeaderView(0)
             mAvatar = ViewUtils.`$$`(headerLayout, R.id.avatar) as LoadImageView
             mDisplayName = ViewUtils.`$$`(headerLayout, R.id.display_name) as TextView
+            mDisplayNameProgress = ViewUtils.`$$`(headerLayout, R.id.display_name_progress) as ProgressBar
             ViewUtils.`$$`(headerLayout, R.id.night_mode).setOnClickListener {
                 val isNightMode =
                     resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -273,32 +279,39 @@ class MainActivity :
             updateProfile()
             mNavView!!.setNavigationItemSelectedListener(this)
             mAvatar!!.setOnClickListener {
-                if (!EhCookieStore.hasSignedIn()) {
+                if (!EhCookieStore.hasSignedIn() || mManualProfileSyncJob?.isActive == true) {
                     return@setOnClickListener
                 }
                 ProfileSync.cancel()
-                lifecycleScope.launchIO {
+                mManualProfileSyncing = true
+                updateProfile()
+                mManualProfileSyncJob = lifecycleScope.launchIO {
                     withUIContext {
                         showTip(R.string.syncing_profile, BaseScene.LENGTH_SHORT)
                     }
-                    runCatching {
+                    val result = runCatching {
                         EhEngine.getProfile().run {
-                            Settings.putDisplayName(displayName)
-                            Settings.putAvatar(avatar)
+                            if (EhCookieStore.hasSignedIn()) {
+                                Settings.putDisplayName(displayName)
+                                Settings.putAvatar(avatar)
+                            }
                         }
-                    }.onSuccess {
-                        withUIContext {
-                            updateProfile()
-                            showTip(R.string.sync_profile_success, BaseScene.LENGTH_SHORT)
-                        }
-                    }.onFailure {
+                    }
+                    if (result.isFailure && EhCookieStore.hasSignedIn()) {
                         val memberId = EhCookieStore.getCookieValue(EhUrl.HOST_E.toHttpUrl(), EhCookieStore.KEY_IPB_MEMBER_ID)
-                        if (Settings.displayName == getString(R.string.getting_display_name) && !memberId.isNullOrEmpty()) {
+                        if (Settings.displayName.isNullOrEmpty() && !memberId.isNullOrEmpty()) {
                             Settings.putDisplayName(memberId)
                         }
-                        withUIContext {
-                            updateProfile()
-                            showTip(getString(R.string.sync_profile_failed, ExceptionUtils.getReadableString(it)), BaseScene.LENGTH_SHORT)
+                    }
+                    withUIContext {
+                        mManualProfileSyncing = false
+                        updateProfile()
+                        if (EhCookieStore.hasSignedIn()) {
+                            result.onSuccess {
+                                showTip(R.string.sync_profile_success, BaseScene.LENGTH_SHORT)
+                            }.onFailure {
+                                showTip(getString(R.string.sync_profile_failed, ExceptionUtils.getReadableString(it)), BaseScene.LENGTH_SHORT)
+                            }
                         }
                     }
                 }
@@ -421,6 +434,9 @@ class MainActivity :
         mRightDrawer = null
         mAvatar = null
         mDisplayName = null
+        mDisplayNameProgress = null
+        mManualProfileSyncing = false
+        mManualProfileSyncJob = null
     }
 
     override fun onResume() {
@@ -429,6 +445,9 @@ class MainActivity :
         processPendingUnrecognizedIntent()
         checkClipboardUrl()
         if (Settings.displayName == getString(R.string.getting_display_name)) {
+            Settings.putDisplayName(null)
+        }
+        if (EhCookieStore.hasSignedIn() && Settings.displayName.isNullOrEmpty()) {
             ProfileSync.sync(showToastOnFailure = false)
         }
         updateProfile()
@@ -552,11 +571,15 @@ class MainActivity :
         } else {
             mAvatar!!.load(avatarUrl!!, avatarUrl)
         }
-        val displayName = Settings.displayName
-        if (TextUtils.isEmpty(displayName)) {
-            mDisplayName!!.text = getString(R.string.default_display_name)
-        } else {
-            mDisplayName!!.text = displayName
+        val syncing = ProfileSync.isSyncing || mManualProfileSyncing
+        mDisplayNameProgress?.isVisible = syncing
+        val displayName = Settings.displayName?.takeUnless {
+            it.isEmpty() || it == getString(R.string.getting_display_name)
+        }
+        mDisplayName!!.text = when {
+            !displayName.isNullOrEmpty() -> displayName
+            syncing -> getString(R.string.getting_display_name)
+            else -> getString(R.string.default_display_name)
         }
     }
 
