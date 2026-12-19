@@ -135,8 +135,51 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         removeBypassQrCheckPage(index)
     }
 
+    private var mStopped = false
+    private val mRetainedBlockedImages = object : LinkedHashMap<Int, Image>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Image>?): Boolean {
+            if (size > MAX_RETAINED_BLOCKED_IMAGES) {
+                eldest?.value?.recycle()
+                return true
+            }
+            return false
+        }
+    }
+
+    private fun retainBlockedImage(index: Int, image: Image?) {
+        if (image == null) return
+        var shouldRecycleNew = false
+        val previous = synchronized(mRetainedBlockedImages) {
+            if (mStopped || mReadReference <= 0) {
+                shouldRecycleNew = true
+                null
+            } else {
+                mRetainedBlockedImages.put(index, image)
+            }
+        }
+        if (shouldRecycleNew) {
+            image.recycle()
+        } else if (previous !== image) {
+            previous?.recycle()
+        }
+    }
+
+    fun takeRetainedBlockedImage(index: Int): Image? = synchronized(mRetainedBlockedImages) {
+        mRetainedBlockedImages.remove(index)
+    }?.takeIf { !it.isRecycled }
+
+    private fun clearRetainedBlockedImages(markStopped: Boolean = false) {
+        val images = synchronized(mRetainedBlockedImages) {
+            if (markStopped) mStopped = true
+            if (mRetainedBlockedImages.isEmpty()) return
+            mRetainedBlockedImages.values.toList().also { mRetainedBlockedImages.clear() }
+        }
+        images.forEach { it.recycle() }
+    }
+
     fun endReaderSession() {
         mAdState.endSession()
+        clearRetainedBlockedImages()
     }
 
     fun adPageMode(index: Int): AdPageMode = mAdState.modeFor(index, Settings.stripExtraneousAds)
@@ -567,6 +610,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private fun stop() {
         mThumbnailScanJob?.cancel()
         mAdBlockJob?.cancel()
+        clearRetainedBlockedImages(markStopped = true)
         val queenScope = this
         launchIO {
             queenScope.cancel()
@@ -1266,9 +1310,11 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                 gid = galleryInfo.gid,
                                 pageIndex = index,
                                 diagStage = "reader",
+                                retainBlockedImage = true,
                             )
                         }
                     } catch (e: AdDetectedException) {
+                        retainBlockedImage(index, e.blockedImage)
                         markTailAdsFrom(index)
                         notifyGetImageFailure(index, AD_DETECTED_ERROR)
                         return
@@ -1340,6 +1386,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private val PTOKEN_FAILED_MESSAGE = GetText.getString(R.string.error_get_ptoken_error)
         private val ERROR_TIMEOUT = GetText.getString(R.string.error_timeout)
         private val DECODE_ERROR = GetText.getString(R.string.error_decoding_failed)
+        private const val MAX_RETAINED_BLOCKED_IMAGES = 4
         private val AD_DETECTED_ERROR = GetText.getString(R.string.error_ad_detected)
         private val URL_509_PATTERN = Regex("\\.org/.+/509s?\\.gif")
         private const val FORCE_RETRY = PageFetcherScheduler.FORCE_RETRY

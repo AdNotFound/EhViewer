@@ -118,6 +118,11 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     fun showOnce(index: Int) {
         mSpiderQueen.showAdPageOnce(index)
+        val retained = mSpiderQueen.takeRetainedBlockedImage(index)
+        if (retained != null) {
+            notifyPageSucceed(index, retained)
+            return
+        }
         removeCache(index)
         notifyPageWait(index)
         mSpiderQueen.forceRequest(index)
@@ -125,6 +130,10 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     fun alwaysShow(index: Int) {
         mSpiderQueen.keepAdPageVisible(index)
+        val retained = mSpiderQueen.takeRetainedBlockedImage(index)
+        if (retained != null) {
+            notifyPageSucceed(index, retained)
+        }
     }
 
     fun restoreAdBlocking(index: Int) {

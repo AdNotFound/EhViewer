@@ -243,6 +243,7 @@ class Image private constructor(
             gid: Long = -1L,
             pageIndex: Int = -1,
             diagStage: String = "full",
+            retainBlockedImage: Boolean = false,
         ): Image? {
             return runCatching {
                 val image = when (src) {
@@ -259,7 +260,7 @@ class Image private constructor(
                                             src.close()
                                         }
                                     }
-                                    return decode(source, analyzeFeatures, blockOnQr, gid, pageIndex, diagStage)
+                                    return decode(source, analyzeFeatures, blockOnQr, gid, pageIndex, diagStage, retainBlockedImage)
                                 }
                             }
                         }
@@ -285,6 +286,9 @@ class Image private constructor(
                             AdBlockManager.addHash(hash)
                         }
                         Log.d("AdBlockDebug", "Image blocked: hasQr=$hasQr (autoBlock=$blockOnQr), dHash=${hash.toULong().toString(16)}, isBlockedByHash=$isBlockedByHash")
+                        if (retainBlockedImage && !image.image.bitmap.isRecycled) {
+                            throw AdDetectedException(Image(image, null))
+                        }
                         if (!image.image.bitmap.isRecycled) {
                             image.image.bitmap.recycle()
                         }
@@ -319,4 +323,4 @@ interface ByteBufferSource : ImageSource {
     val source: ByteBuffer
 }
 
-class AdDetectedException : Exception("Ad detected (QR code)")
+class AdDetectedException(val blockedImage: Image? = null) : Exception("Ad detected (QR code)")
