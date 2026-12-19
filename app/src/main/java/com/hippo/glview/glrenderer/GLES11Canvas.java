@@ -347,6 +347,13 @@ public class GLES11Canvas implements GLCanvas {
 
     @Override
     public void fillSector(float cx, float cy, float radiusX, float radiusY, float sweepAngle, int color) {
+        if (sweepAngle <= 0f) {
+            return;
+        }
+        if (sweepAngle >= 360f) {
+            fillOval(cx, cy, radiusX, radiusY, color);
+            return;
+        }
         float conjugateAngle = Math.abs(360 - MathUtils.positiveModulo(sweepAngle, 360));
         int conjugateCount = Math.round(COUNT_CIRCLE_VERTEX * conjugateAngle / 360);
         if (conjugateCount == 0) {
