@@ -72,8 +72,10 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.WindowInsetsAnimationHelper
 import com.hippo.ehviewer.client.EhClient
+import com.hippo.ehviewer.client.EhCookieStore
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhRequest
+import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.ListUrlBuilder
@@ -120,6 +122,7 @@ import com.hippo.yorozuya.MathUtils
 import com.hippo.yorozuya.SimpleAnimatorListener
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Job
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -224,6 +227,7 @@ class GalleryListScene :
     private var mAdapter: GalleryListAdapter? = null
     private var mHelper: GalleryListHelper? = null
     private var mMyTagsCacheVersion = MyTagsCache.version
+    private var mLastHighlightMyTags = Settings.highlightMyTags
     private var mViewTransition: ViewTransition? = null
     private var mSearchBar: SearchBar? = null
     private var mSearchBarMover: SearchBarMover? = null
@@ -288,16 +292,40 @@ class GalleryListScene :
         }
     }
 
+    @SuppressLint("NotifyDataSetChanged")
     override fun onResume() {
         super.onResume()
         mAdapter?.type = Settings.listMode
+        val highlightMyTags = Settings.highlightMyTags
         val currentTagsVersion = MyTagsCache.version
         if (mHasFirstRefresh && ::mUrlBuilder.isInitialized &&
             mUrlBuilder.mode == MODE_SUBSCRIPTION && mMyTagsCacheVersion != currentTagsVersion
         ) {
             mHelper?.refresh()
+        } else if (mLastHighlightMyTags != highlightMyTags ||
+            (highlightMyTags && mMyTagsCacheVersion != currentTagsVersion)
+        ) {
+            mAdapter?.notifyDataSetChanged()
         }
+        mLastHighlightMyTags = highlightMyTags
         mMyTagsCacheVersion = currentTagsVersion
+        if (highlightMyTags) {
+            val memberId = EhUrl.HOST_E.toHttpUrlOrNull()
+                ?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
+            val site = Settings.gallerySite
+            if (MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) {
+                lifecycleScope.launchIO {
+                    MyTagsCache.fetchAndCacheAll(memberId, site, EhEngine::getMyTags) {
+                        withUIContext {
+                            if (isAdded) {
+                                mMyTagsCacheVersion = MyTagsCache.version
+                                mAdapter?.notifyDataSetChanged()
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun onInit() {

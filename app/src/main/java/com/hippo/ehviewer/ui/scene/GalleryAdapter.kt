@@ -17,6 +17,7 @@ package com.hippo.ehviewer.ui.scene
 
 import android.annotation.SuppressLint
 import android.content.res.Resources
+import android.graphics.Color
 import android.graphics.Paint
 import android.text.TextUtils
 import android.util.TypedValue.COMPLEX_UNIT_PX
@@ -31,10 +32,14 @@ import com.hippo.drawable.TriangleDrawable
 import com.hippo.easyrecyclerview.MarginItemDecoration
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.client.EhCookieStore
+import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.client.data.GalleryInfo
+import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.getThumbKey
 import com.hippo.ehviewer.client.thumbUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.hippo.ehviewer.widget.TileThumb
 import com.hippo.widget.recyclerview.AutoStaggeredGridLayoutManager
 import com.hippo.yorozuya.ViewUtils
@@ -57,6 +62,10 @@ internal abstract class GalleryAdapter(
     private val mShowFavourited: Boolean = showFavourited
     private var mListDecoration: MarginItemDecoration? = null
     private var mGirdDecoration: MarginItemDecoration? = null
+    private val mHighlightStrokeWidth: Int =
+        (mResources.displayMetrics.density * 2f + 0.5f).toInt().coerceAtLeast(1)
+    private val mHostEUrl = EhUrl.HOST_E.toHttpUrlOrNull()
+    private val mParsedColors = HashMap<String, Int?>()
     private var mType = TYPE_INVALID
 
     var type: Int
@@ -274,11 +283,28 @@ internal abstract class GalleryAdapter(
                 holder.statusBadges?.visibility = if (showFavourited || showDownloaded) View.VISIBLE else View.GONE
             }
         }
+        val highlightColor = resolveHighlightColor(gi.simpleTags)
+        if (highlightColor != null) {
+            holder.card.strokeWidth = mHighlightStrokeWidth
+            holder.card.strokeColor = highlightColor
+        } else if (holder.card.strokeWidth != 0) {
+            holder.card.strokeWidth = 0
+        }
+
         // Update transition name
         ViewCompat.setTransitionName(
             holder.thumb,
             TransitionNameFactory.getThumbTransitionName(gi.gid),
         )
+    }
+
+    private fun resolveHighlightColor(simpleTags: Array<String>?): Int? {
+        if (!Settings.highlightMyTags || simpleTags.isNullOrEmpty()) return null
+        val memberId = mHostEUrl?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
+            ?: return null
+        val hex = MyTagsCache.findHighlightColor(memberId, Settings.gallerySite, simpleTags)
+            ?: return null
+        return mParsedColors.getOrPut(hex) { runCatching { Color.parseColor(hex) }.getOrNull() }
     }
 
     @IntDef(TYPE_LIST, TYPE_GRID)
