@@ -5,19 +5,16 @@ import android.graphics.Bitmap
 import android.util.Log
 import coil3.BitmapImage
 import coil3.imageLoader
-import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.size.SizeResolver
 import coil3.toBitmap
-import com.hippo.ehviewer.EhApplication.Companion.imageCache
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
 import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryPreview
-import com.hippo.ehviewer.client.getImageKey
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
@@ -131,16 +128,6 @@ object ThumbnailAdScanner {
             targetIndices = targetIndices,
             initialBlocked = initialState.blockedPages,
             initialBypassed = effectiveBypassed,
-            previewMap = previewMap,
-            bypassPages = bypassPages,
-        )
-
-        deepCheckPrecedingCandidates(
-            context = context,
-            gid = gid,
-            token = token,
-            totalPages = totalPages,
-            initialPreviewPerPage = previewPerPage,
             previewMap = previewMap,
             bypassPages = bypassPages,
         )
@@ -264,58 +251,6 @@ object ThumbnailAdScanner {
                 bypassPages = bypassPages,
             )
             Log.d("AdBlockDebug", "scanGalleryPreviews: ad detected for page $hitIndex, blocked tail and skipped remaining scans")
-        }
-    }
-
-    private suspend fun deepCheckPrecedingCandidates(
-        context: Context,
-        gid: Long,
-        token: String,
-        totalPages: Int,
-        initialPreviewPerPage: Int,
-        previewMap: MutableMap<Int, GalleryPreview>,
-        bypassPages: Set<Int>,
-    ) {
-        if (token.isEmpty()) return
-        val postScanState = AdPageStateStore.loadSnapshot(gid)
-        val blockedNow = postScanState.blockedPages.toMutableSet()
-        val bypassedNow = postScanState.bypassedPages + bypassPages
-        if (blockedNow.isEmpty()) return
-
-        val tailStart = tailScanStartIndex(totalPages)
-        val minBlocked = blockedNow.filter { it >= tailStart }.minOrNull() ?: return
-        if (minBlocked <= 1) return
-
-        val candidates = ((minBlocked - 2).coerceAtLeast(1) until minBlocked)
-            .filter { it !in blockedNow && it !in bypassedNow }
-            .reversed()
-        if (candidates.isEmpty()) return
-
-        ensurePreviewsForIndices(
-            gid = gid,
-            token = token,
-            targetIndices = candidates,
-            initialPreviewPerPage = initialPreviewPerPage,
-            existingPreviews = previewMap,
-        )
-        for (candIndex in candidates) {
-            currentCoroutineContext().ensureActive()
-            val preview = previewMap[candIndex] ?: continue
-            val isFullAd = verifyWithFullImage(context, gid, token, preview)
-            if (candIndex in (AdPageStateStore.loadBypassedPages(gid) + bypassPages)) continue
-            if (!isFullAd) break
-
-            val blocked = blockTailAdsFrom(
-                gid = gid,
-                token = token,
-                totalPages = totalPages,
-                startAdIndex = candIndex,
-                bypassPages = bypassPages,
-            )
-            if (blocked.isNotEmpty()) {
-                Log.d("AdBlockDebug", "verifyWithFullImage: candidate page $candIndex confirmed as ad!")
-                blockedNow.addAll(blocked)
-            }
         }
     }
 
@@ -571,88 +506,4 @@ object ThumbnailAdScanner {
         return false
     }
 
-    private suspend fun classifyFullImageData(
-        context: Context,
-        data: Any,
-        debugLabel: String,
-        gid: Long = -1L,
-        pageIndex: Int = -1,
-        stage: String = "verify",
-    ): Boolean? {
-        val request = ImageRequest.Builder(context)
-            .data(data)
-            .allowHardware(false)
-            .memoryCachePolicy(CachePolicy.DISABLED)
-            .diskCachePolicy(CachePolicy.DISABLED)
-            .size(SizeResolver.ORIGINAL)
-            .build()
-        val result = context.imageLoader.execute(request)
-        val image = result.image ?: return null
-        val bitmap = (image as? BitmapImageWithExtraInfo)?.image?.bitmap
-            ?: (image as? BitmapImage)?.bitmap
-            ?: runCatching { image.toBitmap() }.getOrNull()
-            ?: return null
-
-        return try {
-            if (bitmap.isRecycled) return null
-            classifyBitmapAsAd(bitmap, debugLabel, gid = gid, pageIndex = pageIndex, stage = stage)
-        } finally {
-            // Both memory and disk cache are disabled on this request, so we exclusively own the decoded bitmap.
-            if (!bitmap.isRecycled) {
-                bitmap.recycle()
-            }
-        }
-    }
-
-    private suspend fun verifyWithFullImage(
-        context: Context,
-        gid: Long,
-        token: String,
-        preview: GalleryPreview,
-    ): Boolean = withContext(Dispatchers.IO) {
-        // Read-only check against SpiderDen's local image cache / download dir first (zero network).
-        runSuspendCatching {
-            imageCache.openSnapshot(getImageKey(gid, preview.position))?.use { snapshot ->
-                classifyFullImageData(
-                    context = context,
-                    data = snapshot.data.toFile(),
-                    debugLabel = "verifyWithFullImage(cache) page ${preview.position}",
-                    gid = gid,
-                    pageIndex = preview.position,
-                    stage = "v_cache",
-                )
-            }
-        }.getOrNull()?.let { return@withContext it }
-
-        runSuspendCatching {
-            SpiderDen.getGalleryDownloadDir(gid)
-                ?.takeIf { it.isDirectory }
-                ?.let { SpiderDen.findImageFile(it, preview.position) }
-                ?.let { file ->
-                    classifyFullImageData(
-                        context = context,
-                        data = file.uri,
-                        debugLabel = "verifyWithFullImage(download) page ${preview.position}",
-                        gid = gid,
-                        pageIndex = preview.position,
-                        stage = "v_dl",
-                    )
-                }
-        }.getOrNull()?.let { return@withContext it }
-
-        val pageUrl = preview.pageUrl?.takeIf { it.isNotBlank() } ?: return@withContext false
-        val pageResult = runSuspendCatching {
-            EhEngine.getGalleryPage(pageUrl, gid, token)
-        }.getOrNull() ?: return@withContext false
-        val targetUrl = pageResult.imageUrl.takeIf { it.isNotBlank() } ?: return@withContext false
-
-        classifyFullImageData(
-            context = context,
-            data = targetUrl,
-            debugLabel = "verifyWithFullImage page ${preview.position}",
-            gid = gid,
-            pageIndex = preview.position,
-            stage = "v_net",
-        ) ?: false
-    }
 }
