@@ -440,6 +440,8 @@
     <string name="settings_eh_tag_translations_source_url">https://github.com/EhTagTranslation/Editor/wiki</string>
     <string name="settings_eh_filter">隱藏列表</string>
     <string name="settings_eh_filter_summary">根據標題、上傳者、標籤、評論者隱藏畫廊或評論</string>
+    <string name="settings_eh_remember_search_category">記住搜尋分類</string>
+    <string name="settings_eh_remember_search_category_summary">沿用上次搜尋時勾選的分類</string>
     <string name="settings_eh_metered_network_warning">流量計費網路警告</string>
     <string name="settings_eh_request_news">啟動時請求新聞頁面</string>
     <string name="settings_eh_hide_hv_events">隱藏 HV 事件通知</string>

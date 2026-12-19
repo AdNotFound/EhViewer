@@ -215,6 +215,13 @@
         app:iconSpaceReserved="false" />
 
     <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="remember_search_category"
+        android:summary="@string/settings_eh_remember_search_category_summary"
+        android:title="@string/settings_eh_remember_search_category"
+        app:iconSpaceReserved="false" />
+
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="cellular_network_warning"
         android:title="@string/settings_eh_metered_network_warning"

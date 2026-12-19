@@ -335,6 +335,8 @@ object Settings {
     private const val KEY_ARCHIVE_PASSWDS = "archive_passwds"
     private const val KEY_NOTIFICATION_REQUIRED = "notification_required"
     private const val KEY_SAVED_CATEGORY = "saved_category"
+    const val KEY_REMEMBER_SEARCH_CATEGORY = "remember_search_category"
+    private const val DEFAULT_REMEMBER_SEARCH_CATEGORY = true
     private lateinit var sSettingsPre: SharedPreferences
 
     fun initialize() {
@@ -1142,6 +1144,12 @@ object Settings {
     var savedCategory: Int
         get() = getInt(KEY_SAVED_CATEGORY, EhUtils.ALL_CATEGORY)
         set(value) = putInt(KEY_SAVED_CATEGORY, value)
+
+    val rememberSearchCategory: Boolean
+        get() = getBoolean(KEY_REMEMBER_SEARCH_CATEGORY, DEFAULT_REMEMBER_SEARCH_CATEGORY)
+    fun putRememberSearchCategory(value: Boolean) {
+        putBoolean(KEY_REMEMBER_SEARCH_CATEGORY, value)
+    }
 
     val defaultFavSlot: Int
         get() = getInt(KEY_DEFAULT_FAV_SLOT, DEFAULT_DEFAULT_FAV_SLOT)

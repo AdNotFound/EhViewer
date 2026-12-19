@@ -451,6 +451,8 @@
     <string name="settings_eh_tag_translations_source_url">https://github.com/EhTagTranslation/Editor/wiki</string>
     <string name="settings_eh_filter">屏蔽列表</string>
     <string name="settings_eh_filter_summary">根据标题、上传者、标签、评论者屏蔽画廊或评论</string>
+    <string name="settings_eh_remember_search_category">记住搜索分类</string>
+    <string name="settings_eh_remember_search_category_summary">沿用上次搜索时勾选的分类</string>
     <string name="settings_eh_metered_network_warning">流量计费网络警告</string>
     <string name="settings_eh_request_news">启动时请求新闻页面</string>
     <string name="settings_eh_hide_hv_events">隐藏 HV 事件通知</string>

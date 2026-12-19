@@ -41,6 +41,8 @@ import com.hippo.easyrecyclerview.MarginItemDecoration
 import com.hippo.easyrecyclerview.SimpleHolder
 import com.hippo.ehviewer.GetText.getString
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.client.data.ListUrlBuilder
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.util.getParcelableCompat
@@ -115,7 +117,11 @@ class SearchLayout @JvmOverloads constructor(
         mNormalSearchModeHelp!!.setOnClickListener(this)
         mEnableAdvanceSwitch!!.setOnCheckedChangeListener(this)
         mEnableAdvanceSwitch!!.setSwitchPadding(resources.getDimensionPixelSize(R.dimen.switch_padding))
-        mCategoryTable!!.category = com.hippo.ehviewer.Settings.savedCategory
+        mCategoryTable!!.category = if (Settings.rememberSearchCategory) {
+            Settings.savedCategory
+        } else {
+            EhUtils.ALL_CATEGORY
+        }
 
         // Create advance view
         mAdvanceView = mInflater!!.inflate(R.layout.search_advance, null)
@@ -238,7 +244,9 @@ class SearchLayout @JvmOverloads constructor(
                 urlBuilder.keyword = query
                 val category = mCategoryTable!!.category
                 urlBuilder.category = category
-                com.hippo.ehviewer.Settings.savedCategory = category
+                if (Settings.rememberSearchCategory) {
+                    Settings.savedCategory = category
+                }
                 if (mEnableAdvance) {
                     urlBuilder.advanceSearch = mTableAdvanceSearch!!.advanceSearch
                     urlBuilder.minRating = mTableAdvanceSearch!!.minRating
