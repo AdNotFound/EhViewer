@@ -133,6 +133,7 @@ class EhApplication :
         AppConfig.initialize(this)
         AppCompatDelegate.setDefaultNightMode(Settings.theme)
         MemoryGovernor.install(this)
+        MemoryGovernor.setManualImageBudgetMiB(Settings.readMemoryCacheSizeMiB)
         val isLowRamDevice = MemoryGovernor.snapshot().isLowRamDevice
         MemoryGovernor.manage { budget ->
             if (budget.evictTransientCaches) {

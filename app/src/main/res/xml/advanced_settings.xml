@@ -47,6 +47,14 @@
         app:iconSpaceReserved="false" />
 
     <rikka.preference.SimpleMenuPreference
+        android:defaultValue="0"
+        android:key="read_memory_cache_size"
+        android:title="@string/settings_advanced_read_memory_cache_size"
+        app:entries="@array/read_memory_cache_size_entries"
+        app:entryValues="@array/read_memory_cache_size_entry_values"
+        app:iconSpaceReserved="false" />
+
+    <rikka.preference.SimpleMenuPreference
         android:defaultValue="system"
         android:key="app_language"
         android:title="@string/settings_advanced_app_language_title"

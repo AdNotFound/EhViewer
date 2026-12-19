@@ -534,7 +534,9 @@
     <string name="settings_advanced_dump_logcat_summary">保存日誌至外置存儲器</string>
     <string name="settings_advanced_dump_logcat_failed">導出日誌失敗</string>
     <string name="settings_advanced_dump_logcat_to">已保存日誌至 %s</string>
-    <string name="settings_advanced_read_cache_size">閲讀緩存大小</string>
+    <string name="settings_advanced_read_cache_size">閲讀磁盤緩存</string>
+    <string name="settings_advanced_read_memory_cache_size">閲讀記憶體快取</string>
+    <string name="settings_advanced_read_memory_cache_auto">自動（%1$d MB）</string>
     <string name="settings_advanced_app_language_title">App 界面語言</string>
     <string name="settings_advanced_custom_useragent_title">瀏覽器標識</string>
     <string name="settings_advanced_default">預設</string>

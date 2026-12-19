@@ -221,6 +221,8 @@ object Settings {
     private const val DEFAULT_DEVELOPER_MODE = false
     private const val KEY_READ_CACHE_SIZE = "read_cache_size"
     private const val DEFAULT_READ_CACHE_SIZE = 320
+    const val KEY_READ_MEMORY_CACHE_SIZE = "read_memory_cache_size"
+    private const val DEFAULT_READ_MEMORY_CACHE_SIZE = 0 // 0 = auto (managed by MemoryGovernor)
     const val KEY_APP_LANGUAGE = "app_language"
     private const val DEFAULT_APP_LANGUAGE = "system"
 
@@ -963,6 +965,9 @@ object Settings {
 
     val readCacheSize: Int
         get() = getIntFromStr(KEY_READ_CACHE_SIZE, DEFAULT_READ_CACHE_SIZE)
+
+    val readMemoryCacheSizeMiB: Int
+        get() = getIntFromStr(KEY_READ_MEMORY_CACHE_SIZE, DEFAULT_READ_MEMORY_CACHE_SIZE)
 
     val appLanguage: String?
         get() = getString(KEY_APP_LANGUAGE, DEFAULT_APP_LANGUAGE)

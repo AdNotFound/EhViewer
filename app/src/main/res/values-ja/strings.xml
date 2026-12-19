@@ -524,7 +524,9 @@
     <string name="settings_advanced_dump_logcat_summary">Logcat のログを内部ストレージに保存します</string>
     <string name="settings_advanced_dump_logcat_failed">Logcat のダンプに失敗しました</string>
     <string name="settings_advanced_dump_logcat_to">Logcat のログが「%s」にダンプされました</string>
-    <string name="settings_advanced_read_cache_size">読書用キャッシュのサイズ</string>
+    <string name="settings_advanced_read_cache_size">リーダーディスクキャッシュ</string>
+    <string name="settings_advanced_read_memory_cache_size">リーダーメモリキャッシュ</string>
+    <string name="settings_advanced_read_memory_cache_auto">自動（%1$d MB）</string>
     <string name="settings_advanced_app_language_title">アプリの言語</string>
     <string name="settings_advanced_default">デフォルト</string>
     <string name="settings_advanced_proxy">プロキシ</string>
