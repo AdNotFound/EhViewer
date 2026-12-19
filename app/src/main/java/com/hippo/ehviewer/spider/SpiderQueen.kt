@@ -27,8 +27,8 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
 import com.hippo.ehviewer.debug.DevDiagnostics
+import com.hippo.ehviewer.adblock.AdPageAction
 import com.hippo.ehviewer.adblock.AdPageMarkUndo
-import com.hippo.ehviewer.adblock.AdPageMode
 import com.hippo.ehviewer.adblock.GalleryAdPageState
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhRequestBuilder
@@ -107,32 +107,39 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     val isWebtoon: Boolean
         get() = galleryInfo.isWebtoon || (::mSpiderInfo.isInitialized && mSpiderInfo.isWebtoon)
 
-    fun addBypassQrCheckPage(index: Int) {
-        mAdState.alwaysShow(index)
-        if (::mSpiderInfo.isInitialized) {
-            mSpiderInfo.addBypassedAdPage(index)
-            launchIO { mSpiderInfo.saveToCache() }
+    fun adMenuActions(index: Int): List<AdPageAction> = if (hasAds && Settings.stripExtraneousAds) {
+        mAdState.modeFor(index, stripAdsEnabled = true).availableActions()
+    } else {
+        emptyList()
+    }
+
+    fun isAdBlocked(index: Int): Boolean = mAdState.isEffectiveBlocked(index, Settings.stripExtraneousAds)
+
+    suspend fun applyAdAction(index: Int, action: AdPageAction): AdPageMarkUndo? = when (action) {
+        AdPageAction.SHOW_PAGE -> {
+            mAdState.bypass(index)
+            if (::mSpiderInfo.isInitialized) {
+                mSpiderInfo.addBypassedAdPage(index)
+                launchIO { mSpiderInfo.saveToCache() }
+            }
+            null
         }
-    }
-
-    fun removeBypassQrCheckPage(index: Int) {
-        mAdState.restoreBlocking(index, Settings.stripExtraneousAds)
-        if (::mSpiderInfo.isInitialized) {
-            mSpiderInfo.removeBypassedAdPage(index)
-            launchIO { mSpiderInfo.saveToCache() }
+        AdPageAction.RESTORE_BLOCKING -> {
+            mAdState.restoreBlocking(index, Settings.stripExtraneousAds)
+            if (::mSpiderInfo.isInitialized) {
+                mSpiderInfo.removeBypassedAdPage(index)
+                launchIO { mSpiderInfo.saveToCache() }
+            }
+            null
         }
+        AdPageAction.MARK_AS_AD -> markAsAd(index)
     }
 
-    fun showAdPageOnce(index: Int) {
-        mAdState.showOnce(index)
-    }
-
-    fun keepAdPageVisible(index: Int) {
-        addBypassQrCheckPage(index)
-    }
-
-    fun restoreAdBlocking(index: Int) {
-        removeBypassQrCheckPage(index)
+    fun undoAdMark(undo: AdPageMarkUndo) {
+        if (undo.hashAdded && undo.hash != null) {
+            AdBlockManager.removeHash(undo.hash)
+        }
+        recordBlockedPageState(undo.pageIndex, blocked = false)
     }
 
     private var mStopped = false
@@ -177,15 +184,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         images.forEach { it.recycle() }
     }
 
-    fun endReaderSession() {
-        mAdState.endSession()
-        clearRetainedBlockedImages()
-    }
-
-    fun adPageMode(index: Int): AdPageMode = mAdState.modeFor(index, Settings.stripExtraneousAds)
-
-    fun isAdBypassed(index: Int): Boolean = mAdState.isBypassed(index)
-
     private fun recordBlockedPageState(index: Int, blocked: Boolean) {
         if (blocked) {
             mAdState.markManuallyBlocked(index)
@@ -204,9 +202,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, index, blocked)
     }
 
-    suspend fun markAsAd(index: Int): AdPageMarkUndo? {
+    private suspend fun markAsAd(index: Int): AdPageMarkUndo? {
         if (!hasAds) return null
-        mAdState.restoreBlocking(index, Settings.stripExtraneousAds)
         val src = mSpiderDen.getImageSource(index) ?: return null
         val image = try {
             Image.decode(src, analyzeFeatures = true, blockOnQr = false)
@@ -231,17 +228,11 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
     }
 
-    fun undoMarkAsAd(undo: AdPageMarkUndo) {
-        if (undo.hashAdded && undo.hash != null) {
-            AdBlockManager.removeHash(undo.hash)
-        }
-        removeBlockedAdPage(undo.pageIndex)
-    }
 
     private fun markTailAdsFrom(startIndex: Int, downloadMode: Boolean = false) {
         val newlyBlocked = synchronized(mTailAdLock) {
             val bypassedPages = buildSet {
-                addAll(mAdState.alwaysShownSnapshot())
+                addAll(mAdState.bypassedSnapshot())
                 if (::mSpiderInfo.isInitialized) {
                     addAll(mSpiderInfo.bypassedAdPagesSnapshot())
                 }
@@ -283,34 +274,8 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
     }
 
-    fun isAdBlocked(index: Int): Boolean = isAdBlocked(index, allowShowOnce = true)
 
-    private fun isAdBlocked(index: Int, allowShowOnce: Boolean): Boolean = mAdState.isEffectiveBlocked(index, Settings.stripExtraneousAds, allowShowOnce)
 
-    fun removeBlockedAdPage(index: Int) {
-        recordBlockedPageState(index, blocked = false)
-    }
-
-    suspend fun unmarkAsAd(index: Int) {
-        if (!hasAds) return
-        val src = mSpiderDen.getImageSource(index)
-        if (src != null) {
-            val image = Image.decode(src)
-            image?.let {
-                try {
-                    val bitmap = (it.image as? BitmapImageWithExtraInfo)?.image?.bitmap
-                        ?: (it.image as? BitmapImage)?.bitmap
-                    val hash = bitmap?.let { b -> AdBlockManager.computeDHash(b) } ?: 0L
-                    if (hash != 0L) {
-                        AdBlockManager.unblock(hash)
-                    }
-                } finally {
-                    it.recycle()
-                }
-            }
-        }
-        recordBlockedPageState(index, blocked = false)
-    }
 
     fun addOnSpiderListener(listener: OnSpiderListener) {
         synchronized(mSpiderListeners) { mSpiderListeners.add(listener) }
@@ -458,7 +423,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         mSpiderInfo.hasAds = false
         mAdState.loadPersisted(
             blocked = emptySet(),
-            alwaysShown = mSpiderInfo.bypassedAdPagesSnapshot(),
+            bypassed = mSpiderInfo.bypassedAdPagesSnapshot(),
         )
         if (previousBlocked.isNotEmpty()) {
             synchronized(mPageStateLock) {
@@ -528,7 +493,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
         mAdState.loadPersisted(
             blocked = mSpiderInfo.storedBlockedAdPagesSnapshot(),
-            alwaysShown = mSpiderInfo.bypassedAdPagesSnapshot(),
+            bypassed = mSpiderInfo.bypassedAdPagesSnapshot(),
         )
         mPageStateArray = IntArray(mSpiderInfo.pages)
         prepareUpgrade()
@@ -592,7 +557,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             token = galleryInfo.token.orEmpty(),
             totalPages = size,
             previewPerPage = mSpiderInfo.previewPerPage.takeIf { it > 0 } ?: 40,
-            bypassPages = mAdState.alwaysShownSnapshot(),
+            bypassPages = mAdState.bypassedSnapshot(),
         )
     }
 
@@ -1002,7 +967,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
 
         private suspend fun doInJob(index: Int, force: Boolean, skipHath: Boolean, isVisible: () -> Boolean) {
-            if (isAdBlocked(index, allowShowOnce = !isDownloadMode)) {
+            if (isAdBlocked(index)) {
                 Log.d(WORKER_DEBUG_TAG, "Page $index is an ad, skipping download")
                 updatePageState(index, STATE_FINISHED)
                 return
@@ -1193,7 +1158,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                             }
                         }
 
-                        if (isDownloadMode && isAdBlocked(index, allowShowOnce = false)) {
+                        if (isDownloadMode && isAdBlocked(index)) {
                             mSpiderDen.remove(index)
                             updatePageState(index, STATE_FINISHED)
                             return

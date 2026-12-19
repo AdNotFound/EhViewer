@@ -17,8 +17,8 @@ package com.hippo.ehviewer.gallery
 
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.adblock.AdPageAction
 import com.hippo.ehviewer.adblock.AdPageMarkUndo
-import com.hippo.ehviewer.adblock.AdPageMode
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.spider.SpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.obtainSpiderQueen
@@ -116,72 +116,43 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
         mSpiderQueen.forceRequest(index)
     }
 
-    fun showOnce(index: Int) {
-        mSpiderQueen.showAdPageOnce(index)
-        val retained = mSpiderQueen.takeRetainedBlockedImage(index)
-        if (retained != null) {
-            notifyPageSucceed(index, retained)
-            return
-        }
-        removeCache(index)
-        notifyPageWait(index)
-        mSpiderQueen.forceRequest(index)
-    }
+    fun adMenuActions(index: Int): List<AdPageAction> = mSpiderQueen.adMenuActions(index)
 
-    fun alwaysShow(index: Int) {
-        mSpiderQueen.keepAdPageVisible(index)
-        val retained = mSpiderQueen.takeRetainedBlockedImage(index)
-        if (retained != null) {
-            notifyPageSucceed(index, retained)
-        }
-    }
-
-    fun restoreAdBlocking(index: Int) {
-        mSpiderQueen.restoreAdBlocking(index)
-        removeCache(index)
-        if (mSpiderQueen.isAdBlocked(index)) {
-            notifyPageFailed(index, GetText.getString(R.string.error_ad_detected))
-        } else {
-            notifyPageWait(index)
-            mSpiderQueen.forceRequest(index)
-        }
-    }
-
-    fun endReaderSession() {
-        mSpiderQueen.endReaderSession()
-    }
-
-    fun adPageMode(index: Int): AdPageMode = mSpiderQueen.adPageMode(index)
-
-    fun markAsAd(index: Int, onMarked: (AdPageMarkUndo) -> Unit) {
+    fun applyAdAction(
+        index: Int,
+        action: AdPageAction,
+        onApplied: (AdPageMarkUndo?) -> Unit = {},
+    ) {
         mSpiderQueen.launchIO {
-            val undo = mSpiderQueen.markAsAd(index) ?: return@launchIO
-            removeCache(index)
-            notifyPageFailed(index, GetText.getString(R.string.error_ad_detected))
-            withUIContext { onMarked(undo) }
-        }
-    }
-
-    fun undoMarkAsAd(undo: AdPageMarkUndo, onUndone: () -> Unit) {
-        mSpiderQueen.launchIO {
-            mSpiderQueen.undoMarkAsAd(undo)
-            removeCache(undo.pageIndex)
-            if (mSpiderQueen.isAdBlocked(undo.pageIndex)) {
-                notifyPageFailed(undo.pageIndex, GetText.getString(R.string.error_ad_detected))
-            } else {
-                notifyPageWait(undo.pageIndex)
-                mSpiderQueen.forceRequest(undo.pageIndex)
+            val undo = mSpiderQueen.applyAdAction(index, action)
+            if (action == AdPageAction.MARK_AS_AD && undo == null) return@launchIO
+            if (action == AdPageAction.SHOW_PAGE) {
+                val retained = mSpiderQueen.takeRetainedBlockedImage(index)
+                if (retained != null) {
+                    notifyPageSucceed(index, retained)
+                    withUIContext { onApplied(undo) }
+                    return@launchIO
+                }
             }
+            refreshPageAfterAdChange(index)
+            withUIContext { onApplied(undo) }
+        }
+    }
+
+    fun undoAdMark(undo: AdPageMarkUndo, onUndone: () -> Unit) {
+        mSpiderQueen.launchIO {
+            mSpiderQueen.undoAdMark(undo)
+            refreshPageAfterAdChange(undo.pageIndex)
             withUIContext { onUndone() }
         }
     }
 
+    private fun refreshPageAfterAdChange(index: Int) {
+        removeCache(index)
+        onForceRequest(index)
+    }
+
     override fun isAdBlocked(index: Int): Boolean = mSpiderQueen.isAdBlocked(index)
-
-    override fun isAdBypassed(index: Int): Boolean = mSpiderQueen.isAdBypassed(index)
-
-    override val hasAds: Boolean
-        get() = mSpiderQueen.hasAds
 
     override val isWebtoon: Boolean
         get() = mSpiderQueen.isWebtoon

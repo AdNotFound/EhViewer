@@ -17,93 +17,90 @@
  */
 package com.hippo.ehviewer.adblock
 
+enum class AdPageMode {
+    BLOCKED,
+    BYPASSED,
+    NORMAL,
+    ;
+
+    fun availableActions(): List<AdPageAction> = when (this) {
+        BLOCKED -> listOf(AdPageAction.SHOW_PAGE)
+        BYPASSED -> listOf(AdPageAction.RESTORE_BLOCKING)
+        NORMAL -> listOf(AdPageAction.MARK_AS_AD)
+    }
+}
+
+enum class AdPageAction {
+    SHOW_PAGE,
+    RESTORE_BLOCKING,
+    MARK_AS_AD,
+}
+
+data class AdPageMarkUndo(
+    val pageIndex: Int,
+    val hash: Long?,
+    val hashAdded: Boolean,
+)
+
 /**
  * Single authoritative in-memory state machine for per-page ad blocking and
  * user bypass overrides within a gallery session.
  *
  * State precedence for a page:
- * - [AdPageMode.ALWAYS_SHOWN]: persistently bypassed (overrides any blocked mark,
+ * - [AdPageMode.BYPASSED]: persistently bypassed (overrides any blocked mark,
  *   while retaining underlying blocked status so [restoreBlocking] can re-block).
- * - [AdPageMode.SHOWN_ONCE]: temporarily revealed for the current reader session.
  * - [AdPageMode.BLOCKED]: blocked from display/download when ad stripping is enabled.
  * - [AdPageMode.NORMAL]: neither blocked nor bypassed.
  */
 class GalleryAdPageState {
     private val lock = Any()
     private val blockedPages = HashSet<Int>()
-    private val alwaysShownPages = HashSet<Int>()
-    private val shownOncePages = HashSet<Int>()
+    private val bypassedPages = HashSet<Int>()
 
-    fun loadPersisted(blocked: Collection<Int>, alwaysShown: Collection<Int>) {
+    fun loadPersisted(blocked: Collection<Int>, bypassed: Collection<Int>) {
         synchronized(lock) {
             blockedPages.addAll(blocked)
-            alwaysShownPages.addAll(alwaysShown)
+            bypassedPages.addAll(bypassed)
         }
     }
 
     fun modeFor(index: Int, stripAdsEnabled: Boolean): AdPageMode = synchronized(lock) {
-        if (!stripAdsEnabled) return@synchronized AdPageMode.NORMAL
-        AdPageInteraction.modeFor(
-            isBlocked = index in blockedPages,
-            shownOnce = index in shownOncePages,
-            alwaysShown = index in alwaysShownPages,
-        )
+        when {
+            !stripAdsEnabled -> AdPageMode.NORMAL
+            index in bypassedPages -> AdPageMode.BYPASSED
+            index in blockedPages -> AdPageMode.BLOCKED
+            else -> AdPageMode.NORMAL
+        }
     }
 
-    fun isEffectiveBlocked(
-        index: Int,
-        stripAdsEnabled: Boolean,
-        allowShowOnce: Boolean = true,
-    ): Boolean = synchronized(lock) {
-        if (!stripAdsEnabled) return@synchronized false
-        if (index in alwaysShownPages) return@synchronized false
-        if (allowShowOnce && index in shownOncePages) return@synchronized false
-        index in blockedPages
+    fun isEffectiveBlocked(index: Int, stripAdsEnabled: Boolean): Boolean = synchronized(lock) {
+        stripAdsEnabled && index !in bypassedPages && index in blockedPages
     }
 
     fun isBypassed(index: Int): Boolean = synchronized(lock) {
-        index in alwaysShownPages || index in shownOncePages
-    }
-
-    fun isAlwaysShown(index: Int): Boolean = synchronized(lock) {
-        index in alwaysShownPages
+        index in bypassedPages
     }
 
     fun shouldAnalyzeFeatures(index: Int, stripAdsEnabled: Boolean): Boolean = stripAdsEnabled && !isBypassed(index)
 
-    fun showOnce(index: Int) {
+    fun bypass(index: Int) {
         synchronized(lock) {
-            shownOncePages.add(index)
-        }
-    }
-
-    fun alwaysShow(index: Int) {
-        synchronized(lock) {
-            shownOncePages.remove(index)
-            alwaysShownPages.add(index)
+            bypassedPages.add(index)
         }
     }
 
     /**
-     * Clears any temporary or persistent bypass for [index].
+     * Clears any persistent bypass for [index].
      * Returns whether [index] is now effectively blocked.
      */
     fun restoreBlocking(index: Int, stripAdsEnabled: Boolean): Boolean = synchronized(lock) {
-        shownOncePages.remove(index)
-        alwaysShownPages.remove(index)
+        bypassedPages.remove(index)
         stripAdsEnabled && index in blockedPages
-    }
-
-    fun endSession() {
-        synchronized(lock) {
-            shownOncePages.clear()
-        }
     }
 
     fun markManuallyBlocked(index: Int) {
         synchronized(lock) {
-            shownOncePages.remove(index)
-            alwaysShownPages.remove(index)
+            bypassedPages.remove(index)
             blockedPages.add(index)
         }
     }
@@ -117,7 +114,7 @@ class GalleryAdPageState {
     fun markBlockedRespectingBypass(indices: Collection<Int>): List<Int> = synchronized(lock) {
         val added = ArrayList<Int>(indices.size)
         for (page in indices) {
-            if (page in alwaysShownPages) continue
+            if (page in bypassedPages) continue
             if (blockedPages.add(page)) {
                 added.add(page)
             }
@@ -135,12 +132,10 @@ class GalleryAdPageState {
         stripAdsEnabled: Boolean,
     ): Boolean = synchronized(lock) {
         if (isBlocked) {
-            if (pageIndex !in alwaysShownPages) {
+            if (pageIndex !in bypassedPages) {
                 blockedPages.add(pageIndex)
             }
-            stripAdsEnabled &&
-                pageIndex !in alwaysShownPages &&
-                pageIndex !in shownOncePages
+            stripAdsEnabled && pageIndex !in bypassedPages
         } else {
             blockedPages.remove(pageIndex)
             false
@@ -151,7 +146,7 @@ class GalleryAdPageState {
         blockedPages.toSet()
     }
 
-    fun alwaysShownSnapshot(): Set<Int> = synchronized(lock) {
-        alwaysShownPages.toSet()
+    fun bypassedSnapshot(): Set<Int> = synchronized(lock) {
+        bypassedPages.toSet()
     }
 }

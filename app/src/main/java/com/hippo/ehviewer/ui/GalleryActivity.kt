@@ -94,13 +94,11 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdPageAction
 import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.ui.debug.DevHudOverlayView
-import com.hippo.ehviewer.adblock.AdPageInteraction
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryDetail
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
-import com.hippo.ehviewer.client.data.hasAds
 import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
@@ -990,9 +988,6 @@ class GalleryActivity :
             mGalleryAdapter = null
         }
         if (mGalleryProvider != null) {
-            if (isFinishing) {
-                (mGalleryProvider as? EhGalleryProvider)?.endReaderSession()
-            }
             mGalleryProvider!!.setListener(null)
             mGalleryProvider!!.stop()
             mGalleryProvider = null
@@ -2466,110 +2461,62 @@ class GalleryActivity :
     }
 
     private fun showPageDialog(page: Int) {
-        val resources = this@GalleryActivity.resources
-        val builder = AlertDialog.Builder(this@GalleryActivity)
-        builder.setTitle(resources.getString(R.string.page_menu_title, page + 1))
-        val provider = mGalleryProvider
-        val items = arrayListOf<CharSequence>(
-            getString(R.string.page_menu_refresh),
-        )
-        if (provider is EhGalleryProvider && (mGalleryInfo?.hasAds == true || provider.hasAds) && Settings.stripExtraneousAds) {
-            AdPageInteraction.actionsFor(provider.adPageMode(page)).forEach { action ->
-                items.add(
-                    when (action) {
-                        AdPageAction.SHOW_ONCE -> getString(R.string.show_image)
-                        AdPageAction.ALWAYS_SHOW -> getString(R.string.always_show_ad_page)
-                        AdPageAction.RESTORE_BLOCKING -> getString(R.string.restore_ad_blocking)
-                        AdPageAction.MARK_AS_AD -> getString(R.string.mark_as_ad)
-                    },
-                )
-            }
-        }
-        items.add(getString(R.string.page_menu_share))
-        items.add(getString(android.R.string.copy))
-        items.add(getString(R.string.page_menu_save))
-        items.add(getString(R.string.page_menu_save_to))
-        if (ACTION_EH == mAction && !Settings.getDownloadOriginImage(false)) {
-            items.add(getString(R.string.page_menu_download_original))
-        }
-        if (Settings.developerMode) {
-            items.add(getString(R.string.page_menu_copy_link))
-            items.add(getString(R.string.page_menu_copy_diagnostics))
-        }
-        pageDialogListener(builder, items.toTypedArray(), page)
-        builder.create().applyAmoledBlack()
-    }
-
-    private fun pageDialogListener(
-        builder: AlertDialog.Builder,
-        items: Array<CharSequence>,
-        page: Int,
-    ) {
-        builder.setItems(items) { _: DialogInterface?, which: Int ->
-            if (mGalleryProvider == null) {
-                return@setItems
-            }
-            val item = items[which]
-            val provider = mGalleryProvider!!
-            when (item) {
-                getString(R.string.page_menu_refresh) -> {
+        val provider = mGalleryProvider ?: return
+        val menuItems = buildList<Pair<CharSequence, () -> Unit>> {
+            add(
+                getString(R.string.page_menu_refresh) to {
                     provider.removeCache(page)
                     provider.forceRequest(page)
-                }
-
-                getString(R.string.show_image) -> {
-                    if (provider is EhGalleryProvider) {
-                        provider.showOnce(page)
-                    } else {
-                        provider.forceRequest(page)
+                },
+            )
+            if (provider is EhGalleryProvider) {
+                provider.adMenuActions(page).forEach { action ->
+                    val labelRes = when (action) {
+                        AdPageAction.SHOW_PAGE -> R.string.show_image
+                        AdPageAction.RESTORE_BLOCKING -> R.string.restore_ad_blocking
+                        AdPageAction.MARK_AS_AD -> R.string.mark_as_ad
                     }
-                    mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
-                }
-
-                getString(R.string.always_show_ad_page) -> {
-                    if (provider is EhGalleryProvider) {
-                        provider.alwaysShow(page)
-                    }
-                    mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
-                }
-
-                getString(R.string.restore_ad_blocking) -> {
-                    if (provider is EhGalleryProvider) {
-                        provider.restoreAdBlocking(page)
-                    }
-                    mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
-                }
-
-                getString(R.string.mark_as_ad) -> {
-                    if (provider is EhGalleryProvider) {
-                        provider.markAsAd(page) { undo ->
-                            mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
-                            val anchor = mGLRootView ?: findViewById<View>(android.R.id.content)
-                            Snackbar.make(anchor, R.string.ad_page_marked, Snackbar.LENGTH_LONG)
-                                .setAction(R.string.ui_undo) {
-                                    provider.undoMarkAsAd(undo) {
-                                        mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
-                                    }
+                    add(
+                        getString(labelRes) to {
+                            provider.applyAdAction(page, action) { undo ->
+                                if (isDestroyed || mGalleryProvider == null) return@applyAdAction
+                                mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
+                                if (undo != null) {
+                                    val anchor = mGLRootView ?: findViewById<View>(android.R.id.content)
+                                    Snackbar.make(anchor, R.string.ad_page_marked, Snackbar.LENGTH_LONG)
+                                        .setAction(R.string.ui_undo) {
+                                            provider.undoAdMark(undo) {
+                                                mReaderSidebarAdapter?.notifyPageChanged(mReaderSidebarRecyclerView, page)
+                                            }
+                                        }
+                                        .show()
                                 }
-                                .show()
-                        }
-                    }
+                            }
+                        },
+                    )
                 }
-
-                getString(R.string.page_menu_share) -> shareImage(page)
-
-                getString(android.R.string.copy) -> copyImage(page)
-
-                getString(R.string.page_menu_save) -> saveImage(page)
-
-                getString(R.string.page_menu_save_to) -> saveImageTo(page)
-
-                getString(R.string.page_menu_download_original) -> saveImageTo(page, true)
-
-                getString(R.string.page_menu_copy_link) -> copyImageLink(page)
-                getString(R.string.page_menu_copy_diagnostics) -> copyPageDiagnostics(page)
+            }
+            add(getString(R.string.page_menu_share) to { shareImage(page) })
+            add(getString(android.R.string.copy) to { copyImage(page) })
+            add(getString(R.string.page_menu_save) to { saveImage(page) })
+            add(getString(R.string.page_menu_save_to) to { saveImageTo(page) })
+            if (ACTION_EH == mAction && !Settings.getDownloadOriginImage(false)) {
+                add(getString(R.string.page_menu_download_original) to { saveImageTo(page, true) })
+            }
+            if (Settings.developerMode) {
+                add(getString(R.string.page_menu_copy_link) to { copyImageLink(page) })
+                add(getString(R.string.page_menu_copy_diagnostics) to { copyPageDiagnostics(page) })
             }
         }
+        AlertDialog.Builder(this@GalleryActivity)
+            .setTitle(resources.getString(R.string.page_menu_title, page + 1))
+            .setItems(menuItems.map { it.first }.toTypedArray()) { _, which ->
+                if (mGalleryProvider != null) {
+                    menuItems[which].second()
+                }
+            }
+            .create()
+            .applyAmoledBlack()
     }
 
     override fun onProvideAssistContent(outContent: AssistContent) {
