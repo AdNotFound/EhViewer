@@ -396,6 +396,38 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         downloadMode = intoDownloadMode
     }
 
+    private fun clearAdBlocksInternal() {
+        if (!::mSpiderInfo.isInitialized) return
+        val previousBlocked = mSpiderInfo.storedBlockedAdPagesSnapshot()
+        mSpiderInfo.reconcileAdBlockEpoch(Settings.adBlockEpoch)
+        mSpiderInfo.replaceBlockedAdPages(emptyList())
+        mSpiderInfo.hasAds = false
+        mAdState.loadPersisted(
+            blocked = emptySet(),
+            alwaysShown = mSpiderInfo.bypassedAdPagesSnapshot(),
+        )
+        if (previousBlocked.isNotEmpty()) {
+            synchronized(mPageStateLock) {
+                if (this::mPageStateArray.isInitialized) {
+                    for (page in previousBlocked) {
+                        if (page in mPageStateArray.indices && mPageStateArray[page] == STATE_FAILED) {
+                            mPageStateArray[page] = STATE_NONE
+                        }
+                    }
+                }
+            }
+            for (page in previousBlocked) {
+                ThumbnailAdScanner.notifyAdBlocked(galleryInfo.gid, page, false)
+            }
+        }
+        launchIO {
+            mSpiderInfo.saveToCache()
+            mSpiderDen.downloadDir?.findFile(SPIDER_INFO_FILENAME)?.let { file ->
+                mSpiderInfo.saveToUniFile(file)
+            }
+        }
+    }
+
     private fun resetStates() {
         synchronized(mPageStateLock) {
             if (this::mPageStateArray.isInitialized) {
@@ -1305,6 +1337,12 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
         fun reset(gid: Long) {
             sQueenMap[gid]?.resetStates()
+        }
+
+        fun clearAllAdBlocks() {
+            for (i in 0 until sQueenMap.size()) {
+                sQueenMap.valueAt(i).clearAdBlocksInternal()
+            }
         }
 
         private fun check509(url: String) {

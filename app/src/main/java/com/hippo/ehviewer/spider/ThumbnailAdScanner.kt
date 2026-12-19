@@ -51,6 +51,13 @@ object ThumbnailAdScanner {
     private const val MAX_CLEAN_GALLERIES = 256
 
     private val activeScans = ConcurrentHashMap<Long, Job>()
+
+    @Synchronized
+    fun cancelAllScans() {
+        val jobs = activeScans.values.toList()
+        activeScans.clear()
+        jobs.forEach { it.cancel() }
+    }
     private val cleanCacheLock = Any()
     private val scannedCleanPages = object : LinkedHashMap<Long, MutableSet<Int>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, MutableSet<Int>>?): Boolean =

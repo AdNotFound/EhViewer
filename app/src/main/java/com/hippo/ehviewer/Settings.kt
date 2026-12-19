@@ -145,6 +145,7 @@ object Settings {
     private const val DEFAULT_DOUBLE_PAGE_OFFSET = false
     private const val KEY_STRIP_EXTRANEOUS_ADS = "strip_extraneous_ads"
     private const val DEFAULT_STRIP_EXTRANEOUS_ADS = false
+    private const val KEY_AD_BLOCK_EPOCH = "ad_block_epoch"
     const val KEY_DOUBLE_PAGE_GAP = "double_page_gap"
     private const val DEFAULT_DOUBLE_PAGE_GAP = 0
     const val KEY_READ_IMAGE_LIMIT = "read_image_limit"
@@ -814,6 +815,14 @@ object Settings {
         get() = getBoolean(KEY_STRIP_EXTRANEOUS_ADS, DEFAULT_STRIP_EXTRANEOUS_ADS)
     fun putStripExtraneousAds(value: Boolean) {
         putBoolean(KEY_STRIP_EXTRANEOUS_ADS, value)
+    }
+
+    val adBlockEpoch: Long
+        get() = getLong(KEY_AD_BLOCK_EPOCH, 0L)
+    fun incrementAdBlockEpoch(): Long {
+        val next = adBlockEpoch + 1L
+        putLong(KEY_AD_BLOCK_EPOCH, next)
+        return next
     }
 
     val readImageLimit: Int

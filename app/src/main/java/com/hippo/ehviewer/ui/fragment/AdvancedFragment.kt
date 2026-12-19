@@ -37,6 +37,8 @@ import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.adblock.AdBlockManager
+import com.hippo.ehviewer.spider.SpiderQueen
+import com.hippo.ehviewer.spider.ThumbnailAdScanner
 import com.hippo.ehviewer.client.EhClient
 import com.hippo.ehviewer.client.EhRequest
 import com.hippo.ehviewer.client.RemoteHosts
@@ -327,8 +329,11 @@ class AdvancedFragment : BasePreferenceFragment() {
             return true
         } else if (KEY_CLEAR_AD_BLOCK == key) {
             lifecycleScope.launchIO {
+                ThumbnailAdScanner.cancelAllScans()
                 AdBlockManager.clear()
+                AppSettings.incrementAdBlockEpoch()
                 withUIContext {
+                    SpiderQueen.clearAllAdBlocks()
                     showTip(R.string.settings_advanced_clear_ad_block_success, BaseScene.LENGTH_SHORT)
                 }
             }

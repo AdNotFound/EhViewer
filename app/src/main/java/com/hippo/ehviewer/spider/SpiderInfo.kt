@@ -17,6 +17,7 @@ package com.hippo.ehviewer.spider
 
 import coil3.disk.DiskCache
 import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.coil.edit
 import com.hippo.unifile.UniFile
 import com.hippo.unifile.openInputStream
@@ -46,6 +47,7 @@ class SpiderInfo(
     private val blockedAdPages: MutableSet<Int> = hashSetOf(),
     var hasAds: Boolean = false,
     var isWebtoon: Boolean = false,
+    var adBlockEpoch: Long = 0L,
 ) {
     @Transient
     private val adPageLock = Any()
@@ -87,6 +89,21 @@ class SpiderInfo(
         blockedAdPages.toSet()
     }
 
+    fun reconcileAdBlockEpoch(currentEpoch: Long): Boolean = synchronized(adPageLock) {
+        if (adBlockEpoch == currentEpoch) {
+            false
+        } else {
+            blockedAdPages.clear()
+            hasAds = false
+            adBlockEpoch = currentEpoch
+            true
+        }
+    }
+
+    fun syncAdBlockEpoch(currentEpoch: Long) = synchronized(adPageLock) {
+        adBlockEpoch = currentEpoch
+    }
+
     companion object {
         fun encode(info: SpiderInfo): ByteArray = synchronized(info.adPageLock) {
             cbor.encodeToByteArray(info)
@@ -105,15 +122,20 @@ private val spiderInfoCache by lazy {
         .build()
 }
 
-fun readFromUniFile(file: UniFile): SpiderInfo? = runCatching {
-    file.openInputStream().use { cbor.decodeFromByteArray<SpiderInfo>(it.readBytes()) }
-}.getOrNull() ?: runCatching {
-    file.openInputStream().use { readLegacySpiderInfo(it) }
-}.onFailure {
-    it.printStackTrace()
-}.getOrNull()
+private fun currentAdBlockEpoch(): Long = runCatching { Settings.adBlockEpoch }.getOrDefault(0L)
+
+fun readFromUniFile(file: UniFile): SpiderInfo? = (
+    runCatching {
+        file.openInputStream().use { cbor.decodeFromByteArray<SpiderInfo>(it.readBytes()) }
+    }.getOrNull() ?: runCatching {
+        file.openInputStream().use { readLegacySpiderInfo(it) }
+    }.onFailure {
+        it.printStackTrace()
+    }.getOrNull()
+    )?.also { it.reconcileAdBlockEpoch(currentAdBlockEpoch()) }
 
 fun SpiderInfo.saveToUniFile(file: UniFile) = runSuspendCatching {
+    syncAdBlockEpoch(currentAdBlockEpoch())
     file.openOutputStream().use { it.write(SpiderInfo.encode(this@saveToUniFile)) }
 }.onFailure {
     it.printStackTrace()
@@ -125,9 +147,10 @@ fun readFromCache(gid: Long): SpiderInfo? = runCatching {
     }
 }.onFailure {
     it.printStackTrace()
-}.getOrNull()
+}.getOrNull()?.also { it.reconcileAdBlockEpoch(currentAdBlockEpoch()) }
 
 fun SpiderInfo.saveToCache() = runSuspendCatching {
+    syncAdBlockEpoch(currentAdBlockEpoch())
     spiderInfoCache.edit(gid.toString()) {
         data.toFile().writeBytes(SpiderInfo.encode(this@saveToCache))
     }
