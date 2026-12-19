@@ -309,7 +309,7 @@ class DevHudOverlayView(
                         if (p.tiles > 0) append(" (").append(p.tiles).append("t)")
                     }
                     appendLine()
-                    val net = p.networkInfo ?: DevDiagnostics.latestPageNetwork(gid, p.index)
+                    val net = DevDiagnostics.latestPageNetwork(gid, p.index) ?: p.networkInfo
                     if (!net.isNullOrBlank()) {
                         appendLine("  net: $net")
                     }
