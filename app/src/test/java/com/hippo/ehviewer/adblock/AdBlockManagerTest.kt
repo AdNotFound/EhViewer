@@ -215,17 +215,31 @@ class AdBlockManagerTest {
     }
 
     @Test
-    fun testHammingDistance3Rejected() {
+    fun testHammingDistance3Accepted() {
         val base = 0x1111222233334444L
         AdBlockManager.addHash(base)
 
-        // Hamming distance 3: flipped 3 bits
-        val dist3 = base xor 0b111L
-        assertFalse(AdBlockManager.isBlocked(dist3))
+        // Hamming distance 3 within the same 16-bit chunk
+        val dist3SameChunk = base xor 0b111L
+        assertTrue(AdBlockManager.isBlocked(dist3SameChunk))
 
-        // Hamming distance 4: flipped 4 bits across chunks
-        val dist4 = base xor (1L shl 1) xor (1L shl 17) xor (1L shl 33) xor (1L shl 49)
-        assertFalse(AdBlockManager.isBlocked(dist4))
+        // Hamming distance 3 across 3 distinct chunks (4th chunk still exact-matches)
+        val dist3DiffChunks = base xor (1L shl 1) xor (1L shl 17) xor (1L shl 33)
+        assertTrue(AdBlockManager.isBlocked(dist3DiffChunks))
+    }
+
+    @Test
+    fun testHammingDistance4Rejected() {
+        val base = 0x1111222233334444L
+        AdBlockManager.addHash(base)
+
+        // Hamming distance 4 within the same chunk (candidate found via other chunks, rejected by threshold)
+        val dist4SameChunk = base xor 0b1111L
+        assertFalse(AdBlockManager.isBlocked(dist4SameChunk))
+
+        // Hamming distance 4 across all 4 chunks
+        val dist4DiffChunks = base xor (1L shl 1) xor (1L shl 17) xor (1L shl 33) xor (1L shl 49)
+        assertFalse(AdBlockManager.isBlocked(dist4DiffChunks))
     }
 
     @Test

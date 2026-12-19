@@ -41,6 +41,9 @@ object AdBlockManager {
     private const val CHUNK_BITS = 16
     private const val CHUNK_COUNT = 4
     private const val CHUNK_MASK = 0xFFFFL
+    // 4-chunk MIH guarantees at least one exact bucket match for Hamming distance <= 3 (pigeonhole principle),
+    // absorbing 1-3 bit drift from preview sprite downscaling and JPEG recompression.
+    const val DHASH_HAMMING_THRESHOLD = 3
     private const val MATCH_CACHE_SIZE = 512
     private const val MIN_HASH_BITS = 4
     private const val MAX_HASH_BITS = 64 - MIN_HASH_BITS
@@ -308,7 +311,7 @@ object AdBlockManager {
         ensureLoaded()
         val changed = synchronized(dataLock) {
             val toRemove = collectCandidateHashesLocked(hash)
-                .filter { hammingDistance(it, hash) <= 2 }
+                .filter { hammingDistance(it, hash) <= DHASH_HAMMING_THRESHOLD }
             if (toRemove.isNotEmpty()) {
                 toRemove.forEach { removeHashLocked(it) }
                 mutationVersion.incrementAndGet()
@@ -394,7 +397,7 @@ object AdBlockManager {
         repeat(CHUNK_COUNT) { index ->
             val bucket = chunkIndexes[index][chunkOf(hash, index)] ?: return@repeat
             for (candidate in bucket) {
-                if (hammingDistance(candidate, hash) <= 2) {
+                if (hammingDistance(candidate, hash) <= DHASH_HAMMING_THRESHOLD) {
                     return true
                 }
             }
