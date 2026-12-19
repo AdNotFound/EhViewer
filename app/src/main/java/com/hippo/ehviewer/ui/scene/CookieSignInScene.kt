@@ -172,7 +172,7 @@ class CookieSignInScene :
                     showResultErrorDialog(it)
                 }
             }.onSuccess {
-                Settings.putDisplayName(getString(R.string.getting_display_name))
+                Settings.putDisplayName(null)
                 ProfileSync.sync(showToastOnFailure = true)
                 withUIContext {
                     setResult(RESULT_OK, null)
