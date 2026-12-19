@@ -654,6 +654,10 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
         boolean sLoaded = secondaryView != null && secondaryView.isLoaded();
 
         if (!pLoaded && !sLoaded) {
+            mBaseRectPrimary.setEmpty();
+            mBaseRectSecondary.setEmpty();
+            mDstRectPrimary.setEmpty();
+            mDstRectSecondary.setEmpty();
             primaryView.disableCustomPlace();
             if (secondaryView != null)
                 secondaryView.disableCustomPlace();
@@ -680,13 +684,17 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
             mPairMatrix.mapRect(mDstRectPrimary, mBaseRectPrimary);
             primaryView.setCustomPlace(mDstRectPrimary);
         } else {
+            mDstRectPrimary.setEmpty();
             primaryView.disableCustomPlace();
         }
         if (sLoaded && mBaseRectSecondary.width() > 0) {
             mPairMatrix.mapRect(mDstRectSecondary, mBaseRectSecondary);
             secondaryView.setCustomPlace(mDstRectSecondary);
-        } else if (secondaryView != null) {
-            secondaryView.disableCustomPlace();
+        } else {
+            mDstRectSecondary.setEmpty();
+            if (secondaryView != null) {
+                secondaryView.disableCustomPlace();
+            }
         }
 
         // Apply to Views
@@ -1766,15 +1774,73 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
     @Override
     public int getIndexUnder(float x, float y) {
         if (mDoublePageMode) {
-            if (mCurrent != null) {
-                if (mDstRectPrimary.contains((int) x, (int) y)) {
+            if (mCurrent == null) {
+                return GalleryPageView.INVALID_INDEX;
+            }
+            boolean primaryVisible = mCurrent.getVisibility() == GLView.VISIBLE
+                    && mCurrent.getIndex() != GalleryPageView.INVALID_INDEX;
+            boolean secondaryVisible = mCurrentSecondary != null
+                    && mCurrentSecondary.getVisibility() == GLView.VISIBLE
+                    && mCurrentSecondary.getIndex() != GalleryPageView.INVALID_INDEX;
+            boolean primaryLoaded = primaryVisible
+                    && mCurrent.isLoaded()
+                    && mCurrent.getImageView().isLoaded();
+            boolean secondaryLoaded = secondaryVisible
+                    && mCurrentSecondary.isLoaded()
+                    && mCurrentSecondary.getImageView().isLoaded();
+
+            // 1. Exact hit on loading/error/ad-blocked info overlay first (rendered on top when paired)
+            if (primaryVisible && !mCurrent.isLoaded()) {
+                Rect b = mCurrent.bounds();
+                if (mCurrent.isUnderInfo(x - b.left, y - b.top)) {
                     return mCurrent.getIndex();
                 }
-                if (mCurrentSecondary != null && mDstRectSecondary.contains((int) x, (int) y)) {
+            }
+            if (secondaryVisible && !mCurrentSecondary.isLoaded()) {
+                Rect b = mCurrentSecondary.bounds();
+                if (mCurrentSecondary.isUnderInfo(x - b.left, y - b.top)) {
                     return mCurrentSecondary.getIndex();
                 }
             }
-            // In double page mode, we don't care about neighbors or raw bounds
+
+            // 2. Exact hit on loaded page images
+            if (primaryLoaded && mDstRectPrimary.contains(x, y)) {
+                return mCurrent.getIndex();
+            }
+            if (secondaryLoaded && mDstRectSecondary.contains(x, y)) {
+                return mCurrentSecondary.getIndex();
+            }
+
+            // 3. Fallback to visible page bounds (handles unloaded/blocked halves, letterboxing, and gap)
+            int intX = (int) x;
+            int intY = (int) y;
+            if (primaryVisible && !secondaryVisible) {
+                if (mCurrent.bounds().contains(intX, intY)) {
+                    return mCurrent.getIndex();
+                }
+            } else if (!primaryVisible && secondaryVisible) {
+                if (mCurrentSecondary.bounds().contains(intX, intY)) {
+                    return mCurrentSecondary.getIndex();
+                }
+            } else if (primaryVisible) {
+                Rect b = mCurrent.bounds();
+                if (b.contains(intX, intY)) {
+                    boolean isRTL = mMode == MODE_RIGHT_TO_LEFT;
+                    float splitX;
+                    if (primaryLoaded && secondaryLoaded
+                            && !mDstRectPrimary.isEmpty() && !mDstRectSecondary.isEmpty()) {
+                        splitX = isRTL
+                                ? (mDstRectSecondary.right + mDstRectPrimary.left) / 2f
+                                : (mDstRectPrimary.right + mDstRectSecondary.left) / 2f;
+                    } else {
+                        splitX = (b.left + b.right) / 2f;
+                    }
+                    boolean isLeftHalf = x < splitX;
+                    return (isRTL ? !isLeftHalf : isLeftHalf)
+                            ? mCurrent.getIndex()
+                            : mCurrentSecondary.getIndex();
+                }
+            }
             return GalleryPageView.INVALID_INDEX;
         }
 
