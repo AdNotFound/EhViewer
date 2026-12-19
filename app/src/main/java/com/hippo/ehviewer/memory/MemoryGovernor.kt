@@ -80,6 +80,12 @@ object MemoryGovernor {
     fun manage(onBudget: (CacheBudget) -> Unit): AutoCloseable = engine.manage(onBudget)
 
     @JvmStatic
+    fun setManualImageBudgetMiB(mib: Int) = engine.setManualImageBudgetMiB(mib)
+
+    @JvmStatic
+    fun defaultImageBudgetMiB(): Int = engine.defaultImageBudgetMiB()
+
+    @JvmStatic
     fun snapshot(): MemorySnapshot = engine.snapshot()
 }
 
@@ -137,7 +143,8 @@ internal class MemoryGovernorEngine(
     private val stateLock = Any()
     private var probe: MemoryProbe = initialProbe
     private var currentPressure: PressureLevel = PressureLevel.NORMAL
-    private var currentBudget: CacheBudget = computeBudget(PressureLevel.NORMAL, initialProbe.read())
+    private var manualImageBudgetBytes: Long = 0L
+    private var currentBudget: CacheBudget = computeBudget(PressureLevel.NORMAL, initialProbe.read(), manualImageBudgetBytes)
     private var stateVersion: Long = 0L
     private val listeners = ArrayList<ListenerEntry>()
 
@@ -146,7 +153,7 @@ internal class MemoryGovernorEngine(
             val reading = newProbe.read()
             synchronized(stateLock) {
                 probe = newProbe
-                currentBudget = computeBudget(currentPressure, reading)
+                currentBudget = computeBudget(currentPressure, reading, manualImageBudgetBytes)
                 stateVersion++
                 PendingDispatch(ArrayList(listeners), stateVersion, currentBudget, forceDispatch = false)
             }
@@ -174,15 +181,45 @@ internal class MemoryGovernorEngine(
         }
     }
 
+    fun setManualImageBudgetMiB(mib: Int) {
+        val bytes = if (mib <= 0) {
+            0L
+        } else {
+            (mib.toLong() * MIB).coerceIn(MIN_LOW_RAM_IMAGE_CACHE_BYTES, MAX_MANUAL_IMAGE_CACHE_BYTES)
+        }
+        val dispatch = synchronized(signalLock) {
+            val reading = readProbe()
+            synchronized(stateLock) {
+                if (manualImageBudgetBytes == bytes) return@synchronized null
+                manualImageBudgetBytes = bytes
+                val nextBudget = computeBudget(currentPressure, reading, manualImageBudgetBytes)
+                if (nextBudget == currentBudget) return@synchronized null
+                currentBudget = nextBudget
+                stateVersion++
+                PendingDispatch(
+                    entries = ArrayList(listeners),
+                    version = stateVersion,
+                    budget = nextBudget,
+                    forceDispatch = false,
+                )
+            }
+        }
+        if (dispatch != null) dispatchAll(dispatch)
+    }
+
+    fun defaultImageBudgetMiB(): Int = (computeNormalImageBytes(readProbe()) / MIB).toInt()
+
     fun snapshot(): MemorySnapshot {
         val activeProbe: MemoryProbe
         val pressure: PressureLevel
+        val overrideBytes: Long
         synchronized(stateLock) {
             activeProbe = probe
             pressure = currentPressure
+            overrideBytes = manualImageBudgetBytes
         }
         val reading = activeProbe.read()
-        val budget = computeBudget(pressure, reading)
+        val budget = computeBudget(pressure, reading, overrideBytes)
         return MemorySnapshot(
             appAllocatedBytes = reading.appAllocatedBytes,
             appMaxBytes = reading.appMaxBytes,
@@ -276,7 +313,7 @@ internal class MemoryGovernorEngine(
                 return@synchronized null
             }
         }
-        val nextBudget = computeBudget(target, reading)
+        val nextBudget = computeBudget(target, reading, manualImageBudgetBytes)
         if (!forceRedeliverIfSame && target == currentPressure && nextBudget == currentBudget) {
             return@synchronized null
         }
@@ -332,6 +369,8 @@ internal class MemoryGovernorEngine(
         private const val MAX_ANIMATED_CACHE_BYTES = 192L * MIB
         private const val MIN_LOW_RAM_ANIMATED_CACHE_BYTES = 32L * MIB
         private const val MAX_LOW_RAM_ANIMATED_CACHE_BYTES = 96L * MIB
+        private const val MAX_MANUAL_IMAGE_CACHE_BYTES = 1024L * MIB
+        private const val MAX_MANUAL_ANIMATED_CACHE_BYTES = 384L * MIB
 
         private const val SDK_O = 26
         private const val SDK_U = 34
@@ -359,9 +398,24 @@ internal class MemoryGovernorEngine(
             else -> null
         }
 
-        internal fun computeBudget(pressure: PressureLevel, reading: RawMemoryReading): CacheBudget {
-            val normalImageBytes = computeNormalImageBytes(reading)
-            val normalAnimatedBytes = computeNormalAnimatedBytes(reading, normalImageBytes)
+        internal fun computeBudget(
+            pressure: PressureLevel,
+            reading: RawMemoryReading,
+            manualImageBudgetBytes: Long = 0L,
+        ): CacheBudget {
+            val normalImageBytes = if (manualImageBudgetBytes > 0L) {
+                manualImageBudgetBytes
+            } else {
+                computeNormalImageBytes(reading)
+            }
+            val normalAnimatedBytes = if (manualImageBudgetBytes > 0L) {
+                (normalImageBytes * 3L / 8L).coerceIn(
+                    MIN_LOW_RAM_ANIMATED_CACHE_BYTES,
+                    MAX_MANUAL_ANIMATED_CACHE_BYTES,
+                )
+            } else {
+                computeNormalAnimatedBytes(reading, normalImageBytes)
+            }
             return when (pressure) {
                 PressureLevel.NORMAL -> CacheBudget(
                     pressure = pressure,

@@ -571,7 +571,9 @@
     <string name="settings_advanced_clear_ad_block_success">广告屏蔽列表已清空</string>
     <string name="settings_advanced_dump_logcat_failed">导出日志失败</string>
     <string name="settings_advanced_dump_logcat_to">已保存日志至 %s</string>
-    <string name="settings_advanced_read_cache_size">阅读缓存大小</string>
+    <string name="settings_advanced_read_cache_size">阅读磁盘缓存</string>
+    <string name="settings_advanced_read_memory_cache_size">阅读内存缓存</string>
+    <string name="settings_advanced_read_memory_cache_auto">自动（%1$d MB）</string>
     <string name="settings_advanced_app_language_title">App 界面语言</string>
     <string name="settings_advanced_custom_useragent_title">浏览器标识</string>
     <string name="settings_advanced_default">默认</string>

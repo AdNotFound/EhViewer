@@ -28,6 +28,7 @@ import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.coroutineScope
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import com.hippo.ehviewer.AppConfig
 import com.hippo.ehviewer.BuildConfig
@@ -44,6 +45,7 @@ import com.hippo.ehviewer.client.EhRequest
 import com.hippo.ehviewer.client.RemoteHosts
 import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.client.parser.FavoritesParser
+import com.hippo.ehviewer.memory.MemoryGovernor
 import com.hippo.ehviewer.ui.scene.BaseScene
 import com.hippo.util.ExceptionUtils
 import com.hippo.util.LogCat
@@ -253,6 +255,21 @@ class AdvancedFragment : BasePreferenceFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         addPreferencesFromResource(R.xml.advanced_settings)
         val dumpLogcat = findPreference<Preference>(KEY_DUMP_LOGCAT)
+        findPreference<ListPreference>(AppSettings.KEY_READ_MEMORY_CACHE_SIZE)?.let { pref ->
+            val defaultMiB = MemoryGovernor.defaultImageBudgetMiB()
+            val autoLabel = getString(R.string.settings_advanced_read_memory_cache_auto, defaultMiB)
+            pref.entries = pref.entries.copyOf().also { entries ->
+                if (entries.isNotEmpty()) entries[0] = autoLabel
+            }
+            pref.summaryProvider = Preference.SummaryProvider<ListPreference> { lp ->
+                val selected = lp.value?.toIntOrNull() ?: 0
+                if (selected <= 0) "$defaultMiB MB" else "$selected MB"
+            }
+            pref.setOnPreferenceChangeListener { _, newValue ->
+                MemoryGovernor.setManualImageBudgetMiB((newValue as? String)?.toIntOrNull() ?: 0)
+                true
+            }
+        }
         val appLanguage = findPreference<Preference>(AppSettings.KEY_APP_LANGUAGE)
         val importData = findPreference<Preference>(KEY_IMPORT_DATA)
         val exportData = findPreference<Preference>(KEY_EXPORT_DATA)
