@@ -91,6 +91,7 @@ import com.hippo.widget.SearchBarMover
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ObjectUtils
 import com.hippo.yorozuya.SimpleHandler
+import java.lang.ref.WeakReference
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -1134,40 +1135,44 @@ class FavoritesScene :
         val value: TextView = ViewUtils.`$$`(itemView, R.id.value) as TextView
     }
 
-    private inner class AddFavoritesListener(
+    private class AddFavoritesListener(
         context: Context,
+        scene: FavoritesScene,
         private val mTaskId: Int,
         private val mKeyword: String?,
         private val mGidArray: LongArray?,
         private val mSlot: Int,
     ) : EhCallback<FavoritesScene?, Void?>(context) {
+        private val sceneRef = WeakReference(scene)
+
         override fun onSuccess(result: Void?) {
-            val scene = this@FavoritesScene
+            val scene = sceneRef.get()
             val gids = mGidArray
             if (gids != null && gids.isNotEmpty()) {
                 LocalFavoritesStore.removeAsync(gids)
-                scene.updateHistoryFavSlot(gids, mSlot)
+                scene?.updateHistoryFavSlot(gids, mSlot)
             }
-            scene.onGetFavoritesLocal(mKeyword, mTaskId)
+            scene?.onGetFavoritesLocal(mKeyword, mTaskId)
         }
 
         override fun onFailure(e: Exception) {
-            val scene = this@FavoritesScene
+            val scene = sceneRef.get()
             val completedCount = (e as? AddFavoritesRangeException)?.completedCount ?: 0
             val gids = mGidArray
             if (completedCount > 0 && gids != null) {
                 val completedGids = gids.copyOfRange(0, minOf(completedCount, gids.size))
                 LocalFavoritesStore.removeAsync(completedGids)
-                scene.updateHistoryFavSlot(completedGids, mSlot)
+                scene?.updateHistoryFavSlot(completedGids, mSlot)
             }
-            scene.onGetFavoritesLocal(mKeyword, mTaskId)
+            scene?.onGetFavoritesLocal(mKeyword, mTaskId)
         }
 
         override fun onCancel() {}
     }
 
-    private inner class GetFavoritesListener(
+    private class GetFavoritesListener(
         context: Context,
+        scene: FavoritesScene,
         private val mTaskId: Int,
         // Local fav is shown now, but operation need be done for cloud fav
         private val mLocal: Boolean,
@@ -1175,11 +1180,13 @@ class FavoritesScene :
         private val mGidArray: LongArray?,
         private val mSlot: Int,
     ) : EhCallback<FavoritesScene?, FavoritesParser.Result>(context) {
+        private val sceneRef = WeakReference(scene)
+
         override fun onSuccess(result: FavoritesParser.Result) {
             // Put fav cat
             Settings.favCat = result.catArray
             Settings.favCount = result.countArray
-            val scene = this@FavoritesScene
+            val scene = sceneRef.get() ?: return
             scene.updateHistoryFavSlot(mGidArray, mSlot)
             if (mLocal) {
                 scene.onGetFavoritesLocal(mKeyword, mTaskId)
@@ -1189,7 +1196,7 @@ class FavoritesScene :
         }
 
         override fun onFailure(e: Exception) {
-            val scene = this@FavoritesScene
+            val scene = sceneRef.get() ?: return
             if (mLocal) {
                 e.printStackTrace()
                 scene.onGetFavoritesLocal(mKeyword, mTaskId)
@@ -1377,6 +1384,7 @@ class FavoritesScene :
                     request.setCallback(
                         AddFavoritesListener(
                             context,
+                            this@FavoritesScene,
                             taskId,
                             mUrlBuilder!!.keyword,
                             gidArray,
@@ -1405,6 +1413,7 @@ class FavoritesScene :
                     request.setCallback(
                         GetFavoritesListener(
                             context,
+                            this@FavoritesScene,
                             taskId,
                             local,
                             mUrlBuilder!!.keyword,
@@ -1428,6 +1437,7 @@ class FavoritesScene :
                 request.setCallback(
                     GetFavoritesListener(
                         context,
+                        this@FavoritesScene,
                         taskId,
                         false,
                         mUrlBuilder!!.keyword,

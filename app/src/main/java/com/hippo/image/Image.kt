@@ -135,7 +135,9 @@ class Image private constructor(
         }
     }
 
+    @Synchronized
     fun texImage(init: Boolean, offsetX: Int, offsetY: Int, width: Int, height: Int) {
+        if (isRecycled) return
         val bitmap = when (image) {
             is BitmapImage -> image.bitmap
 

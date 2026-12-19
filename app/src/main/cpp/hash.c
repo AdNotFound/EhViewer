@@ -36,10 +36,10 @@ Java_com_hippo_ehviewer_jni_HashKt_sha1(JNIEnv *env, jclass clazz, jint fd) {
     struct sha1_ctx ctx;
     sha1_init(&ctx);
 
-    size_t bytes_read;
+    ssize_t bytes_read;
     byte buffer[BUFFER_SIZE];
     while ((bytes_read = read(fd, buffer, BUFFER_SIZE)) > 0) {
-        sha1_update(&ctx, bytes_read, buffer);
+        sha1_update(&ctx, (size_t) bytes_read, buffer);
     }
 
     byte digest[SHA1_DIGEST_SIZE];

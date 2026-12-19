@@ -155,6 +155,13 @@ class FabLayout @JvmOverloads constructor(
         }
     }
 
+    override fun onDetachedFromWindow() {
+        for (i in 0 until childCount) {
+            getChildAt(i).animate().cancel()
+        }
+        super.onDetachedFromWindow()
+    }
+
     fun setOnExpandListener(listener: OnExpandListener?) {
         mOnExpandListener = listener
     }

@@ -47,7 +47,7 @@ static inline bool isGif(void *addr) {
 }
 
 static void doRewrite(byte *addr, size_t size) {
-    if (size < 7 || !isGif(addr)) return;
+    if (size < 9 || !isGif(addr)) return;
     for (size_t i = 0; i < size - 8; i++) {
         // TODO: Optimize this hex find with SIMD?
         if (addr[i] == FRAME_DELAY_START_MARKER[3] && addr[i + 1] == FRAME_DELAY_START_MARKER[2] &&
@@ -81,16 +81,23 @@ Java_com_hippo_ehviewer_jni_GifUtilsKt_rewriteGifSource(JNIEnv *env, jclass claz
 JNIEXPORT jobject JNICALL
 Java_com_hippo_ehviewer_jni_GifUtilsKt_mmap(JNIEnv *env, jclass clazz, jint fd) {
     struct stat64 st;
-    fstat64(fd, &st);
-    size_t size = st.st_size;
+    if (fstat64(fd, &st) != 0 || st.st_size <= 0) return NULL;
+    size_t size = (size_t) st.st_size;
     byte *addr = mmap64(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
     if (addr == MAP_FAILED) return NULL;
-    return (*env)->NewDirectByteBuffer(env, addr, size);
+    jobject buf = (*env)->NewDirectByteBuffer(env, addr, size);
+    if (buf == NULL) {
+        munmap(addr, size);
+        return NULL;
+    }
+    return buf;
 }
 
 JNIEXPORT void JNICALL
 Java_com_hippo_ehviewer_jni_GifUtilsKt_munmap(JNIEnv *env, jclass clazz, jobject buffer) {
     byte *addr = (*env)->GetDirectBufferAddress(env, buffer);
-    size_t size = (*env)->GetDirectBufferCapacity(env, buffer);
-    munmap(addr, size);
+    jlong capacity = (*env)->GetDirectBufferCapacity(env, buffer);
+    if (addr != NULL && capacity > 0) {
+        munmap(addr, (size_t) capacity);
+    }
 }

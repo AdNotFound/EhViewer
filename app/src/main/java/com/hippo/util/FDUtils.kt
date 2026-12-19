@@ -23,8 +23,6 @@ import android.system.Os
 import android.util.Log
 import com.hippo.unifile.UniFile
 import java.io.FileDescriptor
-import java.io.FileInputStream
-import java.io.FileOutputStream
 
 private fun sendFileTotally(from: FileDescriptor, to: FileDescriptor): Long {
     if (isAtLeastP) {
@@ -35,8 +33,8 @@ private fun sendFileTotally(from: FileDescriptor, to: FileDescriptor): Long {
             Log.e("sendFile", "failed", e)
         }
     }
-    return FileInputStream(from).use { src ->
-        FileOutputStream(to).use { dst ->
+    return ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(from)).use { src ->
+        ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(to)).use { dst ->
             src.channel.transferTo(0, Long.MAX_VALUE, dst.channel)
         }
     }

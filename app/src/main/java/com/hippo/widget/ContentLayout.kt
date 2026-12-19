@@ -21,7 +21,6 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.util.AttributeSet
 import android.util.Log
-import android.util.SparseArray
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -1089,13 +1088,12 @@ class ContentLayout @JvmOverloads constructor(
             bundle.putBoolean(KEY_FILTERED_EMPTY_FORWARD, mFilteredEmptyForward)
             bundle.putBoolean(KEY_HAS_FILTERED_ITEMS, mHasFilteredItems)
 
-            // TODO It's a bad design
             if (mSavedDataId != IntIdGenerator.INVALID_ID) {
                 sDataMap.remove(mSavedDataId)
                 mSavedDataId = IntIdGenerator.INVALID_ID
             }
             mSavedDataId = sIdGenerator.nextId()
-            sDataMap.put(mSavedDataId, mData)
+            sDataMap[mSavedDataId] = mData
             bundle.putInt(KEY_DATA, mSavedDataId)
             bundle.putInt(KEY_NEXT_ID, mIdGenerator.nextId())
             bundle.putParcelable(KEY_PAGE_DIVIDER, mPageDivider)
@@ -1119,8 +1117,7 @@ class ContentLayout @JvmOverloads constructor(
             mSavedDataId = state.getInt(KEY_DATA)
             var newData: ArrayList<E>? = null
             if (mSavedDataId != IntIdGenerator.INVALID_ID) {
-                newData = sDataMap.get(mSavedDataId) as? ArrayList<E>
-                sDataMap.remove(mSavedDataId)
+                newData = sDataMap.remove(mSavedDataId) as? ArrayList<E>
                 mSavedDataId = IntIdGenerator.INVALID_ID
                 if (newData != null) {
                     mData = newData
@@ -1173,7 +1170,11 @@ class ContentLayout @JvmOverloads constructor(
             private const val KEY_PAGES = "pages"
             private const val KEY_PREV = "prev"
             private const val KEY_NEXT = "next"
-            private val sDataMap = SparseArray<Any>()
+            private const val MAX_SAVED_DATA = 32
+            private val sDataMap = object : LinkedHashMap<Int, Any>(MAX_SAVED_DATA, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Any>?): Boolean =
+                    size > MAX_SAVED_DATA
+            }
             private val sIdGenerator = IntIdGenerator()
         }
     }
