@@ -22,7 +22,7 @@ import android.util.AttributeSet
 import com.hippo.ehviewer.EhApplication.Companion.searchDatabase
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
-import com.hippo.util.launchUI
+import com.hippo.util.withUIContext
 import kotlinx.coroutines.launch
 
 class ClearSearchHistoryPreference(
@@ -34,8 +34,8 @@ class ClearSearchHistoryPreference(
     override fun launchJob() {
         launch {
             searchDatabase.clearQuery()
-            launchUI {
-                mDialog.dismiss()
+            withUIContext {
+                dismissTaskDialog()
                 showTip(SEARCH_HISTORY_CLEARED)
             }
         }

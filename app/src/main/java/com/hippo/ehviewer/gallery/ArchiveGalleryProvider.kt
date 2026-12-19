@@ -36,6 +36,7 @@ import com.hippo.image.AdDetectedException
 import com.hippo.image.ByteBufferSource
 import com.hippo.image.Image
 import com.hippo.unifile.UniFile
+import com.hippo.util.launchIO
 import com.hippo.yorozuya.FileUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -51,13 +52,18 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow: Flow<String>) :
     GalleryProvider2(),
     CoroutineScope {
-    override val coroutineContext = Dispatchers.IO + Job()
+    private val providerJob = Job()
+    private val stopped = AtomicBoolean(false)
+    override val coroutineContext = Dispatchers.IO + providerJob
     private lateinit var pfd: ParcelFileDescriptor
     private val hostJob = launch(start = CoroutineStart.LAZY) {
+        closeJob.get()?.join()
         Log.d(DEBUG_TAG, "Open archive $uri")
         pfd = context.contentResolver.openFileDescriptor(uri, "r")!!
         size = openArchive(pfd.fd, pfd.statSize, true)
@@ -84,15 +90,18 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
     }
 
     override fun stop() {
-        try {
-            cancel()
-            closeArchive()
-            if (::pfd.isInitialized) {
-                runCatching { pfd.close() }
+        if (!stopped.compareAndSet(false, true)) return
+        synchronized(mJobMap) {
+            mJobMap.clear()
+        }
+        super.stop()
+        providerJob.cancel()
+        closeJob.updateAndGet { prevClose ->
+            scheduleClose(prevClose, providerJob, uri) {
+                if (::pfd.isInitialized) {
+                    runCatching { pfd.close() }
+                }
             }
-            Log.d(DEBUG_TAG, "Close archive $uri successfully!")
-        } finally {
-            super.stop()
         }
     }
 
@@ -105,10 +114,18 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
         synchronized(mJobMap) {
             val current = mJobMap[index]
             if (current?.isActive != true) {
-                mJobMap[index] = launch {
+                val job = launch {
                     mWorkerMutex[index].withLock {
                         mSemaphore.withPermit {
                             doRealWork(index)
+                        }
+                    }
+                }
+                mJobMap[index] = job
+                job.invokeOnCompletion {
+                    synchronized(mJobMap) {
+                        if (mJobMap[index] === job) {
+                            mJobMap.remove(index)
                         }
                     }
                 }
@@ -159,7 +176,9 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
         get() = size != -1
 
     override fun onCancelRequest(index: Int) {
-        mJobMap[index]?.cancel()
+        synchronized(mJobMap) {
+            mJobMap.remove(index)?.cancel()
+        }
     }
 
     override fun getImageFilename(index: Int): String = FileUtils.getNameFromFilename(getImageFilenameWithExtension(index))
@@ -185,6 +204,23 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
     override suspend fun downloadOriginal(index: Int, dir: UniFile, filename: String): UniFile? = null
 
     override fun getImageUrl(index: Int): String? = null
+
+    companion object {
+        private val closeJob = AtomicReference<Job?>(null)
+
+        private fun scheduleClose(
+            prevClose: Job?,
+            providerJob: Job,
+            uri: Uri,
+            closePfd: () -> Unit,
+        ): Job = launchIO {
+            prevClose?.join()
+            providerJob.join()
+            closeArchive()
+            closePfd()
+            Log.d(DEBUG_TAG, "Close archive $uri successfully!")
+        }
+    }
 }
 
 private const val DEBUG_TAG = "ArchiveGalleryProvider"

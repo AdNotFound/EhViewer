@@ -63,5 +63,7 @@ public interface GLRoot {
     // Mainly used for uploading textures.
     interface OnGLIdleListener {
         boolean onGLIdle(GLCanvas canvas, boolean renderRequested);
+
+        default void onGLIdleCancelled() {}
     }
 }

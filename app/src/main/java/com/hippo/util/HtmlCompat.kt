@@ -30,8 +30,11 @@ fun loadHtml(source: String): Spanned = if (isAtLeastN) {
 }
 
 @Suppress("DEPRECATION")
-fun loadHtml(source: String?, textView: ObservedTextView): Spanned = if (isAtLeastN) {
-    Html.fromHtml(source, Html.FROM_HTML_MODE_LEGACY, URLImageGetter(textView), null)
-} else {
-    Html.fromHtml(source, URLImageGetter(textView), null)
+fun loadHtml(source: String?, textView: ObservedTextView): Spanned {
+    textView.clearOnWindowAttachListeners()
+    return if (isAtLeastN) {
+        Html.fromHtml(source, Html.FROM_HTML_MODE_LEGACY, URLImageGetter(textView), null)
+    } else {
+        Html.fromHtml(source, URLImageGetter(textView), null)
+    }
 }

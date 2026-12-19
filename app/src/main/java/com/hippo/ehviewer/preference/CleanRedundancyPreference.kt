@@ -22,52 +22,66 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.unifile.UniFile
 import com.hippo.util.launchUI
-import com.hippo.util.withUIContext
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import com.hippo.ehviewer.download.DownloadManager as downloadManager
 
 class CleanRedundancyPreference(
     context: Context,
     attrs: AttributeSet? = null,
 ) : TaskPreference(context, attrs) {
-    private fun clearFile(file: UniFile): Boolean {
-        var name = file.name ?: return false
-        val index = name.indexOf('-')
-        if (index >= 0) {
-            name = name.substring(0, index)
-        }
-        val gid = name.toLongOrNull() ?: return false
-        if (downloadManager.containDownloadInfo(gid)) {
-            return false
-        }
-        file.delete()
-        return true
-    }
-
-    private fun doRealWork(): Int = Settings.downloadLocation?.listFiles()?.sumOf { clearFile(it).compareTo(false) } ?: 0
-
     override val jobTitle = JOB_TITLE_CLEAR_REDUNDANCY
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     override fun launchJob() {
-        if (singletonJob?.isActive == true) {
-            singletonJob?.invokeOnCompletion {
+        val activeJob = singletonJob?.takeIf { it.isActive }
+        if (activeJob != null) {
+            trackCompletion(activeJob) {
                 launchUI {
-                    mDialog.dismiss()
+                    dismissTaskDialog()
                 }
             }
         } else {
-            singletonJob = launch {
-                val cnt = doRealWork()
-                withUIContext {
-                    showTip(FINAL_CLEAR_REDUNDANCY_MSG(cnt))
-                    mDialog.dismiss()
+            val newJob = backgroundScope.async { doRealWork() }
+            singletonJob = newJob
+            newJob.invokeOnCompletion {
+                if (singletonJob === newJob) singletonJob = null
+            }
+            trackCompletion(newJob) { cause ->
+                if (cause == null) {
+                    val cnt = newJob.getCompleted()
+                    launchUI {
+                        if (mTaskDialog != null) {
+                            showTip(FINAL_CLEAR_REDUNDANCY_MSG(cnt))
+                            dismissTaskDialog()
+                        }
+                    }
                 }
             }
         }
     }
 
     companion object {
+        private fun clearFile(file: UniFile): Boolean {
+            var name = file.name ?: return false
+            val index = name.indexOf('-')
+            if (index >= 0) {
+                name = name.substring(0, index)
+            }
+            val gid = name.toLongOrNull() ?: return false
+            if (downloadManager.containDownloadInfo(gid)) {
+                return false
+            }
+            file.delete()
+            return true
+        }
+
+        private fun doRealWork(): Int = Settings.downloadLocation?.listFiles()?.sumOf { clearFile(it).compareTo(false) } ?: 0
+
         private val JOB_TITLE_CLEAR_REDUNDANCY = GetText.getString(R.string.settings_download_clean_redundancy)
         private val NO_REDUNDANCY = GetText.getString(R.string.settings_download_clean_redundancy_no_redundancy)
         private val CLEAR_REDUNDANCY_DONE =
@@ -77,4 +91,7 @@ class CleanRedundancyPreference(
     }
 }
 
-private var singletonJob: Job? = null
+private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+@Volatile
+private var singletonJob: Deferred<Int>? = null

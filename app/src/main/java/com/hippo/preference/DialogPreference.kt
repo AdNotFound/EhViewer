@@ -258,6 +258,12 @@ abstract class DialogPreference(
         mWhichButtonClicked = which
     }
 
+    override fun onDetached() {
+        super.onDetached()
+        mDialog?.dismiss()
+        mDialog = null
+    }
+
     override fun onDismiss(dialog: DialogInterface) {
         mDialog = null
         onDialogClosed(mWhichButtonClicked == DialogInterface.BUTTON_POSITIVE)

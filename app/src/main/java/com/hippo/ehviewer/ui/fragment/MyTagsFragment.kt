@@ -396,10 +396,12 @@ class MyTagsFragment : BaseFragment() {
         btnCloseSelection = null
         selectionCountText = null
         btnSelectAll = null
+        btnBatchEditSelected = null
         btnMoveSelected = null
         btnDeleteSelected = null
         headerContainer = null
         filterControlsContainer = null
+        tagSetColorDot = null
         tagSetSpinner = null
         btnEditTagSet = null
         tagSetEnableSwitch = null
@@ -407,6 +409,7 @@ class MyTagsFragment : BaseFragment() {
         filterChipGroup = null
         tagCountText = null
         swipeRefresh = null
+        recyclerView?.adapter = null
         recyclerView = null
         emptyView = null
         tipText = null

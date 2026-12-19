@@ -410,6 +410,10 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
             mPageTextTexture.recycle();
             mPageTextTexture = null;
         }
+        while (mGalleryPageViewPool.pop() != null) {
+            // Drain pooled page views
+        }
+        mErrorViewCache = null;
 
         super.onDetachFromRoot();
     }

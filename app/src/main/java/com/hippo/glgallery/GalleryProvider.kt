@@ -393,6 +393,13 @@ abstract class GalleryProvider {
             return false
         }
 
+        override fun onGLIdleCancelled() {
+            mImage?.release()
+            mImage = null
+            mMessage = null
+            mPool.push(this)
+        }
+
         @IntDef(TYPE_DATA_CHANGED, TYPE_WAIT, TYPE_PERCENT, TYPE_SUCCEED, TYPE_FAILED, TYPE_NETWORK_INFO)
         @Retention(
             AnnotationRetention.SOURCE,

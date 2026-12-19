@@ -218,6 +218,9 @@ class FastScroller @JvmOverloads constructor(
     }
 
     fun detachedFromRecyclerView() {
+        mSimpleHandler?.removeCallbacks(mHideRunnable)
+        mShowAnimator?.cancel()
+        mHideAnimator?.cancel()
         if (mRecyclerView != null && mOnScrollChangeListener != null) {
             mRecyclerView!!.removeOnScrollListener(mOnScrollChangeListener!!)
         }
@@ -230,6 +233,13 @@ class FastScroller @JvmOverloads constructor(
         mAdapterDataObserver = null
         setAlpha(0.0f)
         visibility = INVISIBLE
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        mSimpleHandler?.removeCallbacks(mHideRunnable)
+        mShowAnimator?.cancel()
+        mHideAnimator?.cancel()
     }
 
     override fun onDraw(canvas: Canvas) {

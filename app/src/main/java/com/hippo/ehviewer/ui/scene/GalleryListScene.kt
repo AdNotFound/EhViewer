@@ -551,6 +551,10 @@ class GalleryListScene :
         super.onDestroyView()
         mRandomGalleryJob?.cancel()
         mRandomGalleryJob = null
+        fabAnimator?.setListener(null)
+        fabAnimator?.cancel()
+        fabAnimator = null
+        mSearchFab?.animate()?.setListener(null)?.cancel()
         if (null != mSearchBarMover) {
             mSearchBarMover!!.cancelAnimation()
             mSearchBarMover = null

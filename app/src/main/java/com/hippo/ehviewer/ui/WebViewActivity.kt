@@ -19,6 +19,7 @@ package com.hippo.ehviewer.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -66,10 +67,15 @@ class WebViewActivity : EhActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        webView?.stopLoading()
-        webView?.destroy()
+        webView?.let { wv ->
+            wv.stopLoading()
+            wv.removeJavascriptInterface("SniBridge")
+            wv.webViewClient = WebViewClient()
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
+        }
         webView = null
+        super.onDestroy()
     }
 
     companion object {

@@ -74,10 +74,17 @@ class MyTagsWebViewFragment : BaseFragment() {
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
-        webView?.destroy()
+        webView?.let { wv ->
+            wv.stopLoading()
+            wv.removeJavascriptInterface("SniBridge")
+            wv.webViewClient = WebViewClient()
+            wv.webChromeClient = null
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
+        }
         webView = null
         progress = null
+        super.onDestroyView()
     }
 
     override fun getFragmentTitle(): Int = R.string.my_tags

@@ -34,7 +34,6 @@ import com.hippo.scene.Announcer
 import com.hippo.util.ExceptionUtils
 import com.hippo.view.ViewTransition
 import com.hippo.yorozuya.ViewUtils
-import kotlinx.coroutines.DelicateCoroutinesApi
 
 /**
  * Only show a progress with jobs in background
@@ -63,7 +62,6 @@ class ProgressScene :
         }
     }
 
-    @OptIn(DelicateCoroutinesApi::class)
     private fun doJobs(): Boolean {
         val context = context
         val activity = mainActivity
@@ -80,15 +78,14 @@ class ProgressScene :
                 .setCallback(
                     GetGalleryTokenListener(context),
                 )
-            request.enqueue()
+            request.enqueue(this)
             return true
         }
         if (ACTION_GALLERY_GID == mAction) {
             if (mGid <= 0L || mGid == Long.MAX_VALUE) {
                 return false
             }
-            mRetriedExpunged = false
-            enqueueGalleryByGid(context, includeExpunged = false)
+            enqueueGalleryByGid(context, includeExpunged = mRetriedExpunged)
             return true
         }
         return false
@@ -114,9 +111,6 @@ class ProgressScene :
 
     private fun onInit() {
         mValid = handleArgs(arguments)
-        if (mValid) {
-            mValid = doJobs()
-        }
         if (!mValid) {
             mError = getString(R.string.error_something_wrong_happened)
         }
@@ -165,6 +159,18 @@ class ProgressScene :
         return view
     }
 
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (mValid) {
+            mValid = doJobs()
+            if (!mValid) {
+                mError = getString(R.string.error_something_wrong_happened)
+                mTip!!.text = mError
+                mViewTransition!!.showView(1, false)
+            }
+        }
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
         mTip = null
@@ -173,6 +179,7 @@ class ProgressScene :
 
     override fun onClick(v: View) {
         if (mTip === v) {
+            mRetriedExpunged = false
             if (doJobs()) {
                 mValid = true
                 // Show progress
@@ -196,7 +203,7 @@ class ProgressScene :
             .setMethod(EhClient.METHOD_GET_GALLERY_LIST)
             .setArgs(url, false)
             .setCallback(GetGalleryByGidListener(context))
-            .enqueue()
+            .enqueue(this)
     }
 
     private fun onGetGalleryTokenSuccess(result: String) {

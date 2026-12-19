@@ -70,11 +70,20 @@ class EhRequest {
         enqueue(activity.lifecycleScope)
     }
 
+    internal fun clearIfMatches(expectedJob: Job?, expectedCallback: EhClient.Callback<Any?>?) {
+        if (job === expectedJob) job = null
+        if (callback === expectedCallback) callback = null
+    }
+
     @MainThread
     fun cancel() {
         if (isActive) {
-            job?.cancel()
-            callback?.onCancel()
+            val activeJob = job
+            val activeCallback = callback
+            job = null
+            callback = null
+            activeJob?.cancel()
+            activeCallback?.onCancel()
         }
     }
 }

@@ -25,22 +25,29 @@ import com.hippo.ehviewer.ui.SettingsActivity
 import com.hippo.preference.DialogPreference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlin.coroutines.CoroutineContext
 
 abstract class TaskPreference(
     context: Context,
     attrs: AttributeSet? = null,
 ) : DialogPreference(context, attrs),
     CoroutineScope {
-    lateinit var mDialog: AlertDialog
+    protected var mTaskDialog: AlertDialog? = null
+    private val job = SupervisorJob()
+    private val completionHandles = mutableListOf<DisposableHandle>()
 
-    override val coroutineContext = Dispatchers.IO + Job()
+    override val coroutineContext: CoroutineContext
+        get() = Dispatchers.IO + job
 
     override fun onPrepareDialogBuilder(builder: AlertDialog.Builder) {
         builder.setTitle(jobTitle)
             .setMessage(R.string.settings_download_task_confirm)
             .setPositiveButton(android.R.string.ok) { _: DialogInterface, _: Int ->
-                mDialog = AlertDialog.Builder(context)
+                mTaskDialog = AlertDialog.Builder(context)
                     .setTitle(null)
                     .setView(R.layout.preference_dialog_task)
                     .setCancelable(false)
@@ -48,6 +55,37 @@ abstract class TaskPreference(
                 launchJob()
             }
             .setNegativeButton(android.R.string.cancel, null)
+    }
+
+    override fun onDetached() {
+        super.onDetached()
+        synchronized(completionHandles) {
+            completionHandles.forEach { it.dispose() }
+            completionHandles.clear()
+        }
+        job.cancelChildren()
+        dismissTaskDialog()
+    }
+
+    protected fun trackCompletion(target: Job, onComplete: (Throwable?) -> Unit) {
+        val ref = arrayOfNulls<DisposableHandle>(1)
+        val handle = target.invokeOnCompletion { cause ->
+            synchronized(completionHandles) {
+                ref[0]?.let(completionHandles::remove)
+            }
+            onComplete(cause)
+        }
+        synchronized(completionHandles) {
+            ref[0] = handle
+            if (!target.isCompleted) {
+                completionHandles.add(handle)
+            }
+        }
+    }
+
+    protected fun dismissTaskDialog() {
+        mTaskDialog?.dismiss()
+        mTaskDialog = null
     }
 
     abstract val jobTitle: String?

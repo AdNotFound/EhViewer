@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import rikka.core.res.resolveColor
 
 class FilterFragment : BaseFragment() {
+    private var mRecyclerView: RecyclerView? = null
     private var mViewTransition: ViewTransition? = null
     private var mAdapter: FilterAdapter = FilterAdapter()
     private var mFilterList: FilterList = FilterList()
@@ -85,6 +86,7 @@ class FilterFragment : BaseFragment() {
         val view = inflater.inflate(R.layout.activity_filter, container, false)
         val recyclerView: RecyclerView =
             ViewUtils.`$$`(view, R.id.recycler_view) as EasyRecyclerView
+        mRecyclerView = recyclerView
         val tip = ViewUtils.`$$`(view, R.id.tip) as TextView
         mViewTransition = ViewTransition(recyclerView, tip)
         val fab = view.findViewById<FloatingActionButton>(R.id.fab)
@@ -142,6 +144,8 @@ class FilterFragment : BaseFragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        mRecyclerView?.adapter = null
+        mRecyclerView = null
         mViewTransition = null
         requireActivity().removeMenuProvider(mMenuProvider)
     }

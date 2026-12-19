@@ -19,13 +19,15 @@ import com.hippo.util.launchIO
 import com.hippo.util.withUIContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import java.io.File
 
 object EhClient {
     internal fun enqueue(request: EhRequest, scope: CoroutineScope) {
         check(!request.isActive) // Abort if attempt to execute an active request
+        val callback: Callback<Any?>? = request.callback
         request.job = scope.launchIO {
-            val callback: Callback<Any?>? = request.callback
+            val currentJob = coroutineContext[Job]
             try {
                 val result: Any? = request.run {
                     if (args == null) {
@@ -41,6 +43,8 @@ object EhClient {
                 }
                 e.printStackTrace()
                 withUIContext { callback?.onFailure(e) }
+            } finally {
+                request.clearIfMatches(currentJob, callback)
             }
         }
     }

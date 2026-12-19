@@ -304,16 +304,11 @@ public final class FileUtils {
         }
 
         // Copy content
-        InputStream is = null;
-        OutputStream os = null;
-        try {
-            is = new FileInputStream(from);
-            os = new FileOutputStream(to);
+        try (InputStream is = new FileInputStream(from);
+             OutputStream os = new FileOutputStream(to)) {
             IOUtils.copy(is, os);
             ok = true;
         } catch (IOException e) {
-            IOUtils.closeQuietly(is);
-            IOUtils.closeQuietly(os);
             ok = false;
         }
 

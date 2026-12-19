@@ -86,11 +86,15 @@ class AdvancedFragment : BasePreferenceFragment() {
                     .setCancelable(false)
                     .setView(R.layout.preference_dialog_task)
                     .show()
+                activeProgressDialog = alertDialog
                 lifecycleScope.launchIO {
                     val success = EhDB.exportDB(requireActivity(), uri)
                     withUIContext {
                         if (alertDialog.isShowing) {
                             alertDialog.dismiss()
+                        }
+                        if (activeProgressDialog === alertDialog) {
+                            activeProgressDialog = null
                         }
                         showTip(
                             if (success) {
@@ -218,11 +222,15 @@ class AdvancedFragment : BasePreferenceFragment() {
                     .setCancelable(false)
                     .setView(R.layout.preference_dialog_task)
                     .show()
+                activeProgressDialog = alertDialog
                 lifecycleScope.launchIO {
                     val error = EhDB.importDB(requireActivity(), uri)
                     withUIContext {
                         if (alertDialog.isShowing) {
                             alertDialog.dismiss()
+                        }
+                        if (activeProgressDialog === alertDialog) {
+                            activeProgressDialog = null
                         }
                         if (null == error) {
                             showTip(
@@ -239,6 +247,7 @@ class AdvancedFragment : BasePreferenceFragment() {
             }
         }
     }
+    private var activeProgressDialog: AlertDialog? = null
     private var favTotal = 0
     private var favIndex = 0
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -450,6 +459,14 @@ class AdvancedFragment : BasePreferenceFragment() {
             return true
         }
         return false
+    }
+
+    override fun onDestroy() {
+        activeProgressDialog?.let {
+            if (it.isShowing) it.dismiss()
+        }
+        activeProgressDialog = null
+        super.onDestroy()
     }
 
     override val fragmentTitle: Int
