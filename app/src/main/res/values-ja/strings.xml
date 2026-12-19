@@ -308,6 +308,9 @@
     <string name="need_sign_in">ログインが必要です</string>
     <!-- Favorites Collection -->
     <string name="default_favorites_collection">デフォルトのお気に入りリスト</string>
+    <string name="favorites_sort_order">並び順</string>
+    <string name="favorites_sort_favorited">お気に入り登録順</string>
+    <string name="favorites_sort_published">公開日順</string>
     <string name="cloud_favorites">クラウドのお気に入り</string>
     <string name="let_me_select">手動で選択</string>
     <!-- Favorites Fab Action -->

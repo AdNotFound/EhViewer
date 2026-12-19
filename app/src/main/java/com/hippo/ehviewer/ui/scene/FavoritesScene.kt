@@ -138,6 +138,7 @@ class FavoritesScene :
     private var mDrawerQuickSearch = false
     private var mMyTagsCacheVersion = MyTagsCache.version
     private var mLastHighlightMyTags = Settings.highlightMyTags
+    private var mFavSortOrder: String? = null
     private var mPrevFavCat: Int? = null
     private var mPrevKeyword: String? = null
     private var mClient: EhClient? = null
@@ -386,18 +387,15 @@ class FavoritesScene :
         Settings.putRecentFavCat(mUrlBuilder!!.favCat)
     }
 
-    // Hide jump fab on local fav cat
+    // Hide jump fab and cloud sort action on local fav cat
     private fun updateJumpFab() {
+        val isCloudFav = mUrlBuilder != null && mUrlBuilder!!.favCat != FavListUrlBuilder.FAV_CAT_LOCAL
         if (mFabLayout != null && mUrlBuilder != null) {
-            mFabLayout!!.setSecondaryFabVisibilityAt(
-                1,
-                mUrlBuilder!!.favCat != FavListUrlBuilder.FAV_CAT_LOCAL,
-            )
-            mFabLayout!!.setSecondaryFabVisibilityAt(
-                2,
-                mUrlBuilder!!.favCat != FavListUrlBuilder.FAV_CAT_LOCAL,
-            )
+            mFabLayout!!.setSecondaryFabVisibilityAt(1, isCloudFav)
+            mFabLayout!!.setSecondaryFabVisibilityAt(2, isCloudFav)
         }
+        mDrawerToolbar?.menu?.findItem(R.id.action_favorites_sort)?.isVisible =
+            !mDrawerQuickSearch && isCloudFav
     }
 
     override fun onDestroyView() {
@@ -478,6 +476,11 @@ class FavoritesScene :
         }
         toolbar.setOnMenuItemClickListener { item: MenuItem ->
             when (item.itemId) {
+                R.id.action_favorites_sort -> {
+                    showFavoritesSortDialog()
+                    true
+                }
+
                 R.id.action_default_favorites_slot -> {
                     val items = arrayOfNulls<String>(12)
                     items[0] = getString(R.string.let_me_select)
@@ -567,6 +570,9 @@ class FavoritesScene :
         toolbar.inflateMenu(
             if (mDrawerQuickSearch) R.menu.drawer_gallery_list else R.menu.drawer_favorites,
         )
+        val isCloudFav = mUrlBuilder != null && mUrlBuilder!!.favCat != FavListUrlBuilder.FAV_CAT_LOCAL
+        toolbar.menu.findItem(R.id.action_favorites_sort)?.isVisible =
+            !mDrawerQuickSearch && isCloudFav
         if (mDrawerQuickSearch) {
             recyclerView.adapter = mQsDrawerAdapter
             mItemTouchHelper?.attachToRecyclerView(recyclerView)
@@ -580,6 +586,34 @@ class FavoritesScene :
     private fun updateDrawerEmptyState(animation: Boolean) {
         val showEmpty = mDrawerQuickSearch && mQuickSearchList.isEmpty()
         mDrawerViewTransition?.showView(if (showEmpty) 1 else 0, animation)
+    }
+
+    private fun showFavoritesSortDialog() {
+        val context = context ?: return
+        val urlBuilder = mUrlBuilder ?: return
+        val helper = mHelper ?: return
+        if (urlBuilder.favCat == FavListUrlBuilder.FAV_CAT_LOCAL) return
+        val labels = arrayOf(
+            getString(R.string.favorites_sort_favorited),
+            getString(R.string.favorites_sort_published),
+        )
+        val values = arrayOf(
+            FavListUrlBuilder.INLINE_SET_FAVORITED,
+            FavListUrlBuilder.INLINE_SET_PUBLISHED,
+        )
+        val checkedItem = values.indexOf(mFavSortOrder)
+        AlertDialog.Builder(context)
+            .setTitle(R.string.favorites_sort_order)
+            .setSingleChoiceItems(labels, checkedItem) { dialog: DialogInterface, which: Int ->
+                dialog.dismiss()
+                val selected = values[which]
+                mFavSortOrder = selected
+                urlBuilder.inlineSet = selected
+                closeDrawer(GravityCompat.END)
+                helper.refresh()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showFavoritesAddQuickSearchDialog() {
@@ -1036,6 +1070,9 @@ class FavoritesScene :
             return
         }
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
+            if (result.sortOrder != null) {
+                mFavSortOrder = result.sortOrder
+            }
             if (mFavCatArray != null) {
                 System.arraycopy(result.catArray, 0, mFavCatArray!!, 0, 10)
             }
@@ -1380,6 +1417,7 @@ class FavoritesScene :
                 mUrlBuilder!!.setIndex(index, isNext)
                 mUrlBuilder!!.jumpTo = jumpTo
                 val url = mUrlBuilder!!.build()
+                mUrlBuilder!!.inlineSet = null
                 val request = EhRequest()
                 request.setMethod(EhClient.METHOD_GET_FAVORITES)
                 request.setCallback(
