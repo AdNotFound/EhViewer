@@ -73,6 +73,29 @@ object AdBlockManager {
         return mutationVersion.get()
     }
 
+    internal fun isLockableSoftwareConfig(bitmap: Bitmap): Boolean =
+        bitmap.config == Bitmap.Config.ARGB_8888 || bitmap.config == Bitmap.Config.RGB_565
+
+    internal inline fun <T> withLockableSoftwareBitmap(bitmap: Bitmap, block: (Bitmap) -> T): T? {
+        if (bitmap.isRecycled) return null
+        if (isLockableSoftwareConfig(bitmap)) return block(bitmap)
+        val copy = try {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return try {
+            block(copy)
+        } finally {
+            if (!copy.isRecycled) {
+                copy.recycle()
+            }
+        }
+    }
+
+    fun computeDHash(bitmap: Bitmap): Long =
+        withLockableSoftwareBitmap(bitmap) { getDHash(it) } ?: 0L
+
     fun classifyBitmap(
         bitmap: Bitmap,
         scanQr: Boolean = true,
@@ -85,69 +108,71 @@ object AdBlockManager {
         if (!scanQr && !needHashCheck) {
             return AdClassification()
         }
-        val diagEnabled = DevDiagnostics.isEnabled()
-        var hashNs = 0L
-        var qrNs = 0L
-        var hash = if (needHashCheck) {
-            if (diagEnabled) {
-                val t0 = System.nanoTime()
-                val h = getDHash(bitmap)
-                hashNs += System.nanoTime() - t0
-                h
+        return withLockableSoftwareBitmap(bitmap) { softwareBitmap ->
+            val diagEnabled = DevDiagnostics.isEnabled()
+            var hashNs = 0L
+            var qrNs = 0L
+            var hash = if (needHashCheck) {
+                if (diagEnabled) {
+                    val t0 = System.nanoTime()
+                    val h = getDHash(softwareBitmap)
+                    hashNs += System.nanoTime() - t0
+                    h
+                } else {
+                    getDHash(softwareBitmap)
+                }
             } else {
-                getDHash(bitmap)
+                0L
             }
-        } else {
-            0L
-        }
-        val blockedByHash = hash != 0L && isBlocked(hash)
-        val hasQr = if (scanQr && !blockedByHash) {
-            if (diagEnabled) {
-                val t0 = System.nanoTime()
-                val q = hasQrCode(bitmap)
-                qrNs += System.nanoTime() - t0
-                q
+            val blockedByHash = hash != 0L && isBlocked(hash)
+            val hasQr = if (scanQr && !blockedByHash) {
+                if (diagEnabled) {
+                    val t0 = System.nanoTime()
+                    val q = hasQrCode(softwareBitmap)
+                    qrNs += System.nanoTime() - t0
+                    q
+                } else {
+                    hasQrCode(softwareBitmap)
+                }
             } else {
-                hasQrCode(bitmap)
+                false
             }
-        } else {
-            false
-        }
-        if (hasQr && hash == 0L) {
+            if (hasQr && hash == 0L) {
+                if (diagEnabled) {
+                    val t0 = System.nanoTime()
+                    hash = getDHash(softwareBitmap)
+                    hashNs += System.nanoTime() - t0
+                } else {
+                    hash = getDHash(softwareBitmap)
+                }
+            }
             if (diagEnabled) {
-                val t0 = System.nanoTime()
-                hash = getDHash(bitmap)
-                hashNs += System.nanoTime() - t0
-            } else {
-                hash = getDHash(bitmap)
+                val outcome = when {
+                    blockedByHash -> DevDiagnostics.AdOutcome.DHASH
+                    hasQr -> DevDiagnostics.AdOutcome.QR
+                    else -> DevDiagnostics.AdOutcome.CLEAN
+                }
+                DevDiagnostics.recordAdScan(
+                    gid = gid,
+                    pageIndex = pageIndex,
+                    stage = stage,
+                    qrMs = qrNs / 1_000_000f,
+                    hashMs = hashNs / 1_000_000f,
+                    dHash = hash,
+                    outcome = outcome,
+                    width = softwareBitmap.width,
+                    height = softwareBitmap.height,
+                )
             }
-        }
-        if (diagEnabled) {
-            val outcome = when {
-                blockedByHash -> DevDiagnostics.AdOutcome.DHASH
-                hasQr -> DevDiagnostics.AdOutcome.QR
-                else -> DevDiagnostics.AdOutcome.CLEAN
+            if (persistQrHash && hasQr && hash != 0L) {
+                addHash(hash)
             }
-            DevDiagnostics.recordAdScan(
-                gid = gid,
-                pageIndex = pageIndex,
-                stage = stage,
-                qrMs = qrNs / 1_000_000f,
-                hashMs = hashNs / 1_000_000f,
+            AdClassification(
                 dHash = hash,
-                outcome = outcome,
-                width = bitmap.width,
-                height = bitmap.height,
+                isBlockedByHash = blockedByHash,
+                hasQrCode = hasQr,
             )
-        }
-        if (persistQrHash && hasQr && hash != 0L) {
-            addHash(hash)
-        }
-        return AdClassification(
-            dHash = hash,
-            isBlockedByHash = blockedByHash,
-            hasQrCode = hasQr,
-        )
+        } ?: AdClassification()
     }
 
     fun clear() {

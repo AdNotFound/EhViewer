@@ -41,7 +41,6 @@ import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
-import com.hippo.ehviewer.jni.getDHash
 import com.hippo.image.AdDetectedException
 import com.hippo.image.Image
 import com.hippo.unifile.UniFile
@@ -179,7 +178,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             if (hash == 0L) {
                 val bitmap = (it.image as? BitmapImageWithExtraInfo)?.image?.bitmap
                     ?: (it.image as? BitmapImage)?.bitmap
-                hash = bitmap?.let { b -> getDHash(b) } ?: 0L
+                hash = bitmap?.let { b -> AdBlockManager.computeDHash(b) } ?: 0L
             }
             val hashAdded = hash != 0L && AdBlockManager.addHash(hash)
             recordBlockedPageState(index, blocked = true)
@@ -246,7 +245,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 try {
                     val bitmap = (it.image as? BitmapImageWithExtraInfo)?.image?.bitmap
                         ?: (it.image as? BitmapImage)?.bitmap
-                    val hash = bitmap?.let { b -> getDHash(b) } ?: 0L
+                    val hash = bitmap?.let { b -> AdBlockManager.computeDHash(b) } ?: 0L
                     if (hash != 0L) {
                         AdBlockManager.unblock(hash)
                     }

@@ -433,47 +433,49 @@ object ThumbnailAdScanner {
                 return@withContext null
             }
 
-        if (originalBitmap.isRecycled) {
-            convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
-            return@withContext null
-        }
-
-        val canClip = canClip(preview, originalBitmap.width, originalBitmap.height)
-        // Never classify an entire sprite when the requested slice is invalid.
-        if (preview.hasClipAspect() && !canClip) {
-            convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
-            return@withContext null
-        }
-        val targetBitmap = if (canClip) {
-            Bitmap.createBitmap(
-                originalBitmap,
-                preview.offsetX,
-                preview.offsetY,
-                preview.clipWidth,
-                preview.clipHeight,
-            )
-        } else {
-            originalBitmap
-        }
-
         try {
-            val classification = AdBlockManager.classifyBitmap(
-                bitmap = targetBitmap,
-                scanQr = true,
-                persistQrHash = true,
-                gid = gid,
-                pageIndex = preview.position,
-                stage = "thumb",
-            )
-            Log.d(
-                "AdBlockDebug",
-                "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip, hash=${classification.dHash}, isHashBlocked=${classification.isBlockedByHash}, hasQr=${classification.hasQrCode}",
-            )
-            classification.isAd
-        } finally {
-            if (targetBitmap !== originalBitmap && !targetBitmap.isRecycled) {
-                targetBitmap.recycle()
+            if (originalBitmap.isRecycled) return@withContext null
+
+            val canClip = canClip(preview, originalBitmap.width, originalBitmap.height)
+            // Never classify an entire sprite when the requested slice is invalid.
+            if (preview.hasClipAspect() && !canClip) return@withContext null
+
+            // MergeInterceptor deduplicates preview requests by memoryCacheKey alone (ignoring allowHardware(false)),
+            // so originalBitmap may be HARDWARE or another non-8888/565 config that JNI cannot lock and API 26-28
+            // Bitmap.createBitmap cannot clip. Copy before clipping; return null on failure to avoid marking clean.
+            AdBlockManager.withLockableSoftwareBitmap(originalBitmap) { softwareSource ->
+                val targetBitmap = if (canClip) {
+                    Bitmap.createBitmap(
+                        softwareSource,
+                        preview.offsetX,
+                        preview.offsetY,
+                        preview.clipWidth,
+                        preview.clipHeight,
+                    )
+                } else {
+                    softwareSource
+                }
+                try {
+                    val classification = AdBlockManager.classifyBitmap(
+                        bitmap = targetBitmap,
+                        scanQr = true,
+                        persistQrHash = true,
+                        gid = gid,
+                        pageIndex = preview.position,
+                        stage = "thumb",
+                    )
+                    Log.d(
+                        "AdBlockDebug",
+                        "scanPreview page ${preview.position}: size=${targetBitmap.width}x${targetBitmap.height}, canClip=$canClip, hash=${classification.dHash}, isHashBlocked=${classification.isBlockedByHash}, hasQr=${classification.hasQrCode}",
+                    )
+                    classification.isAd
+                } finally {
+                    if (targetBitmap !== softwareSource && !targetBitmap.isRecycled) {
+                        targetBitmap.recycle()
+                    }
+                }
             }
+        } finally {
             convertedBitmap?.takeIf { !it.isRecycled }?.recycle()
         }
     }
