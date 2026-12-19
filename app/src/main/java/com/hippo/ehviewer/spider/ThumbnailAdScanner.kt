@@ -329,10 +329,11 @@ object ThumbnailAdScanner {
 
         val hitsSnapshot = synchronized(hitLock) { detectedHits.toSet() }
         if (hitsSnapshot.isNotEmpty()) {
-            val finalBypassed = AdPageStateStore.loadBypassedPages(gid) + bypassPages
+            val finalState = AdPageStateStore.loadSnapshot(gid)
+            val finalBypassed = finalState.bypassedPages + bypassPages
             val pagesToBlock = resolveTailPagesToBlock(
                 hitIndices = hitsSnapshot,
-                existingBlocked = initialBlocked,
+                existingBlocked = initialBlocked + finalState.blockedPages,
                 totalPages = totalPages,
                 bypassedPages = finalBypassed,
             )
