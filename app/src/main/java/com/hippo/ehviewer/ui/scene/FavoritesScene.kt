@@ -549,12 +549,7 @@ class FavoritesScene :
         mQuickSearchJob?.cancel()
         mQuickSearchJob = lifecycleScope.launch {
             QuickSearchStore.items.collect { list ->
-                val sameOrder = mQuickSearchList.size == list.size &&
-                    mQuickSearchList.indices.all {
-                        mQuickSearchList[it].id == list[it].id &&
-                            mQuickSearchList[it].name == list[it].name
-                    }
-                if (!sameOrder) {
+                if (mQuickSearchList != list) {
                     mQuickSearchList = list.toMutableList()
                     if (mDrawerQuickSearch) {
                         mQsDrawerAdapter?.notifyDataSetChanged()
@@ -642,12 +637,13 @@ class FavoritesScene :
             context = context,
             quickSearchList = mQuickSearchList,
             initialName = keyword ?: "",
+            initialKeyword = keyword,
             nextSuffix = next,
             showSaveProgress = supportsProgress,
-            createQuickSearch = { name ->
+            createQuickSearch = { name, editedKeyword ->
                 QuickSearch().apply {
                     this.name = name
-                    this.keyword = keyword ?: name.substringBefore("@")
+                    this.keyword = editedKeyword ?: name.substringBefore("@")
                 }
             },
         )
@@ -1502,13 +1498,22 @@ class FavoritesScene :
                 val popupMenu = PopupMenu(requireContext(), holder.option)
                 popupMenu.inflate(R.menu.quicksearch_option)
                 popupMenu.setOnMenuItemClickListener { item ->
-                    if (item.itemId == R.id.menu_qs_remove) {
-                        QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
-                            QuickSearchStore.delete(quickSearch)
+                    when (item.itemId) {
+                        R.id.menu_qs_edit -> {
+                            QuickSearchDrawerHelper.showEditDialog(
+                                requireContext(),
+                                mQuickSearchList,
+                                quickSearch,
+                            )
+                            true
                         }
-                        true
-                    } else {
-                        false
+                        R.id.menu_qs_remove -> {
+                            QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
+                                QuickSearchStore.delete(quickSearch)
+                            }
+                            true
+                        }
+                        else -> false
                     }
                 }
                 popupMenu.show()

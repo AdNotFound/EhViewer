@@ -132,6 +132,11 @@ object EhDB {
         quickSearch.id = dao.insert(quickSearch)
     }
 
+    fun updateQuickSearch(quickSearch: QuickSearch) = accessDb {
+        val dao = db.quickSearchDao()
+        dao.update(quickSearch)
+    }
+
     fun importQuickSearch(quickSearchList: List<QuickSearch?>) = accessDb {
         val dao = db.quickSearchDao()
         for (quickSearch in quickSearchList) {

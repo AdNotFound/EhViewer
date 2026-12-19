@@ -130,6 +130,10 @@
     <string name="readme">README</string>
     <string name="add_quick_search_tip">ギャラリー検索結果の設定などはクイック検索として保存されます。検索の設定などを保存するには、まず検索を実行してください。</string>
     <string name="add_quick_search_dialog_title">クイック検索を追加</string>
+    <string name="edit_quick_search">編集</string>
+    <string name="edit_quick_search_dialog_title">クイック検索を編集</string>
+    <string name="quick_search_name_hint">名前</string>
+    <string name="quick_search_keyword_hint">キーワードまたはタグ</string>
     <string name="save_progress">進捗を保存</string>
     <string name="name_is_empty">タイトルが空欄です</string>
     <string name="duplicate_name">この名前は既に使用されています。</string>

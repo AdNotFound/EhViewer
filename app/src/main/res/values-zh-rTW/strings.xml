@@ -135,6 +135,10 @@
     <string name="readme">ReadMe</string>
     <string name="add_quick_search_tip">圖庫列表的狀態將被儲存為快速搜尋。如果你想儲存搜尋面板的狀態，請先進行搜尋。</string>
     <string name="add_quick_search_dialog_title">新增快速搜尋</string>
+    <string name="edit_quick_search">編輯</string>
+    <string name="edit_quick_search_dialog_title">編輯快速搜尋</string>
+    <string name="quick_search_name_hint">名稱</string>
+    <string name="quick_search_keyword_hint">關鍵字或標籤</string>
     <string name="save_progress">同時儲存閱讀進度</string>
     <string name="name_is_empty">名稱是空的</string>
     <string name="duplicate_name">已經由重複的名稱了</string>

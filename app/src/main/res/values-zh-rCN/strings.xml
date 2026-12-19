@@ -144,6 +144,10 @@
     <string name="readme">读我</string>
     <string name="add_quick_search_tip">画廊列表的状态将被保存为快速搜索。如果您希望保存搜索面板的状态，请先执行搜索。</string>
     <string name="add_quick_search_dialog_title">添加快速搜索</string>
+    <string name="edit_quick_search">编辑</string>
+    <string name="edit_quick_search_dialog_title">编辑快速搜索</string>
+    <string name="quick_search_name_hint">名称</string>
+    <string name="quick_search_keyword_hint">关键词或标签</string>
     <string name="save_progress">同时保存阅读进度</string>
     <string name="name_is_empty">名称为空</string>
     <string name="duplicate_name">已存在相同名称</string>

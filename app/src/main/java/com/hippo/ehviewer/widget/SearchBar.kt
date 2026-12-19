@@ -226,57 +226,13 @@ class SearchBar @JvmOverloads constructor(
         searchDatabase.getSuggestions(text, MAX_TYPING_HISTORY_SUGGESTIONS).forEach {
             emit(KeywordSuggestion(it))
         }
-        EhTagDatabase.takeIf { it.isInitialized() }?.run {
-            if (activeToken.rawToken.isNotEmpty()) {
-                val translate = Settings.showTagTranslations && isTranslatable(context)
-                var replaceStart = activeToken.start
-                var (operatorPrefix, bareToken) = SearchSyntaxHelper.splitTagSearchPrefix(activeToken.rawToken)
-                var results: List<TagSuggestionResult> = emptyList()
-
-                val unclosedNsToken = SearchSyntaxHelper.extractUnclosedNamespaceToken(text)
-                if (unclosedNsToken != null) {
-                    val (nsOp, nsBare) = SearchSyntaxHelper.splitTagSearchPrefix(unclosedNsToken.rawToken)
-                    if (nsBare.isNotEmpty() && !SearchSyntaxHelper.isNonTagQualifierToken(nsBare)) {
-                        val nsHits = suggestTags(nsBare, translate, MAX_TAG_SUGGESTIONS, contiguousOnly = true)
-                        if (nsHits.isNotEmpty()) {
-                            replaceStart = unclosedNsToken.start
-                            operatorPrefix = nsOp
-                            results = nsHits
-                        }
-                    }
-                }
-
-                if (results.isEmpty()) {
-                    val phraseMatch = findPhraseTagSuggestions(text, translate)
-                    if (phraseMatch != null) {
-                        replaceStart = phraseMatch.first
-                        operatorPrefix = phraseMatch.second
-                        results = phraseMatch.third
-                    } else if (bareToken.isNotEmpty() && !SearchSyntaxHelper.isNonTagQualifierToken(bareToken)) {
-                        results = suggestTags(bareToken, translate, MAX_TAG_SUGGESTIONS)
-                    }
-                }
-
-                results.forEach { result ->
-                    emit(TagSuggestion(result, operatorPrefix, translate, replaceStart))
-                }
+        if (EhTagDatabase.isInitialized()) {
+            val translate = Settings.showTagTranslations && EhTagDatabase.isTranslatable(context)
+            val match = SearchSyntaxHelper.queryTagSuggestions(text, translate, MAX_TAG_SUGGESTIONS)
+            match?.results?.forEach { result ->
+                emit(TagSuggestion(result, match.operatorPrefix, translate, match.replaceStart))
             }
         }
-    }
-
-    private fun EhTagDatabase.findPhraseTagSuggestions(
-        text: String,
-        translate: Boolean,
-    ): Triple<Int, String, List<TagSuggestionResult>>? {
-        for (candidate in SearchSyntaxHelper.extractTrailingPhraseCandidates(text)) {
-            val (op, bare) = SearchSyntaxHelper.splitTagSearchPrefix(candidate.rawToken)
-            if (bare.isEmpty() || SearchSyntaxHelper.isNonTagQualifierToken(bare)) continue
-            val hits = suggestTags(bare, translate, MAX_TAG_SUGGESTIONS, contiguousOnly = true)
-            if (hits.any { !it.isNamespace }) {
-                return Triple(candidate.start, op, hits)
-            }
-        }
-        return null
     }
 
     fun setSyntaxMode(mode: SearchSyntaxMode) {
@@ -822,7 +778,7 @@ class SearchBar @JvmOverloads constructor(
                 else -> "$operatorPrefix${result.fullKeyword}"
             }
         } else {
-            val opLabel = formatOperatorLabel(operatorPrefix)
+            val opLabel = SearchSyntaxHelper.formatOperatorLabel(context, operatorPrefix)
             when {
                 result.isNamespace -> context.getString(R.string.search_syntax_namespace_desc, result.fullKeyword)
                 result.translation != null -> {
@@ -842,20 +798,6 @@ class SearchBar @JvmOverloads constructor(
             mEditText.setText(newKeywords)
             mEditText.setSelection(newKeywords.length)
         }
-    }
-
-    private fun formatOperatorLabel(operatorPrefix: String): String? {
-        if (operatorPrefix.isEmpty()) return null
-        val parts = mutableListOf<String>()
-        if (operatorPrefix.startsWith("-")) {
-            parts.add(context.getString(R.string.search_syntax_op_exclude))
-        } else if (operatorPrefix.startsWith("~")) {
-            parts.add(context.getString(R.string.search_syntax_op_or))
-        }
-        if (operatorPrefix.endsWith("weak:", ignoreCase = true)) {
-            parts.add(context.getString(R.string.search_syntax_op_weak))
-        }
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
     inner class KeywordSuggestion(

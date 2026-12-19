@@ -53,6 +53,27 @@ object QuickSearchStore {
         }
     }
 
+    fun update(quickSearch: QuickSearch) {
+        val updated = quickSearch.copy()
+        _items.update { current ->
+            current.map { item ->
+                if (updated.id != null && item.id == updated.id) {
+                    updated
+                } else {
+                    item
+                }
+            }
+        }
+        queue.enqueue("update") {
+            runCatching {
+                EhDB.updateQuickSearch(updated)
+            }.onFailure { error ->
+                runCatching { _items.value = EhDB.allQuickSearch }
+                throw error
+            }
+        }
+    }
+
     fun delete(quickSearch: QuickSearch) {
         _items.update { current ->
             current.filterNot { item ->
