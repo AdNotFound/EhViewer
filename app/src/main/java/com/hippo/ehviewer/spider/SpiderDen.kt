@@ -47,7 +47,7 @@ import com.hippo.ehviewer.EhApplication.Companion.imageCache as sCache
 class SpiderDen(private val mGalleryInfo: GalleryInfo) {
     private val fileHashRegex = Regex("/h/([0-9a-f]{40})")
     private val mGid = mGalleryInfo.gid
-    private val downloadDirIndex = DownloadDirIndex()
+    private val downloadDirIndex = DownloadDirIndex(mGalleryInfo.gid)
 
     @Volatile
     var downloadDir: UniFile? = null
@@ -346,7 +346,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
      * SAF Binder IPC on `TreeDocumentFile`). External deletions are handled on read/delete
      * failure paths by evicting the stale entry only when `!file.exists()`.
      */
-    private class DownloadDirIndex {
+    private class DownloadDirIndex(private val gid: Long) {
         private sealed class PendingMutation {
             class Put(val entry: IndexedFile) : PendingMutation()
             class Remove(val expected: UniFile?) : PendingMutation()
@@ -368,6 +368,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                 pendingDir = null
                 pendingMutations.clear()
             }
+            LocalGalleryPreviews.invalidate(gid)
         }
 
         fun find(dir: UniFile, index: Int): IndexedFile? {
@@ -395,6 +396,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                     pendingMutations[index] = PendingMutation.Put(entry)
                 }
             }
+            LocalGalleryPreviews.invalidate(gid)
         }
 
         fun remove(dir: UniFile, index: Int, expected: UniFile? = null) {
@@ -419,6 +421,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                     }
                 }
             }
+            LocalGalleryPreviews.invalidate(gid)
         }
 
         private fun getOrBuild(dir: UniFile): DirIndexSnapshot? {
@@ -494,8 +497,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             return if (lower >= 0) lower * 2 + 1 else -1
         }
 
-        private fun parseIndexedFile(file: UniFile): ParsedIndexedFile? {
-            val filename = extractFilename(file) ?: return null
+        internal fun parsePageIndex(filename: String): Pair<Int, Int>? {
             val dot = filename.indexOf('.')
             if (dot < 8) return null
             if (dot > 8 && filename[0] == '0') return null
@@ -507,12 +509,18 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                 if (pageNumber > Int.MAX_VALUE) return null
             }
             if (pageNumber <= 0L) return null
-            val extWithDot = filename.substring(dot)
-            val rank = extensionRank(extWithDot)
+            val rank = extensionRank(filename.substring(dot))
             if (rank < 0) return null
+            return (pageNumber - 1L).toInt() to rank
+        }
+
+        private fun parseIndexedFile(file: UniFile): ParsedIndexedFile? {
+            val filename = extractFilename(file) ?: return null
+            val (index, rank) = parsePageIndex(filename) ?: return null
+            val dot = filename.indexOf('.')
             return ParsedIndexedFile(
-                index = (pageNumber - 1L).toInt(),
-                entry = IndexedFile(file, extWithDot.substring(1), rank),
+                index = index,
+                entry = IndexedFile(file, filename.substring(dot + 1), rank),
             )
         }
 

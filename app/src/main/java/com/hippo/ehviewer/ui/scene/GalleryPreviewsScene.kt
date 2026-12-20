@@ -27,6 +27,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import com.hippo.easyrecyclerview.EasyRecyclerView
 import com.hippo.easyrecyclerview.MarginItemDecoration
@@ -40,6 +41,7 @@ import com.hippo.ehviewer.client.data.BaseGalleryInfo
 import com.hippo.ehviewer.client.data.GalleryDetail
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
+import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.client.data.PreviewSet
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
@@ -53,6 +55,7 @@ import com.hippo.widget.recyclerview.AutoGridLayoutManager
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ViewUtils
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 class GalleryPreviewsScene : ToolbarScene() {
     private var mGalleryInfo: GalleryInfo? = null
@@ -61,6 +64,7 @@ class GalleryPreviewsScene : ToolbarScene() {
     private var mHelper: GalleryPreviewHelper? = null
     private var mHasFirstRefresh = false
     private var mScrollTo = 0
+    private var mLastRequestedPage = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -280,6 +284,24 @@ class GalleryPreviewsScene : ToolbarScene() {
     }
 
     private fun onGetPreviewSetFailure(e: Exception, taskId: Int) {
+        val info = mGalleryInfo
+        val page = mLastRequestedPage
+        if (info != null && mHelper != null && mHelper!!.isCurrentTask(taskId)) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val local = LocalGalleryPreviews.loadPage(info.gid, page = page)
+                if (mHelper?.isCurrentTask(taskId) != true) return@launch
+                if (local != null) {
+                    mHelper!!.onGetPageData(taskId, local.totalPages, 0, null, null, local.previews)
+                    if (mScrollTo != 0 && mScrollTo < local.previews.size) {
+                        mHelper!!.scrollTo(mScrollTo)
+                        mScrollTo = 0
+                    }
+                } else {
+                    mHelper!!.onGetException(taskId, e)
+                }
+            }
+            return
+        }
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
             mHelper!!.onGetException(taskId, e)
         }
@@ -351,6 +373,7 @@ class GalleryPreviewsScene : ToolbarScene() {
                 onGetException(taskId, EhException(getString(R.string.error_cannot_find_gallery)))
                 return
             }
+            mLastRequestedPage = page
             val url =
                 EhUrl.getGalleryDetailUrl(mGalleryInfo!!.gid, mGalleryInfo!!.token, page, false)
             val request = EhRequest()

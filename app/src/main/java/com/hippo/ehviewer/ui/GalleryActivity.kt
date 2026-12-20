@@ -97,6 +97,7 @@ import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryDetail
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
+import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
@@ -736,22 +737,11 @@ class GalleryActivity :
         }
         // Adapt each HUD widget's foreground to whatever is rendered directly
         // underneath it, sampled live from the GL surface on the render thread.
-        val initialShadow = if (night) HUD_SHADOW_ON_DARK else HUD_SHADOW_ON_LIGHT
-        val hudDensity = resources.displayMetrics.density
-        val initialRadius = HUD_SHADOW_RADIUS_DP * hudDensity
-        val initialIconPad = maxOf(1f, HUD_ICON_SHADOW_PAD_DP * hudDensity)
-        (mClock as? TextView)?.setShadowLayer(initialRadius, 0f, 0f, initialShadow)
-        mProgress?.setShadowLayer(initialRadius, 0f, 0f, initialShadow)
-        (mBattery as? BatteryView)?.setHudShadow(initialRadius, initialIconPad, initialShadow)
-
         val hudLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateHudSampleRegions()
         }
         galleryHeader.addOnLayoutChangeListener(hudLayoutListener)
         mGLRootView?.addOnLayoutChangeListener(hudLayoutListener)
-        mClock?.addOnLayoutChangeListener(hudLayoutListener)
-        mProgress?.addOnLayoutChangeListener(hudLayoutListener)
-        mBattery?.addOnLayoutChangeListener(hudLayoutListener)
         mReaderSidebarContainer?.let { container ->
             val basePaddingLeft = container.paddingLeft
             val basePaddingRight = container.paddingRight
@@ -1160,53 +1150,55 @@ class GalleryActivity :
         if (view == null || !view.isVisible || view.width <= 0 || view.height <= 0) {
             return null
         }
+        val top = view.top + offsetY
+        val bottom = view.bottom + offsetY
+        val height = bottom - top
+        val bandTop: Int
+        val bandBottom: Int
+        if (height > HUD_SAMPLE_BAND_MAX_HEIGHT) {
+            val center = (top + bottom) / 2
+            bandTop = center - HUD_SAMPLE_BAND_MAX_HEIGHT / 2
+            bandBottom = bandTop + HUD_SAMPLE_BAND_MAX_HEIGHT
+        } else {
+            bandTop = top
+            bandBottom = bottom
+        }
         return Rect(
             view.left + offsetX,
-            view.top + offsetY,
+            bandTop,
             view.right + offsetX,
-            view.bottom + offsetY,
+            bandBottom,
         )
     }
 
     /**
-     * Applies the HUD foreground and a subtle contrasting halo for a light or
-     * dark strip underneath each header widget, as reported by the render
-     * thread's live sampling of the rendered pixels (see
-     * GLRootView.setTopStripLightListener).
+     * Applies the HUD foreground for a light or dark strip underneath each
+     * header widget, as reported by the render thread's live sampling of
+     * the rendered pixels (see GLRootView.setTopStripLightListener): dark
+     * foreground over light content, white over dark content, like the
+     * system status bar adapting to the wallpaper. Nothing is drawn
+     * behind the text.
      */
     private fun applyPendingHudColors() {
         if (isFinishing || isDestroyed) return
         val lights = mPendingHudLights ?: return
-        val density = resources.displayMetrics.density
-        val radius = HUD_SHADOW_RADIUS_DP * density
-        val iconPad = maxOf(1f, HUD_ICON_SHADOW_PAD_DP * density)
-        applyHudSlotColor(HUD_SLOT_CLOCK, lights.getOrNull(HUD_SLOT_CLOCK)) { fg, shadow ->
-            (mClock as? TextView)?.apply {
-                setTextColor(fg)
-                setShadowLayer(radius, 0f, 0f, shadow)
-            }
+        applyHudSlotColor(HUD_SLOT_CLOCK, lights.getOrNull(HUD_SLOT_CLOCK)) {
+            (mClock as? TextView)?.setTextColor(it)
         }
-        applyHudSlotColor(HUD_SLOT_PROGRESS, lights.getOrNull(HUD_SLOT_PROGRESS)) { fg, shadow ->
-            mProgress?.apply {
-                setTextColor(fg)
-                setShadowLayer(radius, 0f, 0f, shadow)
-            }
+        applyHudSlotColor(HUD_SLOT_PROGRESS, lights.getOrNull(HUD_SLOT_PROGRESS)) {
+            mProgress?.setTextColor(it)
         }
-        applyHudSlotColor(HUD_SLOT_BATTERY, lights.getOrNull(HUD_SLOT_BATTERY)) { fg, shadow ->
-            (mBattery as? BatteryView)?.apply {
-                setColor(fg)
-                setHudShadow(radius, iconPad, shadow)
-            }
+        applyHudSlotColor(HUD_SLOT_BATTERY, lights.getOrNull(HUD_SLOT_BATTERY)) {
+            (mBattery as? BatteryView)?.setColor(it)
         }
     }
 
-    private inline fun applyHudSlotColor(slot: Int, light: Boolean?, apply: (Int, Int) -> Unit) {
+    private inline fun applyHudSlotColor(slot: Int, light: Boolean?, apply: (Int) -> Unit) {
         light ?: return
         val color = if (light) HUD_COLOR_ON_LIGHT else HUD_COLOR_ON_DARK
-        val shadow = if (light) HUD_SHADOW_ON_LIGHT else HUD_SHADOW_ON_DARK
         if (color != mHudColors[slot]) {
             mHudColors[slot] = color
-            apply(color, shadow)
+            apply(color)
         }
     }
 
@@ -1545,6 +1537,26 @@ class GalleryActivity :
                 saveReaderPreviewCache(galleryInfo.gid, token, snapshot)
             }.onFailure {
                 it.printStackTrace()
+                val local = LocalGalleryPreviews.loadPage(
+                    gid = galleryInfo.gid,
+                    page = 0,
+                    pageSize = snapshotSize.coerceAtLeast(1),
+                )
+                if (local != null) {
+                    withUIContext {
+                        currentCoroutineContext().ensureActive()
+                        var localChanged = false
+                        local.previews.forEach { preview ->
+                            if (preview.position !in mReaderSidebarPreviewMap) {
+                                mReaderSidebarPreviewMap[preview.position] = preview
+                                localChanged = true
+                            }
+                        }
+                        if (localChanged) {
+                            updateReaderSidebarData()
+                        }
+                    }
+                }
             }
         }
     }
@@ -2899,12 +2911,9 @@ class GalleryActivity :
         private const val HUD_SLOT_PROGRESS = 1
         private const val HUD_SLOT_BATTERY = 2
         private const val HUD_SLOT_COUNT = 3
+        private const val HUD_SAMPLE_BAND_MAX_HEIGHT = 12
         private val HUD_COLOR_ON_LIGHT = Color.rgb(66, 66, 66)
         private val HUD_COLOR_ON_DARK = Color.WHITE
-        private val HUD_SHADOW_ON_LIGHT = Color.argb(0xB3, 255, 255, 255)
-        private val HUD_SHADOW_ON_DARK = Color.argb(0x99, 0, 0, 0)
-        private const val HUD_SHADOW_RADIUS_DP = 2f
-        private const val HUD_ICON_SHADOW_PAD_DP = 0.75f
         private const val SIDEBAR_SCROLL_DEBOUNCE_MS = 80L
         const val ACTION_EH = "eh"
         const val KEY_ACTION = "action"
