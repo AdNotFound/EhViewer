@@ -282,14 +282,16 @@ abstract class StageActivity : EhActivity() {
         val transaction = fragmentManager.beginTransaction()
         // Animation
         if (currentScene != null) {
-            if (tranHelper == null ||
-                !tranHelper.onTransition(
+            if (tranHelper != null &&
+                tranHelper.onTransition(
                     this,
                     transaction,
                     currentScene,
                     newScene,
                 )
             ) {
+                transaction.setReorderingAllowed(true)
+            } else {
                 // Clear shared item
                 currentScene.sharedElementEnterTransition = null
                 currentScene.sharedElementReturnTransition = null
@@ -451,14 +453,16 @@ abstract class StageActivity : EhActivity() {
         }
         val transaction = fragmentManager.beginTransaction()
         if (next != null) {
-            if (transitionHelper == null ||
-                !transitionHelper.onTransition(
+            if (transitionHelper != null &&
+                transitionHelper.onTransition(
                     this,
                     transaction,
                     scene,
                     next,
                 )
             ) {
+                transaction.setReorderingAllowed(true)
+            } else {
                 // Clear shared item
                 scene.sharedElementEnterTransition = null
                 scene.sharedElementReturnTransition = null

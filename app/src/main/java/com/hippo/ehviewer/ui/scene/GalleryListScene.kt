@@ -28,6 +28,7 @@ import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.TextUtils
 import android.text.style.ImageSpan
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -326,6 +327,33 @@ class GalleryListScene :
                     }
                 }
             }
+        }
+        if (Settings.developerMode) {
+            view?.postDelayed({ logAbnormalViewStateIfNeeded() }, 600L)
+        }
+    }
+
+    private fun logAbnormalViewStateIfNeeded() {
+        if (!isAdded || !isResumed) return
+        val root = view ?: return
+        val rv = mRecyclerView
+        val parent = root.parent as? ViewGroup
+        val rvSuppressed = rv?.isLayoutSuppressed == true
+        val parentSuppressed = parent != null && isAtLeastQ && parent.isLayoutSuppressed
+        val parentChildCount = parent?.childCount ?: -1
+        if (rvSuppressed ||
+            parentSuppressed ||
+            root.layerType != View.LAYER_TYPE_NONE ||
+            root.alpha < 0.99f ||
+            parentChildCount > 2
+        ) {
+            Log.w(
+                "GalleryListScene",
+                "Abnormal view state after resume: rvSuppressed=$rvSuppressed, " +
+                    "parentSuppressed=$parentSuppressed, layerType=${root.layerType}, " +
+                    "alpha=${root.alpha}, parentChildren=$parentChildCount, " +
+                    "translationY=${root.translationY}",
+            )
         }
     }
 
