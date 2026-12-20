@@ -131,6 +131,7 @@ import com.hippo.ehviewer.dao.Filter
 import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.spider.AdPageStateStore
+import com.hippo.ehviewer.spider.DownloadInfoMagics.encodeMagicRequest
 import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderInfo
 import com.hippo.ehviewer.spider.SpiderQueen
@@ -1147,7 +1148,12 @@ class GalleryDetailScene :
         }
         if (ACTION_GALLERY_INFO == mAction && mGalleryInfo != null) {
             val gi: GalleryInfo = mGalleryInfo!!
-            mThumb!!.load(getThumbKey(gi.gid), gi.thumbUrl!!, hardware = false)
+            val thumbRequest = encodeMagicRequest(gi)
+            if (thumbRequest.isNotEmpty()) {
+                mThumb!!.load(getThumbKey(gi.gid), thumbRequest, hardware = false)
+            } else {
+                mThumb!!.load(R.drawable.image_failed)
+            }
             mTitle!!.text = EhUtils.getSuitableTitle(gi)
             mUploader!!.text = gi.uploader
             mUploader!!.alpha = if (gi.disowned) .5f else 1f
@@ -1198,7 +1204,12 @@ class GalleryDetailScene :
         mComments?.visibility = if (basicInfoOnly || !Settings.showComments) View.GONE else View.VISIBLE
         mPreviews?.visibility = if (basicInfoOnly) View.GONE else View.VISIBLE
         val resources = resources
-        mThumb!!.load(getThumbKey(gd.gid), gd.thumbUrl!!, false, hardware = false)
+        val thumbRequest = encodeMagicRequest(gd)
+        if (thumbRequest.isNotEmpty()) {
+            mThumb!!.load(getThumbKey(gd.gid), thumbRequest, false, hardware = false)
+        } else {
+            mThumb!!.load(R.drawable.image_failed)
+        }
         mTitle!!.text = EhUtils.getSuitableTitle(gd)
         mUploader!!.text = gd.uploader
         mUploader!!.alpha = if (gd.disowned) .5f else 1f

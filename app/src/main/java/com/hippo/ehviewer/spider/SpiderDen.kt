@@ -472,7 +472,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
     }
 
     companion object {
-        private val COMPAT_IMAGE_EXTENSIONS = SUPPORT_IMAGE_EXTENSIONS + ".jpeg"
+        internal val COMPAT_IMAGE_EXTENSIONS = SUPPORT_IMAGE_EXTENSIONS + ".jpeg"
         private val GIF_IMAGE_EXTENSION = SUPPORT_IMAGE_EXTENSIONS[2]
 
         /**

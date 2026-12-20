@@ -62,4 +62,4 @@ val String.thumbUrl
         }
 
 val AbstractGalleryInfo.thumbUrl
-    get() = thumb?.thumbUrl
+    get() = thumb?.takeIf { it.isNotBlank() }?.thumbUrl
