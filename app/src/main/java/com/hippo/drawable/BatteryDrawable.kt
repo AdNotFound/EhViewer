@@ -27,6 +27,9 @@ import kotlin.math.sqrt
 
 class BatteryDrawable : Drawable() {
     private val mPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+    private val mShadowPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+        style = Paint.Style.FILL
+    }
     private val mTopRect: Rect
     private val mBottomRect: Rect
     private val mRightRect: Rect
@@ -34,6 +37,8 @@ class BatteryDrawable : Drawable() {
     private val mElectRect: Rect
     private var mColor = Color.WHITE
     private var mWarningColor = Color.RED
+    private var mShadowPad = 0f
+    private var mIsWarn = false
     private var mElect = -1
     private var mStart = 0
     private var mStop = 0
@@ -75,11 +80,23 @@ class BatteryDrawable : Drawable() {
      * |\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\|
      * |------------------------------|
      */
+    private fun drawOutsetRect(canvas: Canvas, rect: Rect, pad: Float, paint: Paint) {
+        canvas.drawRect(rect.left - pad, rect.top - pad, rect.right + pad, rect.bottom + pad, paint)
+    }
+
     override fun draw(canvas: Canvas) {
         if (mElect == -1) {
             return
         }
         mElectRect.right = MathUtils.lerp(mStart, mStop, mElect / 100.0f)
+        if (mShadowPad > 0f && Color.alpha(mShadowPaint.color) > 0) {
+            val pad = mShadowPad
+            drawOutsetRect(canvas, mTopRect, pad, mShadowPaint)
+            drawOutsetRect(canvas, mBottomRect, pad, mShadowPaint)
+            drawOutsetRect(canvas, mRightRect, pad, mShadowPaint)
+            drawOutsetRect(canvas, mHeadRect, pad, mShadowPaint)
+            drawOutsetRect(canvas, mElectRect, pad, mShadowPaint)
+        }
         canvas.drawRect(mTopRect, mPaint)
         canvas.drawRect(mBottomRect, mPaint)
         canvas.drawRect(mRightRect, mPaint)
@@ -90,12 +107,21 @@ class BatteryDrawable : Drawable() {
     private val isWarn: Boolean
         get() = mElect <= WARN_LIMIT
 
+    fun setShadow(padPx: Float, color: Int) {
+        if (mShadowPad == padPx && mShadowPaint.color == color) {
+            return
+        }
+        mShadowPad = padPx
+        mShadowPaint.color = color
+        invalidateSelf()
+    }
+
     fun setColor(color: Int) {
         if (mColor == color) {
             return
         }
         mColor = color
-        if (!isWarn) {
+        if (!mIsWarn) {
             mPaint.setColor(mColor)
             invalidateSelf()
         }
@@ -106,7 +132,7 @@ class BatteryDrawable : Drawable() {
             return
         }
         mWarningColor = color
-        if (isWarn) {
+        if (mIsWarn) {
             mPaint.setColor(mWarningColor)
             invalidateSelf()
         }
@@ -129,6 +155,7 @@ class BatteryDrawable : Drawable() {
     }
 
     private fun updatePaint(warn: Boolean = isWarn) {
+        mIsWarn = warn
         if (warn) {
             mPaint.setColor(mWarningColor)
         } else {

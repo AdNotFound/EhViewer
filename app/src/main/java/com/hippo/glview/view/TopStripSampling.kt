@@ -102,13 +102,15 @@ object TopStripSampling {
     ): Float? {
         if (union.isEmpty || clampedRegion.isEmpty) return null
         val unionWidth = union.width
+        val requiredBytes = unionWidth * union.height * 4
+        if (rgba.limit() < requiredBytes) return null
         val bufXStart = max(0, clampedRegion.left - union.left)
         val bufXEnd = min(unionWidth, clampedRegion.right - union.left)
         val bufYStart = max(0, union.bottom - clampedRegion.bottom)
         val bufYEnd = min(union.height, union.bottom - clampedRegion.top)
         if (bufXEnd <= bufXStart || bufYEnd <= bufYStart) return null
 
-        var sum = 0L
+        var sum = 0.0
         var count = 0
         var y = bufYStart
         while (y < bufYEnd) {
@@ -119,14 +121,14 @@ object TopStripSampling {
                 val r = rgba.get(i).toInt() and 0xff
                 val g = rgba.get(i + 1).toInt() and 0xff
                 val b = rgba.get(i + 2).toInt() and 0xff
-                sum += (0.2126f * r + 0.7152f * g + 0.0722f * b).toInt()
+                sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
                 count++
                 x += SAMPLE_STRIDE_X
             }
             y += SAMPLE_STRIDE_Y
         }
         if (count == 0) return null
-        return sum / count.toFloat() / 255f
+        return ((sum / count) / 255.0).toFloat()
     }
 
     /**
