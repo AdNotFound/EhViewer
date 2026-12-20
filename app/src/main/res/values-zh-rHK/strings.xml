@@ -80,6 +80,17 @@
     <string name="share_image">分享圖片</string>
     <string name="start_download_original">開始下載原圖，請稍候…</string>
     <string name="image_saved">圖片已保存至 %s</string>
+    <string name="gallery_menu_tab_layout">佈局</string>
+    <string name="gallery_menu_tab_display">顯示</string>
+    <string name="gallery_menu_tab_controls">控制</string>
+    <string name="gallery_menu_per_gallery_only">僅應用於當前畫廊</string>
+    <string name="gallery_menu_per_gallery_summary_on">佈局修改僅對當前畫廊生效</string>
+    <string name="gallery_menu_per_gallery_summary_off">將修改全局預設佈局</string>
+    <string name="gallery_menu_reset_to_global">恢復全局</string>
+    <string name="gallery_menu_more_settings">更多設置</string>
+    <string name="gallery_menu_turn_page_interval">自動翻頁間隔</string>
+    <string name="gallery_menu_page_animation">翻頁動畫</string>
+    <string name="gallery_menu_done">完成</string>
 
     <!-- Navigation Bar -->
     <string name="homepage">主頁</string>

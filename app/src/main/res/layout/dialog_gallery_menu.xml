@@ -14,375 +14,386 @@
   ~ limitations under the License.
   -->
 
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="4dp">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:divider="@drawable/spacer_keyline"
-        android:orientation="vertical"
-        android:paddingHorizontal="?dialogPreferredPadding"
-        android:paddingTop="@dimen/abc_dialog_padding_top_material"
-        android:showDividers="middle">
+        android:layout_height="44dp"
+        android:orientation="horizontal">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="1"
-                android:text="@string/settings_read_screen_rotation"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <com.hippo.widget.CuteSpinner
-                android:id="@+id/screen_rotation"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="2"
-                android:background="@drawable/bg_spinner"
-                android:entries="@array/screen_rotation_entries" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+        <FrameLayout
+            android:id="@+id/gallery_menu_tab_layout"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true">
 
             <TextView
-                android:layout_width="0dp"
+                android:id="@+id/gallery_menu_tab_layout_text"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="1"
-                android:text="@string/settings_read_reading_direction"
-                android:textColor="?android:attr/textColorPrimary" />
+                android:layout_gravity="center"
+                android:text="@string/gallery_menu_tab_layout"
+                android:textColor="?attr/colorPrimary"
+                android:textStyle="bold" />
 
-            <com.hippo.widget.CuteSpinner
-                android:id="@+id/reading_direction"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="2"
-                android:background="@drawable/bg_spinner"
-                android:entries="@array/reading_direction_entries" />
+            <View
+                android:id="@+id/gallery_menu_tab_layout_indicator"
+                android:layout_width="34dp"
+                android:layout_height="2dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:background="?attr/colorPrimary" />
 
-        </LinearLayout>
+        </FrameLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+        <FrameLayout
+            android:id="@+id/gallery_menu_tab_display"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true">
 
             <TextView
-                android:layout_width="0dp"
+                android:id="@+id/gallery_menu_tab_display_text"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="1"
-                android:text="@string/settings_read_page_scaling"
-                android:textColor="?android:attr/textColorPrimary" />
+                android:layout_gravity="center"
+                android:text="@string/gallery_menu_tab_display"
+                android:textColor="?android:attr/textColorSecondary" />
 
-            <com.hippo.widget.CuteSpinner
-                android:id="@+id/page_scaling"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="2"
-                android:background="@drawable/bg_spinner"
-                android:entries="@array/page_scaling_entries" />
+            <View
+                android:id="@+id/gallery_menu_tab_display_indicator"
+                android:layout_width="34dp"
+                android:layout_height="2dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:background="?attr/colorPrimary"
+                android:visibility="invisible" />
 
-        </LinearLayout>
+        </FrameLayout>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
+        <FrameLayout
+            android:id="@+id/gallery_menu_tab_controls"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true">
 
             <TextView
-                android:layout_width="0dp"
+                android:id="@+id/gallery_menu_tab_controls_text"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="1"
-                android:text="@string/settings_read_start_position"
-                android:textColor="?android:attr/textColorPrimary" />
+                android:layout_gravity="center"
+                android:text="@string/gallery_menu_tab_controls"
+                android:textColor="?android:attr/textColorSecondary" />
 
-            <com.hippo.widget.CuteSpinner
-                android:id="@+id/start_position"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="2"
-                android:background="@drawable/bg_spinner"
-                android:entries="@array/start_position_entries" />
+            <View
+                android:id="@+id/gallery_menu_tab_controls_indicator"
+                android:layout_width="34dp"
+                android:layout_height="2dp"
+                android:layout_gravity="bottom|center_horizontal"
+                android:background="?attr/colorPrimary"
+                android:visibility="invisible" />
 
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="1"
-                android:text="@string/settings_read_theme"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <com.hippo.widget.CuteSpinner
-                android:id="@+id/read_theme"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="2"
-                android:background="@drawable/bg_spinner"
-                android:entries="@array/read_theme_entries" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="1"
-                android:text="@string/settings_read_color_filter"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <com.hippo.widget.CuteSpinner
-                android:id="@+id/color_filter"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="2"
-                android:background="@drawable/bg_spinner"
-                android:entries="@array/read_color_filter_entries" />
-
-        </LinearLayout>
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/keep_screen_on"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_keep_screen_on"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/show_clock"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_show_clock"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/show_progress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_show_progress"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/show_battery"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_show_battery"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/show_dev_hud"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_show_dev_hud"
-            android:textColor="?android:attr/textColorPrimary"
-            android:visibility="gone" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/show_page_interval"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_show_page_interval"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="4"
-                android:text="@string/settings_read_turn_page_interval"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <SeekBar
-                android:id="@+id/turn_page_interval"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="5"
-                android:max="14" />
-
-        </LinearLayout>
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/double_page_mode"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_double_page_mode"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/double_page_mode_landscape"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_double_page_mode_landscape"
-            android:textColor="?android:attr/textColorPrimary"
-            android:visibility="gone" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/double_page_offset"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_double_page_offset"
-            android:textColor="?android:attr/textColorPrimary"
-            android:visibility="gone" />
-
-        <LinearLayout
-            android:id="@+id/double_page_gap_layout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="4"
-                android:text="@string/settings_read_double_page_gap"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <SeekBar
-                android:id="@+id/double_page_gap"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="5"
-                android:max="100" />
-
-        </LinearLayout>
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/volume_page"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_volume_page"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="4"
-                android:text="@string/settings_read_volume_page_interval"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <SeekBar
-                android:id="@+id/volume_page_interval"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="5"
-                android:max="14" />
-
-        </LinearLayout>
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/reverse_volume_page"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_reverse_volume"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/reading_fullscreen"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_reading_fullscreen"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/custom_screen_lightness"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_custom_screen_lightness"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <SeekBar
-            android:id="@+id/screen_lightness"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="200" />
-
-        <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/warm_tint"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="0dp"
-            android:text="@string/settings_read_warm_tint"
-            android:textColor="?android:attr/textColorPrimary" />
-
-        <LinearLayout
-            android:id="@+id/warm_tint_strength_layout"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:visibility="gone">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_weight="4"
-                android:text="@string/settings_read_warm_tint_strength"
-                android:textColor="?android:attr/textColorPrimary" />
-
-            <SeekBar
-                android:id="@+id/warm_tint_strength"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="5"
-                android:max="100" />
-
-        </LinearLayout>
+        </FrameLayout>
 
     </LinearLayout>
-</androidx.core.widget.NestedScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?android:attr/listDivider" />
+
+    <com.hippo.widget.MaxHeightFrameLayout
+        android:id="@+id/gallery_menu_content"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <!-- Page 1: Layout (eligible for per-gallery overrides) -->
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/tab_layout_page"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:scrollbarStyle="insideOverlay"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:id="@+id/tab_layout_container"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:divider="@drawable/spacer_keyline"
+                android:orientation="vertical"
+                android:paddingHorizontal="?attr/dialogPreferredPadding"
+                android:paddingTop="@dimen/keyline_margin"
+                android:paddingBottom="@dimen/keyline_margin"
+                android:showDividers="middle">
+
+                <LinearLayout
+                    android:id="@+id/per_gallery_scope_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/per_gallery_override_switch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="0dp"
+                        android:text="@string/gallery_menu_per_gallery_only"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <LinearLayout
+                        android:id="@+id/per_gallery_scope_subrow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/per_gallery_scope_summary"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/gallery_menu_per_gallery_summary_off"
+                            android:textColor="?android:attr/textColorSecondary"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/per_gallery_reset_button"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="?android:attr/selectableItemBackground"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="4dp"
+                            android:text="@string/gallery_menu_reset_to_global"
+                            android:textColor="?attr/colorPrimary"
+                            android:textSize="12sp"
+                            android:visibility="gone" />
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:layout_weight="1"
+                        android:text="@string/settings_read_screen_rotation"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <com.hippo.widget.CuteSpinner
+                        android:id="@+id/screen_rotation"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_spinner"
+                        android:entries="@array/screen_rotation_entries"
+                        android:gravity="end|center_vertical"
+                        android:minHeight="36dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="28dp"
+                        android:textAlignment="viewEnd" />
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:layout_weight="1"
+                        android:text="@string/settings_read_reading_direction"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <com.hippo.widget.CuteSpinner
+                        android:id="@+id/reading_direction"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_spinner"
+                        android:entries="@array/reading_direction_entries"
+                        android:gravity="end|center_vertical"
+                        android:minHeight="36dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="28dp"
+                        android:textAlignment="viewEnd" />
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:layout_weight="1"
+                        android:text="@string/settings_read_page_scaling"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <com.hippo.widget.CuteSpinner
+                        android:id="@+id/page_scaling"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_spinner"
+                        android:entries="@array/page_scaling_entries"
+                        android:gravity="end|center_vertical"
+                        android:minHeight="36dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="28dp"
+                        android:textAlignment="viewEnd" />
+
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="12dp"
+                        android:layout_weight="1"
+                        android:text="@string/settings_read_start_position"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <com.hippo.widget.CuteSpinner
+                        android:id="@+id/start_position"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_spinner"
+                        android:entries="@array/start_position_entries"
+                        android:gravity="end|center_vertical"
+                        android:minHeight="36dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="28dp"
+                        android:textAlignment="viewEnd" />
+
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/double_page_mode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="0dp"
+                    android:text="@string/settings_read_double_page_mode"
+                    android:textColor="?android:attr/textColorPrimary" />
+
+                <LinearLayout
+                    android:id="@+id/double_page_sub_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:divider="@drawable/spacer_keyline"
+                    android:orientation="vertical"
+                    android:showDividers="middle"
+                    android:visibility="gone">
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/double_page_mode_landscape"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="0dp"
+                        android:text="@string/settings_read_double_page_mode_landscape"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <androidx.appcompat.widget.SwitchCompat
+                        android:id="@+id/double_page_offset"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="0dp"
+                        android:text="@string/settings_read_double_page_offset"
+                        android:textColor="?android:attr/textColorPrimary" />
+
+                    <LinearLayout
+                        android:id="@+id/double_page_gap_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/settings_read_double_page_gap"
+                                android:textColor="?android:attr/textColorPrimary" />
+
+                            <TextView
+                                android:id="@+id/double_page_gap_value"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:textColor="?android:attr/textColorSecondary"
+                                android:textSize="13sp" />
+
+                        </LinearLayout>
+
+                        <SeekBar
+                            android:id="@+id/double_page_gap"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:max="100" />
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+            </LinearLayout>
+
+        </androidx.core.widget.NestedScrollView>
+
+        <!-- Page 2: Display (global, lazy-inflated on tab tap) -->
+        <ViewStub
+            android:id="@+id/tab_display_stub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inflatedId="@+id/tab_display_page"
+            android:layout="@layout/dialog_gallery_menu_display" />
+
+        <!-- Page 3: Controls (global, lazy-inflated on tab tap) -->
+        <ViewStub
+            android:id="@+id/tab_controls_stub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inflatedId="@+id/tab_controls_page"
+            android:layout="@layout/dialog_gallery_menu_controls" />
+
+    </com.hippo.widget.MaxHeightFrameLayout>
+
+</LinearLayout>

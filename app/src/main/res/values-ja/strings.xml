@@ -77,6 +77,17 @@
     <string name="share_image">画像を共有</string>
     <string name="start_download_original">ダウンロード中、お待ちください…</string>
     <string name="image_saved">画像は「%s」に保存されました</string>
+    <string name="gallery_menu_tab_layout">レイアウト</string>
+    <string name="gallery_menu_tab_display">表示</string>
+    <string name="gallery_menu_tab_controls">操作</string>
+    <string name="gallery_menu_per_gallery_only">このギャラリーのみに適用</string>
+    <string name="gallery_menu_per_gallery_summary_on">レイアウト変更はこのギャラリーのみに適用されます</string>
+    <string name="gallery_menu_per_gallery_summary_off">全体デフォルトのレイアウトを変更します</string>
+    <string name="gallery_menu_reset_to_global">全体設定に戻す</string>
+    <string name="gallery_menu_more_settings">詳細設定</string>
+    <string name="gallery_menu_turn_page_interval">ページ遷移の間隔</string>
+    <string name="gallery_menu_page_animation">ページめくりアニメーション</string>
+    <string name="gallery_menu_done">完了</string>
     <!-- Navigation Bar -->
     <string name="homepage">ホーム</string>
     <string name="subscription">購読</string>

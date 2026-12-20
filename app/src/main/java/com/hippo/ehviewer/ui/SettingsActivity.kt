@@ -29,6 +29,7 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ui.fragment.EhFragment
 import com.hippo.ehviewer.ui.fragment.MyTagsFragment
+import com.hippo.ehviewer.ui.fragment.ReadFragment
 import com.hippo.ehviewer.ui.fragment.SettingsFragment
 import com.hippo.ehviewer.ui.scene.BaseScene
 import com.hippo.ehviewer.util.WindowSizeUtils
@@ -82,6 +83,7 @@ class SettingsActivity : EhActivity() {
             if (isTwoPaneLayout) {
                 val detailFragment = when (initialFragmentKey) {
                     FRAGMENT_MY_TAGS -> MyTagsFragment()
+                    FRAGMENT_READ -> ReadFragment()
                     else -> EhFragment()
                 }
                 transaction
@@ -90,6 +92,7 @@ class SettingsActivity : EhActivity() {
             } else {
                 val initialFragment = when (initialFragmentKey) {
                     FRAGMENT_MY_TAGS -> MyTagsFragment()
+                    FRAGMENT_READ -> ReadFragment()
                     else -> SettingsFragment()
                 }
                 transaction.replace(R.id.fragment, initialFragment)
@@ -137,6 +140,7 @@ class SettingsActivity : EhActivity() {
         const val EXTRA_SEARCH_TAG = "search_tag"
         const val EXTRA_INITIAL_FRAGMENT = "initial_fragment"
         const val FRAGMENT_MY_TAGS = "mytags"
+        const val FRAGMENT_READ = "read"
         private const val KEY_IS_TWO_PANE = "is_two_pane"
 
         fun recreateMainActivityResult() = Intent().putExtra(EXTRA_RECREATE_MAIN_ACTIVITY, true)
@@ -145,5 +149,8 @@ class SettingsActivity : EhActivity() {
 
         fun createMyTagsIntent(context: Context): Intent = Intent(context, SettingsActivity::class.java)
             .putExtra(EXTRA_INITIAL_FRAGMENT, FRAGMENT_MY_TAGS)
+
+        fun createReadIntent(context: Context): Intent = Intent(context, SettingsActivity::class.java)
+            .putExtra(EXTRA_INITIAL_FRAGMENT, FRAGMENT_READ)
     }
 }

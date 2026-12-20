@@ -54,8 +54,10 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
+import android.widget.AdapterView
 import android.widget.CompoundButton
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -109,7 +111,17 @@ import com.hippo.ehviewer.gallery.GalleryProvider2
 import com.hippo.ehviewer.ui.reader.ReaderSidebarAdapter
 import com.hippo.ehviewer.ui.reader.ReaderSidebarDock
 import com.hippo.ehviewer.ui.reader.ReaderSidebarToggleController
-import com.hippo.ehviewer.util.ReaderLayoutUtils
+import com.hippo.ehviewer.reader.GalleryReaderConfigStore
+import com.hippo.ehviewer.reader.ReaderConfigResolver
+import com.hippo.ehviewer.reader.ReaderContext
+import com.hippo.ehviewer.reader.ReaderControlsConfig
+import com.hippo.ehviewer.reader.ReaderDisplayConfig
+import com.hippo.ehviewer.reader.ReaderLayoutConfig
+import com.hippo.ehviewer.reader.ReaderMenuCommit
+import com.hippo.ehviewer.reader.ReaderSnapshot
+import com.hippo.ehviewer.reader.ReaderTransition
+import com.hippo.ehviewer.reader.ReaderWriteScope
+import com.hippo.yorozuya.LayoutUtils
 import com.hippo.ehviewer.util.SidebarWidthUtils
 import com.hippo.ehviewer.widget.GalleryGuideView
 import com.hippo.ehviewer.widget.GalleryHeader
@@ -287,6 +299,7 @@ class GalleryActivity :
     private var mSeekBarPanelAnimator: ObjectAnimator? = null
     private var mLayoutMode = 0
     private var mUserLayoutMode: Int? = null
+    private var mRestoredDevHud: Boolean? = null
     private var mSize = 0
     private var mCurrentIndex = 0
     private var mSavingPage = -1
@@ -295,25 +308,98 @@ class GalleryActivity :
     private var dialogShown = false
     private var mAutoTransferJob: Job? = null
     private var mTurnPageIntervalVal = Settings.turnPageInterval
+    private val mReaderConfigStore by lazy { GalleryReaderConfigStore.create(this) }
+    private val mReaderConfigResolver by lazy {
+        ReaderConfigResolver(
+            store = mReaderConfigStore,
+            dpToPx = { dp -> LayoutUtils.dp2pix(this, dp.toFloat()) },
+            pagerIntervalDimenPx = { resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) },
+            scrollIntervalDimenPx = { resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) },
+        )
+    }
+    private var mCurrentReaderSnapshot: ReaderSnapshot? = null
+
     private val isDoublePageMode: Boolean
-        get() = if (Settings.doublePageModeLandscape) {
-            Settings.doublePageMode && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        } else {
-            Settings.doublePageMode
+        get() = mCurrentReaderSnapshot?.effectiveDoublePageMode
+            ?: if (Settings.doublePageModeLandscape) {
+                Settings.doublePageMode && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            } else {
+                Settings.doublePageMode
+            }
+
+    private fun buildReaderContext(
+        orientation: Int = resources.configuration.orientation,
+    ): ReaderContext = ReaderContext(
+        gid = mGalleryInfo?.gid ?: -1L,
+        isWebtoon = isWebtoonGallery,
+        isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE,
+        sessionLayoutMode = mUserLayoutMode,
+    )
+
+    private fun applyScreenRotation(screenRotation: Int) {
+        requestedOrientation = when (screenRotation) {
+            0 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            3 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+    }
+
+    private fun syncReaderConfig(orientation: Int = resources.configuration.orientation) {
+        val prev = mCurrentReaderSnapshot ?: return
+        val transition = mReaderConfigResolver.sync(
+            context = buildReaderContext(orientation),
+            showDevHud = mShowDevHud,
+            previous = prev,
+        )
+        applyReaderTransition(transition)
+    }
+
+    private fun applyReaderTransition(transition: ReaderTransition, deferRecreate: Boolean = false) {
+        val next = transition.snapshot
+        mCurrentReaderSnapshot = next
+        mUserLayoutMode = next.sessionLayoutMode
+        if (transition.recreateRequired && !deferRecreate) {
+            recreate()
+            return
+        }
+        mTurnPageIntervalVal = next.controls.turnPageInterval
+        mLayoutMode = next.layout.readingDirection
+        if (transition.windowChanged) {
+            applyScreenRotation(next.layout.screenRotation)
+            if (next.display.keepScreenOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            setScreenLightness(next.display.customScreenLightness, next.display.screenLightness)
+            setWarmTint(next.display.warmTint, next.display.warmTintStrength)
+        }
+        if (transition.hudChanged) {
+            mClock?.visibility = if (next.display.showClock) View.VISIBLE else View.GONE
+            mProgress?.visibility = if (next.display.showProgress) View.VISIBLE else View.GONE
+            mBattery?.visibility = if (next.display.showBattery) View.VISIBLE else View.GONE
+            updateHudSampleRegions()
+        }
+        if (transition.renderChanged) {
+            mGalleryView?.applyReaderConfig(next.toRenderConfig())
+        }
+        if (transition.doublePageChanged) {
+            ensureReaderPreviewMetadata()
+        }
+        if (transition.renderChanged || transition.hudChanged) {
+            updateSlider()
+            updateProgress()
+            updateReaderSidebarData(forceCenter = !mSidebarUserHasScrolled)
+        }
+    }
 
     private val useReaderThumbnailSidebarLayout: Boolean
         get() = Settings.layoutReaderThumbnailSidebar
 
     private val isWebtoonGallery: Boolean
         get() = mGalleryInfo?.isWebtoon == true || mGalleryProvider?.isWebtoon == true
-
-    private val initialLayoutMode: Int
-        get() = ReaderLayoutUtils.resolveLayoutMode(
-            isWebtoon = isWebtoonGallery,
-            defaultReadingDirection = Settings.readingDirection,
-            userLayoutMode = mUserLayoutMode,
-        )
 
     private fun AlertDialog.applyAmoledBlack() {
         if (Settings.blackDarkTheme && (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES) {
@@ -439,6 +525,11 @@ class GalleryActivity :
         } else {
             null
         }
+        mRestoredDevHud = if (savedInstanceState.containsKey(KEY_SHOW_DEV_HUD)) {
+            savedInstanceState.getBoolean(KEY_SHOW_DEV_HUD)
+        } else {
+            null
+        }
         buildProvider()
     }
 
@@ -458,6 +549,7 @@ class GalleryActivity :
         outState.putInt(KEY_PAGE, mPage)
         outState.putInt(KEY_CURRENT_INDEX, mCurrentIndex)
         mUserLayoutMode?.let { outState.putInt(KEY_USER_LAYOUT_MODE, it) }
+        outState.putBoolean(KEY_SHOW_DEV_HUD, mShowDevHud)
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -874,21 +966,32 @@ class GalleryActivity :
         mGalleryAdapter = GalleryAdapter(mGLRootView!!, mGalleryProvider!!)
         resetReaderPreviewState()
         val resources = resources
+        mShowDevHud = mRestoredDevHud ?: Settings.developerMode
+        mRestoredDevHud = null
+        val initialSnapshot = mReaderConfigResolver.sync(
+            context = buildReaderContext(),
+            showDevHud = mShowDevHud,
+            previous = null,
+        ).snapshot
+        mCurrentReaderSnapshot = initialSnapshot
+        mUserLayoutMode = initialSnapshot.sessionLayoutMode
+        applyScreenRotation(initialSnapshot.layout.screenRotation)
+        mTurnPageIntervalVal = initialSnapshot.controls.turnPageInterval
         mGalleryView = GalleryView.Builder(this, mGalleryAdapter!!)
             .setListener(this)
-            .setLayoutMode(initialLayoutMode)
-            .setScaleMode(Settings.pageScaling)
-            .setStartPosition(Settings.startPosition)
+            .setLayoutMode(initialSnapshot.layout.readingDirection)
+            .setScaleMode(initialSnapshot.layout.pageScaling)
+            .setStartPosition(initialSnapshot.layout.startPosition)
             .setStartPage(mCurrentIndex)
-            .setDoublePageMode(isDoublePageMode)
-            .setDoublePageOffset(Settings.doublePageOffset)
-            .setDoublePageGap(Settings.doublePageGap)
+            .setDoublePageMode(initialSnapshot.effectiveDoublePageMode)
+            .setDoublePageOffset(initialSnapshot.layout.doublePageOffset)
+            .setDoublePageGap(initialSnapshot.doublePageGapPx)
             .setSpreadPages(mSpreadPages)
             .setBackgroundColor(theme.resolveColor(android.R.attr.colorBackground))
-            .setPagerInterval(if (Settings.showPageInterval) resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) else 0)
-            .setColorFilterMode(Settings.colorFilter)
-            .setDisablePageAnimation(Settings.disablePageAnimation)
-            .setScrollInterval(if (Settings.showPageInterval) resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) else 0)
+            .setPagerInterval(initialSnapshot.pagerIntervalPx)
+            .setColorFilterMode(initialSnapshot.display.colorFilter)
+            .setDisablePageAnimation(initialSnapshot.controls.disablePageAnimation)
+            .setScrollInterval(initialSnapshot.scrollIntervalPx)
             .setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height))
             .setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval))
             .setProgressColor(ResourcesUtils.getAttrColor(this, androidx.appcompat.R.attr.colorPrimary))
@@ -900,7 +1003,6 @@ class GalleryActivity :
             .setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size))
             .setEmptyString(resources.getString(R.string.error_empty))
             .build()
-        mShowDevHud = Settings.developerMode
         setupDevHudOverlay()
         mGLRootView!!.setContentPane(mGalleryView)
         mGalleryProvider!!.setListener(mGalleryAdapter)
@@ -910,20 +1012,10 @@ class GalleryActivity :
         }
         mSize = mGalleryProvider!!.size
         mGalleryView?.setSpreadPages(mSpreadPages)
-        updateDoublePageMode()
         updateSlider()
         updateProgress()
         updateReaderSidebarData(forceCenter = true)
         ensureReaderPreviewMetadata()
-    }
-
-    private fun updateDoublePageMode() {
-        if (mGalleryView == null) return
-        mGalleryView!!.setDoublePageMode(isDoublePageMode)
-        mGalleryView!!.setDoublePageOffset(Settings.doublePageOffset)
-        mGalleryView!!.setDoublePageGap(Settings.doublePageGap)
-        ensureReaderPreviewMetadata()
-        updateReaderSidebarData(forceCenter = !mSidebarUserHasScrolled)
     }
 
     private fun shouldLoadReaderPreviewMetadata(): Boolean = mAction == ACTION_EH && (mReaderSidebarRecyclerView != null || isDoublePageMode)
@@ -1059,6 +1151,7 @@ class GalleryActivity :
         mReaderSidebarRecyclerView?.let { rv ->
             rv.post { mReaderSidebarAdapter?.restoreVisiblePreviews(rv) }
         }
+        syncReaderConfig()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1066,6 +1159,7 @@ class GalleryActivity :
         if (mReaderSidebarContainer != null) {
             updateReaderSidebarVisibility(animated = false)
         }
+        syncReaderConfig(newConfig.orientation)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -2570,204 +2664,491 @@ class GalleryActivity :
     }
 
     @SuppressLint("InflateParams")
-    private inner class GalleryMenuHelper(context: Context?) : DialogInterface.OnClickListener {
+    private inner class GalleryMenuHelper(context: Context?) {
         val view: View = LayoutInflater.from(context).inflate(R.layout.dialog_gallery_menu, null)
+        private val mTabButtons: List<View> = listOf(
+            view.findViewById(R.id.gallery_menu_tab_layout),
+            view.findViewById(R.id.gallery_menu_tab_display),
+            view.findViewById(R.id.gallery_menu_tab_controls),
+        )
+        private val mTabTexts: List<TextView> = listOf(
+            view.findViewById(R.id.gallery_menu_tab_layout_text),
+            view.findViewById(R.id.gallery_menu_tab_display_text),
+            view.findViewById(R.id.gallery_menu_tab_controls_text),
+        )
+        private val mTabIndicators: List<View> = listOf(
+            view.findViewById(R.id.gallery_menu_tab_layout_indicator),
+            view.findViewById(R.id.gallery_menu_tab_display_indicator),
+            view.findViewById(R.id.gallery_menu_tab_controls_indicator),
+        )
+        private val mLayoutPage: View = view.findViewById(R.id.tab_layout_page)
+        private val mDisplayStub: ViewStub = view.findViewById(R.id.tab_display_stub)
+        private val mControlsStub: ViewStub = view.findViewById(R.id.tab_controls_stub)
+        private var mDisplayViews: DisplayTabViews? = null
+        private var mControlsViews: ControlsTabViews? = null
+        private val mTabSelectedColors = mTabTexts[0].textColors
+        private val mTabUnselectedColors = mTabTexts[1].textColors
+
+        private val mPerGalleryContainer: View = view.findViewById(R.id.per_gallery_scope_container)
+        private val mPerGallerySwitch: SwitchCompat = view.findViewById(R.id.per_gallery_override_switch)
+        private val mPerGallerySubrow: View = view.findViewById(R.id.per_gallery_scope_subrow)
+        private val mPerGallerySummary: TextView = view.findViewById(R.id.per_gallery_scope_summary)
+        private val mPerGalleryReset: TextView = view.findViewById(R.id.per_gallery_reset_button)
+
         private val mScreenRotation: Spinner = view.findViewById(R.id.screen_rotation)
         private val mReadingDirection: Spinner = view.findViewById(R.id.reading_direction)
-        private val mDoublePageMode: SwitchCompat = view.findViewById(R.id.double_page_mode)
         private val mScaleMode: Spinner = view.findViewById(R.id.page_scaling)
         private val mStartPosition: Spinner = view.findViewById(R.id.start_position)
-        private val mReadTheme: Spinner = view.findViewById(R.id.read_theme)
-        private val mColorFilter: Spinner = view.findViewById(R.id.color_filter)
-        private val mKeepScreenOn: SwitchCompat = view.findViewById(R.id.keep_screen_on)
-        private val mShowClock: SwitchCompat = view.findViewById(R.id.show_clock)
-        private val mShowProgress: SwitchCompat = view.findViewById(R.id.show_progress)
-        private val mShowBattery: SwitchCompat = view.findViewById(R.id.show_battery)
-        private val mShowDevHudSwitch: SwitchCompat = view.findViewById(R.id.show_dev_hud)
-        private val mShowPageInterval: SwitchCompat = view.findViewById(R.id.show_page_interval)
-        private val mTurnPageInterval: SeekBar = view.findViewById(R.id.turn_page_interval)
-        private val mVolumePage: SwitchCompat = view.findViewById(R.id.volume_page)
-        private val mVolumePageInterval: SeekBar = view.findViewById(R.id.volume_page_interval)
-        private val mReverseVolumePage: SwitchCompat = view.findViewById(R.id.reverse_volume_page)
-        private val mReadingFullscreen: SwitchCompat = view.findViewById(R.id.reading_fullscreen)
-        private val mCustomScreenLightness: SwitchCompat = view.findViewById(R.id.custom_screen_lightness)
-        private val mScreenLightness: SeekBar = view.findViewById(R.id.screen_lightness)
-        private val mWarmTint: SwitchCompat = view.findViewById(R.id.warm_tint)
-        private val mWarmTintStrengthLayout: View = view.findViewById(R.id.warm_tint_strength_layout)
-        private val mWarmTintStrength: SeekBar = view.findViewById(R.id.warm_tint_strength)
+        private val mDoublePageMode: SwitchCompat = view.findViewById(R.id.double_page_mode)
+        private val mDoublePageSubGroup: View = view.findViewById(R.id.double_page_sub_group)
         private val mDoublePageModeLandscape: SwitchCompat = view.findViewById(R.id.double_page_mode_landscape)
         private val mDoublePageOffset: SwitchCompat = view.findViewById(R.id.double_page_offset)
-        private val mDoublePageGapLayout: ViewGroup = view.findViewById(R.id.double_page_gap_layout)
         private val mDoublePageGap: SeekBar = view.findViewById(R.id.double_page_gap)
+        private val mDoublePageGapValue: TextView = view.findViewById(R.id.double_page_gap_value)
+
+
+        private val mInitialSnapshot: ReaderSnapshot = mReaderConfigResolver.sync(
+            context = buildReaderContext(),
+            showDevHud = mShowDevHud,
+            previous = mCurrentReaderSnapshot,
+        ).snapshot
+        private val mInitialReadTheme: Int = mInitialSnapshot.display.readTheme
+        private val mInitialReadingFullscreen: Boolean = mInitialSnapshot.display.readingFullscreen
+        private var mHasGalleryOverride: Boolean = mInitialSnapshot.hasGalleryOverride
+        private var mBinding: Boolean = false
 
         init {
-            mScreenRotation.setSelection(Settings.screenRotation)
-            mReadingDirection.setSelection(mGalleryView?.layoutMode ?: initialLayoutMode)
-            mDoublePageMode.isChecked = Settings.doublePageMode
-            mDoublePageModeLandscape.isChecked = Settings.doublePageModeLandscape
-            mDoublePageOffset.isChecked = Settings.doublePageOffset
-            mDoublePageGap.progress = Settings.getInt(Settings.KEY_DOUBLE_PAGE_GAP, 0)
-            mDoublePageModeLandscape.visibility = if (Settings.doublePageMode) View.VISIBLE else View.GONE
-            mDoublePageOffset.visibility = if (Settings.doublePageMode) View.VISIBLE else View.GONE
-            mDoublePageGapLayout.visibility = if (Settings.doublePageMode) View.VISIBLE else View.GONE
+            mTabButtons.forEachIndexed { index, tab ->
+                tab.setOnClickListener { selectTab(index) }
+            }
+            selectTab(0)
+
+            mBinding = true
+            if (mInitialSnapshot.context.canScopePerGallery) {
+                mPerGalleryContainer.visibility = View.VISIBLE
+                mPerGallerySwitch.isChecked = mHasGalleryOverride
+                updateScopeUi(mHasGalleryOverride)
+            } else {
+                mPerGalleryContainer.visibility = View.GONE
+            }
+            bindLayout(mInitialSnapshot.layout)
+
+            mBinding = false
+
+            if (mInitialSnapshot.context.canScopePerGallery) {
+                mPerGallerySwitch.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
+                    if (mBinding) return@setOnCheckedChangeListener
+                    if (isChecked) {
+                        updateScopeUi(true)
+                    } else {
+                        resetToGlobalLayout()
+                    }
+                }
+                mPerGalleryReset.setOnClickListener {
+                    resetToGlobalLayout()
+                }
+            }
+
+            mScreenRotation.onUserItemSelected(
+                currentValue = { activeSnapshot().layout.screenRotation },
+                onCommit = { commitNow() },
+            )
+            mReadingDirection.onUserItemSelected(
+                currentValue = { activeSnapshot().layout.readingDirection },
+                transform = { GalleryView.sanitizeLayoutMode(it) },
+                onCommit = { commitNow() },
+            )
+            mScaleMode.onUserItemSelected(
+                currentValue = { activeSnapshot().layout.pageScaling },
+                transform = { GalleryView.sanitizeScaleMode(it) },
+                onCommit = { commitNow() },
+            )
+            mStartPosition.onUserItemSelected(
+                currentValue = { activeSnapshot().layout.startPosition },
+                transform = { GalleryView.sanitizeStartPosition(it) },
+                onCommit = { commitNow() },
+            )
             mDoublePageMode.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
-                mDoublePageModeLandscape.visibility = if (isChecked) View.VISIBLE else View.GONE
-                mDoublePageOffset.visibility = if (isChecked) View.VISIBLE else View.GONE
-                mDoublePageGapLayout.visibility = if (isChecked) View.VISIBLE else View.GONE
+                mDoublePageSubGroup.visibility = if (isChecked) View.VISIBLE else View.GONE
+                if (!mBinding) commitNow()
             }
-            mScaleMode.setSelection(Settings.pageScaling)
-            mStartPosition.setSelection(Settings.startPosition)
-            mReadTheme.setSelection(Settings.readTheme)
-            mColorFilter.setSelection(Settings.colorFilter)
-            mKeepScreenOn.isChecked = Settings.keepScreenOn
-            mShowClock.isChecked = Settings.showClock
-            mShowProgress.isChecked = Settings.showProgress
-            mShowBattery.isChecked = Settings.showBattery
-            if (Settings.developerMode) {
-                mShowDevHudSwitch.visibility = View.VISIBLE
-                mShowDevHudSwitch.isChecked = mShowDevHud
+            mDoublePageModeLandscape.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                if (!mBinding) commitNow()
             }
-            mShowPageInterval.isChecked = Settings.showPageInterval
-            mTurnPageInterval.progress = Settings.turnPageInterval - 1
-            mVolumePage.isChecked = Settings.volumePage
-            mVolumePage.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
-                (mVolumePageInterval.parent as? ViewGroup)?.visibility = if (isChecked) View.VISIBLE else View.GONE
-                mReverseVolumePage.visibility = if (isChecked) View.VISIBLE else View.GONE
+            mDoublePageOffset.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                if (!mBinding) commitNow()
             }
-            (mVolumePageInterval.parent as? ViewGroup)?.visibility = if (Settings.volumePage) View.VISIBLE else View.GONE
-            mVolumePageInterval.progress = Settings.volumePageInterval
-            mReverseVolumePage.visibility = if (Settings.volumePage) View.VISIBLE else View.GONE
-            mReverseVolumePage.isChecked = Settings.reverseVolumePage
-            mReadingFullscreen.isChecked = Settings.readingFullscreen
-            mCustomScreenLightness.isChecked = Settings.customScreenLightness
-            mCustomScreenLightness.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
-                mScreenLightness.visibility = if (isChecked) View.VISIBLE else View.GONE
-            }
-            mScreenLightness.progress = Settings.screenLightness
-            mScreenLightness.visibility = if (Settings.customScreenLightness) View.VISIBLE else View.GONE
-            mWarmTint.isChecked = Settings.warmTint
-            mWarmTint.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
-                mWarmTintStrengthLayout.visibility = if (isChecked) View.VISIBLE else View.GONE
-            }
-            mWarmTintStrength.progress = Settings.warmTintStrength
-            mWarmTintStrengthLayout.visibility = if (Settings.warmTint) View.VISIBLE else View.GONE
+            mDoublePageGap.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    updateDoublePageGapLabel(progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    if (!mBinding) commitNow()
+                }
+            })
+
         }
 
-        override fun onClick(dialog: DialogInterface, which: Int) {
-            if (mGalleryView == null) {
-                return
-            }
-            val screenRotation = mScreenRotation.selectedItemPosition
-            val layoutMode = GalleryView.sanitizeLayoutMode(mReadingDirection.selectedItemPosition)
-            val doublePageMode = mDoublePageMode.isChecked
-            val doublePageModeLandscape = mDoublePageModeLandscape.isChecked
-            val doublePageOffset = mDoublePageOffset.isChecked
-            val doublePageGap = mDoublePageGap.progress
-            val scaleMode = GalleryView.sanitizeScaleMode(mScaleMode.selectedItemPosition)
-            val startPosition =
-                GalleryView.sanitizeStartPosition(mStartPosition.selectedItemPosition)
-            val readTheme = mReadTheme.selectedItemPosition
-            val colorFilter = GalleryView.sanitizeColorFilterMode(mColorFilter.selectedItemPosition)
-            val keepScreenOn = mKeepScreenOn.isChecked
-            val showClock = mShowClock.isChecked
-            val showProgress = mShowProgress.isChecked
-            val showBattery = mShowBattery.isChecked
-            val showPageInterval = mShowPageInterval.isChecked
-            val turnPageInterval = mTurnPageInterval.progress + 1
-            val volumePage = mVolumePage.isChecked
-            val volumePageInterval = mVolumePageInterval.progress
-            val reverseVolumePage = mReverseVolumePage.isChecked
-            val readingFullscreen = mReadingFullscreen.isChecked
-            val customScreenLightness = mCustomScreenLightness.isChecked
-            val screenLightness = mScreenLightness.progress
-            val warmTint = mWarmTint.isChecked
-            val warmTintStrength = mWarmTintStrength.progress
-            val oldReadingFullscreen = Settings.readingFullscreen
-            val oldReadTheme = Settings.readTheme
-            Settings.putScreenRotation(screenRotation)
-            if (isWebtoonGallery) {
-                if (layoutMode != mLayoutMode) {
-                    mUserLayoutMode = layoutMode
+        private inner class DisplayTabViews(val root: View) {
+            private val readTheme: Spinner = root.findViewById(R.id.read_theme)
+            private val colorFilter: Spinner = root.findViewById(R.id.color_filter)
+            private val warmTint: SwitchCompat = root.findViewById(R.id.warm_tint)
+            private val warmTintStrengthLayout: View = root.findViewById(R.id.warm_tint_strength_layout)
+            private val warmTintStrength: SeekBar = root.findViewById(R.id.warm_tint_strength)
+            private val warmTintStrengthValue: TextView = root.findViewById(R.id.warm_tint_strength_value)
+            private val customScreenLightness: SwitchCompat = root.findViewById(R.id.custom_screen_lightness)
+            private val screenLightnessLayout: View = root.findViewById(R.id.screen_lightness_layout)
+            private val screenLightness: SeekBar = root.findViewById(R.id.screen_lightness)
+            private val screenLightnessValue: TextView = root.findViewById(R.id.screen_lightness_value)
+            private val showClock: SwitchCompat = root.findViewById(R.id.show_clock)
+            private val showProgress: SwitchCompat = root.findViewById(R.id.show_progress)
+            private val showBattery: SwitchCompat = root.findViewById(R.id.show_battery)
+            private val showPageInterval: SwitchCompat = root.findViewById(R.id.show_page_interval)
+            private val showDevHudSwitch: SwitchCompat = root.findViewById(R.id.show_dev_hud)
+
+            init {
+                val d = activeSnapshot().display
+                mBinding = true
+                readTheme.setSelection(d.readTheme, false)
+                colorFilter.setSelection(d.colorFilter, false)
+                warmTint.isChecked = d.warmTint
+                warmTintStrength.progress = d.warmTintStrength
+                updateWarmTintStrengthLabel(d.warmTintStrength)
+                warmTintStrengthLayout.visibility = if (d.warmTint) View.VISIBLE else View.GONE
+                customScreenLightness.isChecked = d.customScreenLightness
+                screenLightness.progress = d.screenLightness
+                updateScreenLightnessLabel(d.screenLightness)
+                screenLightnessLayout.visibility = if (d.customScreenLightness) View.VISIBLE else View.GONE
+                showClock.isChecked = d.showClock
+                showProgress.isChecked = d.showProgress
+                showBattery.isChecked = d.showBattery
+                showPageInterval.isChecked = d.showPageInterval
+                if (Settings.developerMode) {
+                    showDevHudSwitch.visibility = View.VISIBLE
+                    showDevHudSwitch.isChecked = mShowDevHud
                 }
-            } else {
-                Settings.putReadingDirection(layoutMode)
+                mBinding = false
+
+                readTheme.onUserItemSelected(
+                    currentValue = { activeSnapshot().display.readTheme },
+                    onCommit = { commitNow() },
+                )
+                colorFilter.onUserItemSelected(
+                    currentValue = { activeSnapshot().display.colorFilter },
+                    transform = { GalleryView.sanitizeColorFilterMode(it) },
+                    onCommit = { commitNow() },
+                )
+                warmTint.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
+                    warmTintStrengthLayout.visibility = if (isChecked) View.VISIBLE else View.GONE
+                    if (!mBinding) commitNow()
+                }
+                warmTintStrength.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        updateWarmTintStrengthLabel(progress)
+                        if (fromUser && !mBinding) {
+                            setWarmTint(warmTint.isChecked, progress)
+                        }
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        if (!mBinding) commitNow()
+                    }
+                })
+                customScreenLightness.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
+                    screenLightnessLayout.visibility = if (isChecked) View.VISIBLE else View.GONE
+                    if (!mBinding) commitNow()
+                }
+                screenLightness.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        updateScreenLightnessLabel(progress)
+                        if (fromUser && !mBinding) {
+                            setScreenLightness(customScreenLightness.isChecked, progress)
+                        }
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        if (!mBinding) commitNow()
+                    }
+                })
+                showClock.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+                showProgress.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+                showBattery.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+                showPageInterval.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+                showDevHudSwitch.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
+                    if (mBinding) return@setOnCheckedChangeListener
+                    if (Settings.developerMode) {
+                        updateDevHudVisibility(isChecked)
+                    }
+                    commitNow()
+                }
             }
-            Settings.putDoublePageMode(doublePageMode)
-            Settings.putDoublePageModeLandscape(doublePageModeLandscape)
-            Settings.putDoublePageOffset(doublePageOffset)
-            Settings.putDoublePageGap(doublePageGap)
-            Settings.putPageScaling(scaleMode)
-            Settings.putStartPosition(startPosition)
-            Settings.putReadTheme(readTheme)
-            Settings.putColorFilter(colorFilter)
-            Settings.putKeepScreenOn(keepScreenOn)
-            Settings.putShowClock(showClock)
-            Settings.putShowProgress(showProgress)
-            Settings.putShowBattery(showBattery)
-            if (Settings.developerMode) {
-                updateDevHudVisibility(mShowDevHudSwitch.isChecked)
-            }
-            Settings.putShowPageInterval(showPageInterval)
-            Settings.putTurnPageInterval(turnPageInterval)
-            Settings.putVolumePage(volumePage)
-            Settings.putVolumePageInterval(volumePageInterval)
-            Settings.putReverseVolumePage(reverseVolumePage)
-            Settings.putReadingFullscreen(readingFullscreen)
-            Settings.putCustomScreenLightness(customScreenLightness)
-            Settings.putScreenLightness(screenLightness)
-            Settings.putWarmTint(warmTint)
-            Settings.putWarmTintStrength(warmTintStrength)
-            requestedOrientation = when (screenRotation) {
-                0 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                3 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
-                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-            mGalleryView!!.layoutMode = layoutMode
-            mGalleryView!!.setScaleMode(scaleMode)
-            mGalleryView!!.setStartPosition(startPosition)
-            if (keepScreenOn) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-            mClock?.visibility = if (showClock) View.VISIBLE else View.GONE
-            mProgress?.visibility = if (showProgress) View.VISIBLE else View.GONE
-            mBattery?.visibility = if (showBattery) View.VISIBLE else View.GONE
-            updateHudSampleRegions()
-            mGalleryView!!.setPagerInterval(
-                if (showPageInterval) {
-                    resources.getDimensionPixelOffset(
-                        R.dimen.gallery_pager_interval,
-                    )
-                } else {
-                    0
-                },
+
+            fun readInto(base: ReaderDisplayConfig): ReaderDisplayConfig = base.copy(
+                readTheme = readTheme.selectedItemPosition,
+                colorFilter = GalleryView.sanitizeColorFilterMode(colorFilter.selectedItemPosition),
+                warmTint = warmTint.isChecked,
+                warmTintStrength = warmTintStrength.progress,
+                customScreenLightness = customScreenLightness.isChecked,
+                screenLightness = screenLightness.progress,
+                showClock = showClock.isChecked,
+                showProgress = showProgress.isChecked,
+                showBattery = showBattery.isChecked,
+                showPageInterval = showPageInterval.isChecked,
+                showDevHud = if (Settings.developerMode) showDevHudSwitch.isChecked else mShowDevHud,
             )
-            mGalleryView!!.setScrollInterval(
-                if (showPageInterval) {
-                    resources.getDimensionPixelOffset(
-                        R.dimen.gallery_scroll_interval,
-                    )
-                } else {
-                    0
-                },
-            )
-            mTurnPageIntervalVal = turnPageInterval
-            setScreenLightness(customScreenLightness, screenLightness)
-            mGalleryView!!.setColorFilterMode(colorFilter)
-            setWarmTint(warmTint, warmTintStrength)
-            // Update slider
-            mLayoutMode = layoutMode
-            updateDoublePageMode()
-            updateSlider()
-            updateProgress()
-            updateReaderSidebarData(forceCenter = !mSidebarUserHasScrolled)
-            if (oldReadingFullscreen != readingFullscreen || oldReadTheme != readTheme) {
-                recreate()
+
+            private fun updateWarmTintStrengthLabel(progress: Int) {
+                warmTintStrengthValue.text = "${progress}%"
+            }
+
+            private fun updateScreenLightnessLabel(progress: Int) {
+                val delta = progress - 100
+                screenLightnessValue.text = if (delta > 0) "+${delta}%" else "${delta}%"
             }
         }
+
+        private inner class ControlsTabViews(val root: View) {
+            private val turnPageInterval: SeekBar = root.findViewById(R.id.turn_page_interval)
+            private val turnPageIntervalValue: TextView = root.findViewById(R.id.turn_page_interval_value)
+            private val volumePage: SwitchCompat = root.findViewById(R.id.volume_page)
+            private val volumePageSubGroup: View = root.findViewById(R.id.volume_page_sub_group)
+            private val volumePageInterval: SeekBar = root.findViewById(R.id.volume_page_interval)
+            private val volumePageIntervalValue: TextView = root.findViewById(R.id.volume_page_interval_value)
+            private val reverseVolumePage: SwitchCompat = root.findViewById(R.id.reverse_volume_page)
+            private val pageAnimation: SwitchCompat = root.findViewById(R.id.page_animation)
+            private val keepScreenOn: SwitchCompat = root.findViewById(R.id.keep_screen_on)
+            private val readingFullscreen: SwitchCompat = root.findViewById(R.id.reading_fullscreen)
+
+            init {
+                val snap = activeSnapshot()
+                val d = snap.display
+                val c = snap.controls
+                mBinding = true
+                turnPageInterval.progress = (c.turnPageInterval - 1).coerceIn(0, turnPageInterval.max)
+                updateTurnPageIntervalLabel(turnPageInterval.progress)
+                volumePage.isChecked = c.volumePage
+                volumePageInterval.progress = c.volumePageInterval.coerceIn(0, volumePageInterval.max)
+                updateVolumePageIntervalLabel(volumePageInterval.progress)
+                reverseVolumePage.isChecked = c.reverseVolumePage
+                volumePageSubGroup.visibility = if (c.volumePage) View.VISIBLE else View.GONE
+                pageAnimation.isChecked = !c.disablePageAnimation
+                keepScreenOn.isChecked = d.keepScreenOn
+                readingFullscreen.isChecked = d.readingFullscreen
+                mBinding = false
+
+                turnPageInterval.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        updateTurnPageIntervalLabel(progress)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        if (!mBinding) commitNow()
+                    }
+                })
+                volumePage.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
+                    volumePageSubGroup.visibility = if (isChecked) View.VISIBLE else View.GONE
+                    if (!mBinding) commitNow()
+                }
+                volumePageInterval.setOnSeekBarChangeListener(object : OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        updateVolumePageIntervalLabel(progress)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        if (!mBinding) commitNow()
+                    }
+                })
+                reverseVolumePage.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+                pageAnimation.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+                keepScreenOn.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+                readingFullscreen.setOnCheckedChangeListener { _: CompoundButton?, _: Boolean ->
+                    if (!mBinding) commitNow()
+                }
+            }
+
+            fun readControls(): ReaderControlsConfig = ReaderControlsConfig(
+                turnPageInterval = turnPageInterval.progress + 1,
+                volumePage = volumePage.isChecked,
+                volumePageInterval = volumePageInterval.progress,
+                reverseVolumePage = reverseVolumePage.isChecked,
+                disablePageAnimation = !pageAnimation.isChecked,
+            )
+
+            fun readDisplayFieldsInto(base: ReaderDisplayConfig): ReaderDisplayConfig = base.copy(
+                keepScreenOn = keepScreenOn.isChecked,
+                readingFullscreen = readingFullscreen.isChecked,
+            )
+
+            private fun updateTurnPageIntervalLabel(progress: Int) {
+                turnPageIntervalValue.text = "${progress + 1}s"
+            }
+
+            private fun updateVolumePageIntervalLabel(progress: Int) {
+                volumePageIntervalValue.text = "${progress + 1}×"
+            }
+        }
+
+        fun needsRecreate(): Boolean =
+            Settings.readTheme != mInitialReadTheme || Settings.readingFullscreen != mInitialReadingFullscreen
+
+        private fun activeSnapshot(): ReaderSnapshot = mCurrentReaderSnapshot ?: mInitialSnapshot
+
+        private fun ensureDisplayViews(): DisplayTabViews {
+            mDisplayViews?.let { return it }
+            return DisplayTabViews(mDisplayStub.inflate()).also { mDisplayViews = it }
+        }
+
+        private fun ensureControlsViews(): ControlsTabViews {
+            mControlsViews?.let { return it }
+            return ControlsTabViews(mControlsStub.inflate()).also { mControlsViews = it }
+        }
+
+        private fun selectTab(index: Int) {
+            if (index == 1) ensureDisplayViews()
+            if (index == 2) ensureControlsViews()
+
+            mLayoutPage.visibility = if (index == 0) View.VISIBLE else View.GONE
+            mDisplayViews?.root?.visibility = if (index == 1) View.VISIBLE else View.GONE
+            mControlsViews?.root?.visibility = if (index == 2) View.VISIBLE else View.GONE
+
+            for (i in mTabButtons.indices) {
+                val active = i == index
+                mTabIndicators[i].visibility = if (active) View.VISIBLE else View.INVISIBLE
+                mTabTexts[i].setTextColor(if (active) mTabSelectedColors else mTabUnselectedColors)
+                mTabTexts[i].setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+        }
+
+        private fun updateScopeUi(perGallery: Boolean) {
+            val showSubrow = perGallery || mHasGalleryOverride
+            mPerGallerySubrow.visibility = if (showSubrow) View.VISIBLE else View.GONE
+            if (showSubrow) {
+                mPerGallerySummary.setText(
+                    if (perGallery) {
+                        R.string.gallery_menu_per_gallery_summary_on
+                    } else {
+                        R.string.gallery_menu_per_gallery_summary_off
+                    },
+                )
+                mPerGalleryReset.visibility = if (mHasGalleryOverride) View.VISIBLE else View.GONE
+            }
+        }
+
+        private fun updateDoublePageGapLabel(progress: Int) {
+            mDoublePageGapValue.text = "${progress} dp"
+        }
+
+
+        private fun resetToGlobalLayout() {
+            val globalLayout = mReaderConfigResolver.sync(
+                context = buildReaderContext(),
+                showDevHud = mShowDevHud,
+                previous = null,
+                includeOverride = false,
+            ).snapshot.layout
+            mBinding = true
+            mPerGallerySwitch.isChecked = false
+            bindLayout(globalLayout)
+            mBinding = false
+            commitNow(
+                scopeOverride = ReaderWriteScope.GLOBAL,
+                clearOverride = true,
+                layoutOverride = globalLayout,
+            )
+            updateScopeUi(false)
+        }
+
+        private fun bindLayout(layout: ReaderLayoutConfig) {
+            mScreenRotation.setSelection(layout.screenRotation, false)
+            mReadingDirection.setSelection(layout.readingDirection, false)
+            mScaleMode.setSelection(layout.pageScaling, false)
+            mStartPosition.setSelection(layout.startPosition, false)
+            mDoublePageMode.isChecked = layout.doublePageMode
+            mDoublePageModeLandscape.isChecked = layout.doublePageModeLandscape
+            mDoublePageOffset.isChecked = layout.doublePageOffset
+            mDoublePageGap.progress = layout.doublePageGapDp.coerceIn(0, mDoublePageGap.max)
+            updateDoublePageGapLabel(mDoublePageGap.progress)
+            mDoublePageSubGroup.visibility = if (layout.doublePageMode) View.VISIBLE else View.GONE
+        }
+
+        private fun commitNow(
+            scopeOverride: ReaderWriteScope? = null,
+            clearOverride: Boolean = false,
+            layoutOverride: ReaderLayoutConfig? = null,
+        ) {
+            if (mGalleryView == null) return
+            val layout = layoutOverride ?: ReaderLayoutConfig(
+                screenRotation = mScreenRotation.selectedItemPosition,
+                readingDirection = GalleryView.sanitizeLayoutMode(mReadingDirection.selectedItemPosition),
+                pageScaling = GalleryView.sanitizeScaleMode(mScaleMode.selectedItemPosition),
+                startPosition = GalleryView.sanitizeStartPosition(mStartPosition.selectedItemPosition),
+                doublePageMode = mDoublePageMode.isChecked,
+                doublePageModeLandscape = mDoublePageModeLandscape.isChecked,
+                doublePageOffset = mDoublePageOffset.isChecked,
+                doublePageGapDp = mDoublePageGap.progress,
+            )
+            val baseSnapshot = activeSnapshot()
+            var display = baseSnapshot.display
+            mDisplayViews?.let { display = it.readInto(display) }
+            mControlsViews?.let { display = it.readDisplayFieldsInto(display) }
+            val controls = mControlsViews?.readControls() ?: baseSnapshot.controls
+            val context = buildReaderContext()
+            val scope = scopeOverride ?: if (context.canScopePerGallery && mPerGallerySwitch.isChecked) {
+                ReaderWriteScope.PER_GALLERY
+            } else {
+                ReaderWriteScope.GLOBAL
+            }
+            val transition = mReaderConfigResolver.commit(
+                context = context,
+                commit = ReaderMenuCommit(
+                    scope = scope,
+                    clearGalleryOverride = clearOverride,
+                    layout = layout,
+                    display = display,
+                    controls = controls,
+                ),
+                previous = activeSnapshot(),
+            )
+            applyReaderTransition(transition, deferRecreate = true)
+            mHasGalleryOverride = transition.snapshot.hasGalleryOverride
+            if (context.canScopePerGallery) {
+                updateScopeUi(mPerGallerySwitch.isChecked)
+            }
+        }
+
+        private fun Spinner.onUserItemSelected(
+            currentValue: () -> Int,
+            transform: (Int) -> Int = { it },
+            onCommit: (Int) -> Unit,
+        ) {
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (mBinding) return
+                    val normalized = transform(position)
+                    if (normalized != currentValue()) {
+                        onCommit(normalized)
+                    }
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+
     }
 
     private inner class NotifyTask : Runnable {
@@ -2782,11 +3163,17 @@ class GalleryActivity :
         private fun onTapMenuArea() {
             val builder = AlertDialog.Builder(this@GalleryActivity)
             val helper = GalleryMenuHelper(builder.context)
-            builder.setTitle(R.string.gallery_menu_title)
-                .setView(helper.view)
-                .setPositiveButton(android.R.string.ok, helper)
+            builder.setView(helper.view)
+                .setNeutralButton(R.string.gallery_menu_more_settings) { _, _ ->
+                    startActivity(SettingsActivity.createReadIntent(this@GalleryActivity))
+                }
+                .setPositiveButton(R.string.gallery_menu_done, null)
                 .setOnDismissListener {
-                    if (Settings.readingFullscreen) {
+                    if (helper.needsRecreate()) {
+                        if (!isFinishing && !isDestroyed) {
+                            recreate()
+                        }
+                    } else if (Settings.readingFullscreen && !isFinishing && !isDestroyed) {
                         insetsController?.hide(WindowInsetsCompat.Type.systemBars())
                     }
                 }
@@ -2974,6 +3361,7 @@ class GalleryActivity :
         const val KEY_PAGE = "page"
         const val KEY_CURRENT_INDEX = "current_index"
         private const val KEY_USER_LAYOUT_MODE = "user_layout_mode"
+        private const val KEY_SHOW_DEV_HUD = "show_dev_hud"
         private const val READER_SIDEBAR_TOGGLE_OPEN_REST_ALPHA = 0.62f
         private const val READER_SIDEBAR_TOGGLE_REST_ALPHA = 0.45f
         private const val READER_SIDEBAR_TOGGLE_HIDDEN_ALPHA = 0f
