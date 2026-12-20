@@ -81,6 +81,17 @@
     <string name="share_image">分享图片</string>
     <string name="start_download_original">开始下载原图，请稍候…</string>
     <string name="image_saved">图片已保存至 %s</string>
+    <string name="gallery_menu_tab_layout">布局</string>
+    <string name="gallery_menu_tab_display">显示</string>
+    <string name="gallery_menu_tab_controls">控制</string>
+    <string name="gallery_menu_per_gallery_only">仅应用于当前画廊</string>
+    <string name="gallery_menu_per_gallery_summary_on">布局修改仅对当前画廊生效</string>
+    <string name="gallery_menu_per_gallery_summary_off">将修改全局默认布局</string>
+    <string name="gallery_menu_reset_to_global">恢复全局</string>
+    <string name="gallery_menu_more_settings">更多设置</string>
+    <string name="gallery_menu_turn_page_interval">自动翻页间隔</string>
+    <string name="gallery_menu_page_animation">翻页动画</string>
+    <string name="gallery_menu_done">完成</string>
 
     <!-- Navigation Bar -->
     <string name="homepage">主页</string>

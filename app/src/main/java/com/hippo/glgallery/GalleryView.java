@@ -98,6 +98,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private static final int METHOD_SET_SPREAD_PAGES = 26;
     private static final int METHOD_SET_COLOR_FILTER_MODE = 27;
     private static final int METHOD_SET_DISABLE_PAGE_ANIMATION = 28;
+    private static final int METHOD_APPLY_READER_CONFIG = 29;
     private final Context mContext;
     private final GestureRecognizer mGestureRecognizer;
     @Nullable
@@ -244,6 +245,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private int mScaleMode;
     private int mStartPosition;
     private int mIndex;
+    private boolean mDoublePageMode;
     private boolean mDoublePageOffset;
     private int mDoublePageGap;
 
@@ -277,6 +279,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         mEmptyString = build.mEmptyString;
         mDoublePageOffset = build.mDoublePageOffset;
         mDoublePageGap = build.mDoublePageGap;
+        mDoublePageMode = build.mDoublePageMode;
         mSpreadPages = (BitSet) build.mSpreadPages.clone();
 
         setBackgroundColor(mBackgroundColor);
@@ -330,6 +333,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         if (mPagerLayoutManager == null) {
             mPagerLayoutManager = new PagerLayoutManager(mContext, this,
                     mScaleMode, mStartPosition, 1.0f, mPagerInterval);
+            mPagerLayoutManager.setDoublePageMode(mDoublePageMode);
             mPagerLayoutManager.setDoublePageOffset(mDoublePageOffset);
             mPagerLayoutManager.setDoublePageGap(mDoublePageGap);
             mPagerLayoutManager.setSpreadPages(mSpreadPages);
@@ -852,22 +856,72 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
     }
 
+    public static final class ReaderLayoutConfig {
+        public final int layoutMode;
+        public final int scaleMode;
+        public final int startPosition;
+        public final boolean doublePageMode;
+        public final boolean doublePageOffset;
+        public final int doublePageGapPx;
+        public final int pagerIntervalPx;
+        public final int scrollIntervalPx;
+        public final int colorFilterMode;
+        public final boolean disablePageAnimation;
+
+        public ReaderLayoutConfig(
+                int layoutMode,
+                int scaleMode,
+                int startPosition,
+                boolean doublePageMode,
+                boolean doublePageOffset,
+                int doublePageGapPx,
+                int pagerIntervalPx,
+                int scrollIntervalPx,
+                int colorFilterMode,
+                boolean disablePageAnimation) {
+            this.layoutMode = layoutMode;
+            this.scaleMode = scaleMode;
+            this.startPosition = startPosition;
+            this.doublePageMode = doublePageMode;
+            this.doublePageOffset = doublePageOffset;
+            this.doublePageGapPx = doublePageGapPx;
+            this.pagerIntervalPx = pagerIntervalPx;
+            this.scrollIntervalPx = scrollIntervalPx;
+            this.colorFilterMode = colorFilterMode;
+            this.disablePageAnimation = disablePageAnimation;
+        }
+    }
+
+    public void applyReaderConfig(@NonNull ReaderLayoutConfig config) {
+        postMethod(METHOD_APPLY_READER_CONFIG, config);
+    }
+
+    private void applyReaderConfigInternal(@NonNull ReaderLayoutConfig config) {
+        setScaleModeInternal(sanitizeScaleMode(config.scaleMode));
+        setStartPositionInternal(sanitizeStartPosition(config.startPosition));
+        setDoublePageModeInternal(config.doublePageMode);
+        setDoublePageOffsetInternal(config.doublePageOffset);
+        setDoublePageGapInternal(config.doublePageGapPx);
+        setPagerIntervalInternal(config.pagerIntervalPx);
+        setScrollIntervalInternal(config.scrollIntervalPx);
+        setColorFilterModeInternal(sanitizeColorFilterMode(config.colorFilterMode));
+        setDisablePageAnimationInternal(config.disablePageAnimation);
+        setLayoutModeInternal(sanitizeLayoutMode(config.layoutMode));
+    }
+
     public void setDoublePageMode(boolean doublePageMode) {
-        mMethodList.add(METHOD_SET_DOUBLE_PAGE_MODE);
-        mArgsList.add(new Object[] { doublePageMode });
-        invalidate();
+        postMethod(METHOD_SET_DOUBLE_PAGE_MODE, doublePageMode);
     }
 
     private void setDoublePageModeInternal(boolean doublePageMode) {
+        mDoublePageMode = doublePageMode;
         if (mPagerLayoutManager != null) {
             mPagerLayoutManager.setDoublePageMode(doublePageMode);
         }
     }
 
     public void setDoublePageOffset(boolean doublePageOffset) {
-        mMethodList.add(METHOD_SET_DOUBLE_PAGE_OFFSET);
-        mArgsList.add(new Object[] { doublePageOffset });
-        invalidate();
+        postMethod(METHOD_SET_DOUBLE_PAGE_OFFSET, doublePageOffset);
     }
 
     private void setDoublePageOffsetInternal(boolean doublePageOffset) {
@@ -897,6 +951,9 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     }
 
     private void setColorFilterModeInternal(int mode) {
+        if (mColorFilterMode == mode) {
+            return;
+        }
         mColorFilterMode = mode;
         for (int i = 0, n = getComponentCount(); i < n; i++) {
             GLView child = getComponent(i);
@@ -1053,6 +1110,9 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
                     break;
                 case METHOD_SET_DISABLE_PAGE_ANIMATION:
                     setDisablePageAnimationInternal((Boolean) args[0]);
+                    break;
+                case METHOD_APPLY_READER_CONFIG:
+                    applyReaderConfigInternal((ReaderLayoutConfig) args[0]);
                     break;
             }
         }

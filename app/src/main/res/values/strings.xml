@@ -86,6 +86,17 @@
     <string name="share_image">Share image</string>
     <string name="start_download_original">Downloading, please wait…</string>
     <string name="image_saved">Image saved to %s</string>
+    <string name="gallery_menu_tab_layout">Layout</string>
+    <string name="gallery_menu_tab_display">Display</string>
+    <string name="gallery_menu_tab_controls">Controls</string>
+    <string name="gallery_menu_per_gallery_only">Apply to this gallery only</string>
+    <string name="gallery_menu_per_gallery_summary_on">Layout changes apply to this gallery only</string>
+    <string name="gallery_menu_per_gallery_summary_off">Layout changes update global defaults</string>
+    <string name="gallery_menu_reset_to_global">Reset to global</string>
+    <string name="gallery_menu_more_settings">More settings</string>
+    <string name="gallery_menu_turn_page_interval">Turn page interval</string>
+    <string name="gallery_menu_page_animation">Page turn animation</string>
+    <string name="gallery_menu_done">Done</string>
 
     <!-- Navigation Bar -->
     <string name="default_display_name" translatable="false">Little Hippo</string>

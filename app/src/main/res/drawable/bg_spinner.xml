@@ -7,5 +7,5 @@
     </item>
     <item
         android:drawable="@drawable/v_arrow_drop_down"
-        android:gravity="right|center_vertical" />
+        android:gravity="end|center_vertical" />
 </layer-list>

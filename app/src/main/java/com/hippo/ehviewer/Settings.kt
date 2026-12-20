@@ -744,6 +744,9 @@ object Settings {
 
     val disablePageAnimation: Boolean
         get() = getBoolean(KEY_DISABLE_PAGE_ANIMATION, DEFAULT_DISABLE_PAGE_ANIMATION)
+    fun putDisablePageAnimation(value: Boolean) {
+        putBoolean(KEY_DISABLE_PAGE_ANIMATION, value)
+    }
 
     val keepScreenOn: Boolean
         get() = getBoolean(KEY_KEEP_SCREEN_ON, DEFAULT_KEEP_SCREEN_ON)
@@ -835,8 +838,10 @@ object Settings {
         putBoolean(KEY_DOUBLE_PAGE_OFFSET, value)
     }
 
+    val doublePageGapDp: Int
+        get() = getInt(KEY_DOUBLE_PAGE_GAP, DEFAULT_DOUBLE_PAGE_GAP)
     val doublePageGap: Int
-        get() = dip2px(getInt(KEY_DOUBLE_PAGE_GAP, DEFAULT_DOUBLE_PAGE_GAP))
+        get() = dip2px(doublePageGapDp)
     fun putDoublePageGap(value: Int) {
         putInt(KEY_DOUBLE_PAGE_GAP, value)
     }
