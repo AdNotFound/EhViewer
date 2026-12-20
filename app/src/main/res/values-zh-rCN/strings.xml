@@ -76,6 +76,7 @@
     <string name="page_menu_save">保存</string>
     <string name="page_menu_save_to">保存到…</string>
     <string name="page_menu_download_original">下载原图</string>
+    <string name="preview_menu_copy_page_link">复制页面链接</string>
     <string name="gallery_menu_title">菜单</string>
     <string name="share_image">分享图片</string>
     <string name="start_download_original">开始下载原图，请稍候…</string>

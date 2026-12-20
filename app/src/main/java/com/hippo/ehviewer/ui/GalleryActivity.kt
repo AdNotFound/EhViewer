@@ -562,6 +562,7 @@ class GalleryActivity :
                     override val galleryView: GalleryView? get() = mGalleryView
                     override val isDoublePageMode: Boolean get() = this@GalleryActivity.isDoublePageMode
                     override val isRTL: Boolean get() = mLayoutMode == GalleryView.LAYOUT_RIGHT_TO_LEFT
+                    override fun onPageLongClick(pageIndex: Int) = showPageDialog(pageIndex)
                 },
             )
             mReaderSidebarRecyclerView!!.layoutManager = LinearLayoutManager(this)

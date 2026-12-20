@@ -112,6 +112,7 @@ import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.client.data.GalleryTagGroup
 import com.hippo.ehviewer.client.data.ListUrlBuilder
+import com.hippo.ehviewer.client.data.PreviewSet
 import com.hippo.ehviewer.client.data.galleryDetailPreviewUpdates
 import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.client.exception.EhException
@@ -1275,10 +1276,29 @@ class GalleryDetailScene :
             mGridLayout!!.addView(view)
             image.setTag(R.id.index, i)
             image.setOnClickListener(this)
+            image.setOnLongClickListener {
+                showPreviewMenu(gd, previewSet, i, image)
+                true
+            }
             val text = view.findViewById<TextView>(R.id.text)
             text.text = (previewSet.getPosition(i) + 1).toString()
             previewSet.load(image, gd.gid, i)
         }
+    }
+
+    private fun showPreviewMenu(
+        gd: GalleryDetail,
+        previewSet: PreviewSet,
+        index: Int,
+        image: LoadImageView,
+    ) {
+        val ctx = context ?: return
+        showPreviewThumbnailMenu(
+            context = ctx,
+            pageIndex = previewSet.getPosition(index),
+            pageUrl = previewSet.getPageUrlAt(index),
+            onReload = { previewSet.load(image, gd.gid, index) },
+        )
     }
 
     private fun getLargeDetailLeftWidth(root: View): Int {

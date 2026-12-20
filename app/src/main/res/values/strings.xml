@@ -81,6 +81,7 @@
     <string name="page_menu_save">Save</string>
     <string name="page_menu_save_to">Save to…</string>
     <string name="page_menu_download_original">Download original</string>
+    <string name="preview_menu_copy_page_link">Copy page link</string>
     <string name="gallery_menu_title">Menu</string>
     <string name="share_image">Share image</string>
     <string name="start_download_original">Downloading, please wait…</string>

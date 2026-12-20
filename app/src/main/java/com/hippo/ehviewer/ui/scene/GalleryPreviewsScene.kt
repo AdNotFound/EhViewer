@@ -260,6 +260,18 @@ class GalleryPreviewsScene : ToolbarScene() {
         return true
     }
 
+    private fun onItemLongClick(position: Int, image: LoadImageView): Boolean {
+        val ctx = context ?: return false
+        val preview = mHelper?.getDataAtEx(position) ?: return false
+        showPreviewThumbnailMenu(
+            context = ctx,
+            pageIndex = preview.position,
+            pageUrl = preview.pageUrl,
+            onReload = { preview.load(image) },
+        )
+        return true
+    }
+
     private fun onGetPreviewSetSuccess(result: Pair<PreviewSet, Int>, taskId: Int) {
         if (null != mHelper && mHelper!!.isCurrentTask(taskId) && null != mGalleryInfo) {
             val previewSet = result.first
@@ -355,6 +367,7 @@ class GalleryPreviewsScene : ToolbarScene() {
                 }
             }
             holder.itemView.setOnClickListener { onItemClick(position) }
+            holder.itemView.setOnLongClickListener { onItemLongClick(position, holder.image) }
         }
 
         override fun getItemCount(): Int = if (mHelper != null) mHelper!!.size() else 0
