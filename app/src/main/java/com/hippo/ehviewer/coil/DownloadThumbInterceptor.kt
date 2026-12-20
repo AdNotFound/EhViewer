@@ -24,6 +24,7 @@ import coil3.request.SuccessResult
 import com.hippo.ehviewer.EhApplication.Companion.thumbCache
 import com.hippo.ehviewer.Settings.downloadLocation
 import com.hippo.ehviewer.spider.DownloadInfoMagics.decodeMagicRequestOrUrl
+import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.unifile.UniFile
 import com.hippo.util.sendTo
@@ -94,7 +95,7 @@ object DownloadThumbInterceptor : Interceptor {
             if (dot < 0) continue
             val ext = name.substring(dot).lowercase(Locale.US)
             if (ext !in SpiderDen.COMPAT_IMAGE_EXTENSIONS) continue
-            if (bestName == null || naturalCompare(name, bestName) < 0) {
+            if (bestName == null || LocalGalleryPreviews.naturalCompare(name, bestName) < 0) {
                 best = file
                 bestName = name
             }
@@ -102,33 +103,4 @@ object DownloadThumbInterceptor : Interceptor {
         return best
     }
 
-    private fun naturalCompare(a: String, b: String): Int {
-        var ia = 0
-        var ib = 0
-        val na = a.length
-        val nb = b.length
-        while (ia < na && ib < nb) {
-            val ca = a[ia]
-            val cb = b[ib]
-            if (ca.isDigit() && cb.isDigit()) {
-                val startA = ia
-                while (ia < na && a[ia].isDigit()) ia++
-                val startB = ib
-                while (ib < nb && b[ib].isDigit()) ib++
-                val numA = a.substring(startA, ia).trimStart('0')
-                val numB = b.substring(startB, ib).trimStart('0')
-                if (numA.length != numB.length) return numA.length.compareTo(numB.length)
-                val cmp = numA.compareTo(numB)
-                if (cmp != 0) return cmp
-                val rawLenCmp = (ia - startA).compareTo(ib - startB)
-                if (rawLenCmp != 0) return rawLenCmp
-            } else {
-                val cmp = ca.lowercaseChar().compareTo(cb.lowercaseChar())
-                if (cmp != 0) return cmp
-                ia++
-                ib++
-            }
-        }
-        return na.compareTo(nb)
-    }
 }

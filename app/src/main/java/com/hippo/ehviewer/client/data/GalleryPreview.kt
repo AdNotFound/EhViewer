@@ -16,6 +16,7 @@
 package com.hippo.ehviewer.client.data
 
 import android.os.Parcelable
+import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.util.isAtLeastQ
 import com.hippo.widget.LoadImageView
 import kotlinx.parcelize.Parcelize
@@ -32,14 +33,19 @@ class GalleryPreview(
     var offsetY: Int = Int.MIN_VALUE,
     var clipWidth: Int = Int.MIN_VALUE,
     var clipHeight: Int = Int.MIN_VALUE,
+    var isLocalSource: Boolean = false,
 ) : Parcelable {
     fun hasPreviewAspect(): Boolean = previewWidth > 0 && previewHeight > 0
 
     fun hasClipAspect(): Boolean = clipWidth > 0 && clipHeight > 0
 
     fun load(view: LoadImageView) {
-        view.setClip(offsetX, offsetY, clipWidth, clipHeight)
         // Disable Coil crossfade — sidebar thumbnails use their own alpha fade-in
-        view.load(imageKey!!, imageUrl!!, crossfade = false, hardware = offsetY == Int.MIN_VALUE || isAtLeastQ)
+        LocalGalleryPreviews.loadInto(
+            preview = this,
+            view = view,
+            crossfade = false,
+            hardware = offsetY == Int.MIN_VALUE || isAtLeastQ,
+        )
     }
 }

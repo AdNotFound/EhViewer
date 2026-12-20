@@ -132,6 +132,7 @@ import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.spider.AdPageStateStore
 import com.hippo.ehviewer.spider.DownloadInfoMagics.encodeMagicRequest
+import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderInfo
 import com.hippo.ehviewer.spider.SpiderQueen
@@ -1402,7 +1403,20 @@ class GalleryDetailScene :
         val previewSet = gd.previewSet
         val previewCount = getTargetPreviewCount()
         if (gd.previewPages <= 0 || previewSet == null || previewSet.size() == 0) {
-            mPreviewText!!.setText(R.string.no_previews)
+            if (EhDownloadManager.containDownloadInfo(gd.gid)) {
+                mPreviewText!!.setText(R.string.no_previews)
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val local = LocalGalleryPreviews.loadPage(gd.gid, page = 0, pageSize = previewCount) ?: return@launch
+                    if (mGalleryDetail?.gid != gd.gid) return@launch
+                    gd.previewSet = local.toPreviewSet()
+                    gd.previewPages = local.totalPages
+                    if (gd.pages <= 0) gd.pages = local.totalCount
+                    mPreviews?.visibility = View.VISIBLE
+                    bindPreviews(gd)
+                }
+            } else {
+                mPreviewText!!.setText(R.string.no_previews)
+            }
             return
         } else if (gd.previewPages == 1 && previewSet.size() <= previewCount) {
             mPreviewText!!.setText(R.string.no_more_previews)
@@ -2502,10 +2516,11 @@ class GalleryDetailScene :
     }
 
     private fun tryShowBasicInfoForUnavailableGallery(error: String): Boolean {
-        if (!isGalleryUnavailable(error)) {
+        val galleryInfo = mGalleryInfo ?: return false
+        val isDownloaded = EhDownloadManager.containDownloadInfo(galleryInfo.gid)
+        if (!isGalleryUnavailable(error) && !isDownloaded) {
             return false
         }
-        val galleryInfo = mGalleryInfo ?: return false
         val fallbackDetail = GalleryDetail(galleryInfo).apply {
             comments = GalleryCommentList(arrayOf<GalleryComment>(), false)
         }
@@ -2514,6 +2529,9 @@ class GalleryDetailScene :
         updateDownloadState()
         adjustViewVisibility(STATE_NORMAL, true)
         bindViewSecond()
+        if (isDownloaded) {
+            bindPreviews(fallbackDetail)
+        }
         showTip(error, LENGTH_LONG)
         return true
     }

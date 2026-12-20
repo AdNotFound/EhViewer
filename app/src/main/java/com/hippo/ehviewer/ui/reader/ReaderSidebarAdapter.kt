@@ -444,7 +444,7 @@ class ReaderSidebarAdapter(
             }
             if (preview.hasClipAspect()) {
                 preview.load(view)
-            } else if (preview.offsetY == Int.MIN_VALUE && preview.hasPreviewAspect()) {
+            } else if (preview.offsetY == Int.MIN_VALUE && (preview.hasPreviewAspect() || preview.isLocalSource)) {
                 view.resetClip()
                 preview.load(view)
             } else {

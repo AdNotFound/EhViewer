@@ -39,6 +39,8 @@ fun getLargePreviewKey(gid: Long, index: Int) = "preview:large:$gid:$index"
 
 fun getNormalPreviewKey(url: String) = NormalPreviewKeyRegex.find(url)?.let { "preview:normal:${it.groupValues[1]}:${it.groupValues[2]}" } ?: url
 
+fun getLocalPreviewKey(gid: Long, position: Int): String = "preview:local:$gid:$position"
+
 val String.isNormalPreviewKey
     get() = startsWith("preview:normal:")
 

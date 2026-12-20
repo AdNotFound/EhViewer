@@ -27,6 +27,8 @@ import coil3.load
 import coil3.request.Disposable
 import coil3.request.allowHardware
 import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Size
 import coil3.size.SizeResolver
 import com.hippo.drawable.PreciselyClipDrawable
 import com.hippo.ehviewer.R
@@ -65,6 +67,7 @@ open class LoadImageView @JvmOverloads constructor(
     private var mPendingClipOffsetY = Int.MIN_VALUE
     private var mPendingClipWidth = Int.MIN_VALUE
     private var mPendingClipHeight = Int.MIN_VALUE
+    private var mMaxTargetSizePx: Int? = null
 
     fun interface OnLoadingStateChangeListener {
         fun onLoadingStateChanged(isLoading: Boolean)
@@ -143,6 +146,7 @@ open class LoadImageView @JvmOverloads constructor(
         url: String,
         crossfade: Boolean = true,
         hardware: Boolean = true,
+        maxTargetSizePx: Int? = null,
     ) {
         mIsAdBlocked = false
         mIsLoading = true
@@ -159,6 +163,7 @@ open class LoadImageView @JvmOverloads constructor(
         mUrl = url
         mCrossfade = crossfade
         mHardware = hardware
+        mMaxTargetSizePx = maxTargetSizePx
         if (oldUrl != null && oldUrl != url) {
             urlRegistry.remove(oldUrl, this)
         }
@@ -177,7 +182,12 @@ open class LoadImageView @JvmOverloads constructor(
             placeholderMemoryCacheKey(key)
             memoryCacheKey(key)
             diskCacheKey(key)
-            size(SizeResolver.ORIGINAL)
+            if (maxTargetSizePx != null && maxTargetSizePx > 0) {
+                size(Size(maxTargetSizePx, maxTargetSizePx))
+                precision(Precision.INEXACT)
+            } else {
+                size(SizeResolver.ORIGINAL)
+            }
             if (!crossfade) crossfade(false)
             listener(
                 onStart = {
@@ -279,7 +289,7 @@ open class LoadImageView @JvmOverloads constructor(
         if (mLastLoadFailed && clearedDiskKeys.add(key)) {
             context.imageLoader.diskCache?.remove(key)
         }
-        load(key, url, mCrossfade, mHardware)
+        load(key, url, mCrossfade, mHardware, mMaxTargetSizePx)
     }
 
     override fun setImageDrawable(drawable: Drawable?) {
@@ -324,7 +334,7 @@ open class LoadImageView @JvmOverloads constructor(
         if (mNeedReloadOnAttach) {
             mNeedReloadOnAttach = false
             val key = mKey ?: return
-            load(key, url, mCrossfade, mHardware)
+            load(key, url, mCrossfade, mHardware, mMaxTargetSizePx)
         }
     }
 

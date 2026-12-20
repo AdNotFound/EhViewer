@@ -49,6 +49,7 @@ import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
 import com.hippo.ehviewer.spider.AdPageStateStore
+import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.spider.ThumbnailAdScanner
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.util.getParcelableCompat
@@ -72,6 +73,7 @@ class GalleryPreviewsScene : ToolbarScene() {
     private var mHelper: GalleryPreviewHelper? = null
     private var mHasFirstRefresh = false
     private var mScrollTo = 0
+    private var mLastRequestedPage = 0
     private val mBlockedPages = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
     private suspend fun refreshBlockedPages() {
@@ -367,6 +369,24 @@ class GalleryPreviewsScene : ToolbarScene() {
     }
 
     private fun onGetPreviewSetFailure(e: Exception, taskId: Int) {
+        val info = mGalleryInfo
+        val page = mLastRequestedPage
+        if (info != null && mHelper != null && mHelper!!.isCurrentTask(taskId)) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val local = LocalGalleryPreviews.loadPage(info.gid, page = page)
+                if (mHelper?.isCurrentTask(taskId) != true) return@launch
+                if (local != null) {
+                    mHelper!!.onGetPageData(taskId, local.totalPages, 0, null, null, local.previews)
+                    if (mScrollTo != 0 && mScrollTo < local.previews.size) {
+                        mHelper!!.scrollTo(mScrollTo)
+                        mScrollTo = 0
+                    }
+                } else {
+                    mHelper!!.onGetException(taskId, e)
+                }
+            }
+            return
+        }
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
             mHelper!!.onGetException(taskId, e)
         }
@@ -443,6 +463,7 @@ class GalleryPreviewsScene : ToolbarScene() {
                 onGetException(taskId, EhException(getString(R.string.error_cannot_find_gallery)))
                 return
             }
+            mLastRequestedPage = page
             val url =
                 EhUrl.getGalleryDetailUrl(mGalleryInfo!!.gid, mGalleryInfo!!.token, page, false)
             val request = EhRequest()
