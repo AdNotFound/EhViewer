@@ -17,16 +17,16 @@
  */
 package com.hippo.ehviewer.spider
 
+import com.hippo.ehviewer.client.data.AbstractGalleryInfo
 import com.hippo.ehviewer.client.thumbUrl
-import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.download.DownloadManager
 
 object DownloadInfoMagics {
     private const val DOWNLOAD_INFO_DIRNAME_URL_MAGIC = "$"
     private const val DOWNLOAD_INFO_DIRNAME_URL_SEPARATOR = "|"
 
-    fun encodeMagicRequest(info: DownloadInfo): String {
-        val url = info.thumbUrl!!
+    fun encodeMagicRequest(info: AbstractGalleryInfo): String {
+        val url = info.thumbUrl.orEmpty()
         val location = DownloadManager.getDownloadDirname(info.gid)
         return if (location.isNullOrBlank()) {
             url
@@ -36,8 +36,13 @@ object DownloadInfoMagics {
     }
 
     fun decodeMagicRequestOrUrl(encoded: String): Pair<String, String?> = if (encoded.startsWith(DOWNLOAD_INFO_DIRNAME_URL_MAGIC)) {
-        val (a, b) = encoded.removePrefix(DOWNLOAD_INFO_DIRNAME_URL_MAGIC).split(DOWNLOAD_INFO_DIRNAME_URL_SEPARATOR)
-        a to b
+        val payload = encoded.removePrefix(DOWNLOAD_INFO_DIRNAME_URL_MAGIC)
+        val sep = payload.indexOf(DOWNLOAD_INFO_DIRNAME_URL_SEPARATOR)
+        if (sep >= 0) {
+            payload.substring(0, sep) to payload.substring(sep + DOWNLOAD_INFO_DIRNAME_URL_SEPARATOR.length)
+        } else {
+            encoded to null
+        }
     } else {
         encoded to null
     }

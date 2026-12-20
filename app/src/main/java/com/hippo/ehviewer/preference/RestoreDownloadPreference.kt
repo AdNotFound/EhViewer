@@ -18,6 +18,7 @@ package com.hippo.ehviewer.preference
 import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
+import android.util.Xml
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
@@ -25,8 +26,9 @@ import com.hippo.ehviewer.client.EhEngine.fillGalleryListByApi
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.BaseGalleryInfo
 import com.hippo.ehviewer.client.parser.GalleryDetailUrlParser
+import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.download.DownloadManager
-import com.hippo.ehviewer.spider.SpiderDen.Companion.getGalleryDownloadDir
+import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderInfo
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.SPIDER_INFO_FILENAME
 import com.hippo.ehviewer.spider.readFromUniFile
@@ -44,13 +46,25 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import okio.buffer
 import okio.source
+import org.xmlpull.v1.XmlPullParser
+import java.io.StringReader
+import java.util.Locale
 
 class RestoreDownloadPreference(
     context: Context,
     attrs: AttributeSet? = null,
 ) : TaskPreference(context, attrs) {
     @SuppressLint("ParcelCreator")
-    private class RestoreItem(val dirname: String, gid: Long, token: String) : BaseGalleryInfo(gid, token)
+    private class RestoreItem(
+        val dir: UniFile,
+        val dirname: String,
+        val fallbackTitle: String,
+        val fallbackPages: Int,
+        val localImageCount: Int?,
+        val needsSpiderInfo: Boolean,
+        gid: Long,
+        token: String?,
+    ) : BaseGalleryInfo(gid, token)
 
     override val jobTitle = JOB_TITLE_RESTORE_DOWNLOAD
 
@@ -86,50 +100,97 @@ class RestoreDownloadPreference(
     companion object {
         private fun getRestoreItem(
             dir: UniFile,
-            nonSpiderInfoItemList: MutableList<Long>,
-            onDirRestored: () -> Unit,
+            seenGids: MutableSet<Long>,
+            onRestoreDir: () -> Unit,
         ): RestoreItem? {
             if (!dir.isDirectory) return null
             return runCatching {
-                val result = dir.findFile(SPIDER_INFO_FILENAME)?.let {
-                    readFromUniFile(it)?.run {
-                        GalleryDetailUrlParser.Result(gid, token!!)
-                    }
-                } ?: dir.findFile(COMIC_INFO_FILE)?.let { file ->
-                    file.openInputStream().source().buffer().use {
-                        GalleryDetailUrlParser.parse(it.readUtf8())
-                    }.also {
-                        it?.apply { nonSpiderInfoItemList.add(gid) }
-                    }
-                } ?: return null
-                val gid = result.gid
-                val dirname = dir.name!!
+                var comicInfoTitle: String? = null
+                var spiderPages = 0
+                var needsSpiderInfo = false
+                val gid: Long
+                val token: String?
+                val spiderInfo = dir.findFile(SPIDER_INFO_FILENAME)?.let { readFromUniFile(it) }
+                if (spiderInfo != null) {
+                    gid = spiderInfo.gid
+                    token = spiderInfo.token
+                    spiderPages = spiderInfo.pages
+                } else {
+                    val comicFile = dir.findFile(COMIC_INFO_FILE) ?: return null
+                    val xml = comicFile.openInputStream().source().buffer().use { it.readUtf8() }
+                    comicInfoTitle = parseComicInfoTitle(xml)
+                    val parsed = GalleryDetailUrlParser.parse(xml) ?: return null
+                    gid = parsed.gid
+                    token = parsed.token
+                    needsSpiderInfo = true
+                }
+                if (!seenGids.add(gid)) return null
+                val dirname = dir.name ?: return null
                 if (DownloadManager.containDownloadInfo(gid)) {
-                    // Restore download dir to avoid re-download
                     val dbDirname = DownloadManager.getDownloadDirname(gid)
                     if (null == dbDirname || dirname != dbDirname) {
                         DownloadManager.putDownloadDirname(gid, dirname)
-                        onDirRestored()
+                        onRestoreDir()
                     }
                     return null
                 }
-                RestoreItem(dirname, gid, result.token)
+                val fallbackTitle = comicInfoTitle ?: stripGidPrefix(dirname, gid)
+                val localImageCount = if (spiderPages > 0) null else countLocalImages(dir)
+            val fallbackPages = if (spiderPages > 0) spiderPages else (localImageCount ?: 0)
+                RestoreItem(dir, dirname, fallbackTitle, fallbackPages, localImageCount, needsSpiderInfo, gid, token)
             }.onFailure {
                 it.printStackTrace()
             }.getOrNull()
+        }
+
+        private fun parseComicInfoTitle(xml: String): String? = runCatching {
+            val parser = Xml.newPullParser()
+            parser.setInput(StringReader(xml))
+            var eventType = parser.eventType
+            while (eventType != XmlPullParser.END_DOCUMENT) {
+                if (eventType == XmlPullParser.START_TAG && parser.name == "Title") {
+                    return@runCatching parser.nextText().trim().takeIf { it.isNotEmpty() }
+                }
+                eventType = parser.next()
+            }
+            null
+        }.getOrNull()
+
+        private fun stripGidPrefix(dirname: String, gid: Long): String {
+            val prefix = "$gid-"
+            return if (dirname.startsWith(prefix) && dirname.length > prefix.length) {
+                dirname.removePrefix(prefix)
+            } else {
+                dirname
+            }
+        }
+
+        private fun countLocalImages(dir: UniFile): Int {
+            val files = dir.listFiles() ?: return 0
+            return files.count { file ->
+                val name = file.name ?: return@count false
+                if (!file.isFile || name.startsWith(".")) return@count false
+                val dot = name.lastIndexOf('.')
+                dot >= 0 && name.substring(dot).lowercase(Locale.US) in SpiderDen.COMPAT_IMAGE_EXTENSIONS
+            }
         }
 
         private suspend fun doRealWorkAndApply(): String {
             val dir = Settings.downloadLocation ?: return RESTORE_FAILED
             val files = dir.listFiles() ?: return RESTORE_FAILED
             var restoreDirCount = 0
-            val nonSpiderInfoItemList = mutableListOf<Long>()
             val result = runSuspendCatching {
-                files.mapNotNull {
-                    getRestoreItem(it, nonSpiderInfoItemList) { restoreDirCount++ }
-                }.also {
-                    fillGalleryListByApi(it, EhUrl.referer)
+                val seenGids = HashSet<Long>()
+                val items = files.mapNotNull { getRestoreItem(it, seenGids) { restoreDirCount++ } }
+                val apiItems = items.filter { !it.token.isNullOrBlank() }
+                if (apiItems.isNotEmpty()) {
+                    runSuspendCatching {
+                        fillGalleryListByApi(apiItems, EhUrl.referer)
+                    }.onFailure {
+                        it.printStackTrace()
+                    }
                 }
+                items
             }.onFailure {
                 it.printStackTrace()
             }.getOrNull() ?: return RESTORE_FAILED
@@ -138,27 +199,37 @@ class RestoreDownloadPreference(
                 return RESTORE_COUNT_MSG(restoreDirCount)
             }
 
-            var count = 0
-            withUIContext {
-                result.forEach { item ->
-                    if (null != item.title) {
-                        val gid = item.gid
-                        // Put to download
-                        DownloadManager.addDownload(item, null)
-                        // Put download dir to DB
-                        DownloadManager.putDownloadDirname(gid, item.dirname)
-                        count++
-                    }
+            val itemStates = result.map { item ->
+                val isLocalFallback = item.title.isNullOrBlank()
+                if (isLocalFallback) {
+                    item.title = item.fallbackTitle
                 }
-            }
-            // Create missing .ehviewer files off the main thread
-            result.forEach { item ->
-                if (null != item.title && item.gid in nonSpiderInfoItemList) {
-                    getGalleryDownloadDir(item.gid)?.run {
-                        createFile(SPIDER_INFO_FILENAME)?.also {
+                if (item.pages <= 0) {
+                    item.pages = item.fallbackPages
+                }
+                if (item.needsSpiderInfo) {
+                    runCatching {
+                        item.dir.createFile(SPIDER_INFO_FILENAME)?.also {
                             SpiderInfo(item.gid, item.token, item.pages).saveToUniFile(it)
                         }
+                    }.onFailure {
+                        it.printStackTrace()
                     }
+                }
+                val state = if (isLocalFallback && item.pages > 0) {
+                    val localCount = item.localImageCount ?: countLocalImages(item.dir)
+                    if (localCount >= item.pages) DownloadInfo.STATE_FINISH else DownloadInfo.STATE_NONE
+                } else {
+                    DownloadInfo.STATE_NONE
+                }
+                item to state
+            }
+            var count = 0
+            withUIContext {
+                itemStates.forEach { (item, state) ->
+                    DownloadManager.putDownloadDirname(item.gid, item.dirname)
+                    DownloadManager.addDownload(item, null, state)
+                    count++
                 }
             }
             return RESTORE_COUNT_MSG(count + restoreDirCount)

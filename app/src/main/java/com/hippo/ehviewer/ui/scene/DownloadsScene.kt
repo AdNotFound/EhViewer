@@ -1138,12 +1138,15 @@ class DownloadsScene :
                 return
             }
             val info = mList!![holder.bindingAdapterPosition]
-            info.thumb?.let {
+            val thumbRequest = encodeMagicRequest(info)
+            if (thumbRequest.isNotEmpty()) {
                 holder.thumb.load(
                     getThumbKey(info.gid),
-                    encodeMagicRequest(info),
+                    thumbRequest,
                     hardware = false,
                 )
+            } else {
+                holder.thumb.load(R.drawable.image_failed)
             }
             holder.title.text = EhUtils.getSuitableTitle(info)
             holder.uploader.text = info.uploader

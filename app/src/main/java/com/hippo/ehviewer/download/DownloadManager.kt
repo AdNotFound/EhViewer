@@ -413,7 +413,11 @@ object DownloadManager : OnSpiderListener {
         }
     }
 
-    fun addDownload(galleryInfo: GalleryInfo, label: String?) {
+    fun addDownload(
+        galleryInfo: GalleryInfo,
+        label: String?,
+        state: Int = DownloadInfo.STATE_NONE,
+    ) {
         if (containDownloadInfo(galleryInfo.gid)) {
             // Contain
             return
@@ -422,7 +426,7 @@ object DownloadManager : OnSpiderListener {
         // It is new download info
         val info = DownloadInfo(galleryInfo)
         info.label = label
-        info.state = DownloadInfo.STATE_NONE
+        info.state = state
         info.time = System.currentTimeMillis()
 
         // Add to label download list

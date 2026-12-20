@@ -26,6 +26,7 @@ object GalleryApiParser {
         val ja = jo.getJSONArray("gmetadata")
         for (i in 0 until ja.length()) {
             val g = ja.getJSONObject(i)
+            if (g.has("error")) continue
             val gid = g.getLong("gid")
             val gi = galleryInfoList.find { it.gid == gid } ?: continue
             gi.title = ParserUtils.trim(g.getString("title"))
