@@ -202,8 +202,7 @@ class ReaderSidebarScrollIndicator @JvmOverloads constructor(
 
     private fun computeThumbStart(track: Int, thumbLen: Float, offset: Int, range: Int, extent: Int): Float {
         val progress = offset.toFloat() / (range - extent)
-        val visualProgress = if (isHorizontal && isReversedHorizontal) 1f - progress else progress
-        return (track - thumbLen) * visualProgress
+        return (track - thumbLen) * progress
     }
 
     override fun onDraw(canvas: Canvas) {
