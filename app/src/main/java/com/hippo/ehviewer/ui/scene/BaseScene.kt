@@ -25,10 +25,10 @@ import android.util.SparseArray
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver.OnPreDrawListener
 import androidx.annotation.IdRes
 import androidx.annotation.StringRes
 import androidx.core.view.GravityCompat
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.SoftwareKeyboardControllerCompat
 import androidx.core.view.WindowCompat
 import androidx.drawerlayout.widget.DrawerLayout
@@ -36,6 +36,7 @@ import com.hippo.ehviewer.ui.MainActivity
 import com.hippo.scene.SceneFragment
 import com.hippo.util.getSparseParcelableArrayCompat
 import com.hippo.util.isAtLeastR
+import java.util.concurrent.TimeUnit
 
 abstract class BaseScene : SceneFragment() {
     private var drawerView: View? = null
@@ -181,16 +182,12 @@ abstract class BaseScene : SceneFragment() {
     @SuppressLint("RtlHardcoded")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        postponeEnterTransition()
-        view.viewTreeObserver.addOnPreDrawListener(
-            object : OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    view.viewTreeObserver.removeOnPreDrawListener(this)
-                    startPostponedEnterTransition()
-                    return true
-                }
-            },
-        )
+        if (sharedElementEnterTransition != null) {
+            postponeEnterTransition(300L, TimeUnit.MILLISECONDS)
+            OneShotPreDrawListener.add(view) {
+                startPostponedEnterTransition()
+            }
+        }
 
         // Update left drawer locked state
         if (needShowLeftDrawer()) {

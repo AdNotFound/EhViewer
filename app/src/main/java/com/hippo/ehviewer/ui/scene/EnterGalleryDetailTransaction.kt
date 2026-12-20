@@ -33,20 +33,19 @@ class EnterGalleryDetailTransaction(
         exit: Fragment,
         enter: Fragment,
     ): Boolean {
-        if (mThumb == null || enter !is GalleryDetailScene) {
+        if (mThumb == null || !mThumb.isAttachedToWindow || enter !is GalleryDetailScene) {
             return false
         }
-        ViewCompat.getTransitionName(mThumb)?.let {
-            exit.sharedElementReturnTransition =
-                TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
-            exit.exitTransition =
-                TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
-            enter.sharedElementEnterTransition =
-                TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
-            enter.enterTransition =
-                TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
-            transaction.addSharedElement(mThumb, it)
-        }
+        val transitionName = ViewCompat.getTransitionName(mThumb) ?: return false
+        exit.sharedElementReturnTransition =
+            TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
+        exit.exitTransition =
+            TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
+        enter.sharedElementEnterTransition =
+            TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
+        enter.enterTransition =
+            TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
+        transaction.addSharedElement(mThumb, transitionName)
         return true
     }
 }

@@ -2434,24 +2434,25 @@ class GalleryDetailScene :
             exit: Fragment,
             enter: Fragment,
         ): Boolean {
-            if (enter !is GalleryListScene &&
-                enter !is DownloadsScene &&
-                enter !is FavoritesScene &&
-                enter !is HistoryScene
+            if (!mThumb.isAttachedToWindow || (
+                    enter !is GalleryListScene &&
+                        enter !is DownloadsScene &&
+                        enter !is FavoritesScene &&
+                        enter !is HistoryScene
+                    )
             ) {
                 return false
             }
-            ViewCompat.getTransitionName(mThumb)?.let {
-                exit.sharedElementReturnTransition =
-                    TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
-                exit.exitTransition =
-                    TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
-                enter.sharedElementEnterTransition =
-                    TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
-                enter.enterTransition =
-                    TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
-                transaction.addSharedElement(mThumb, it)
-            }
+            val transitionName = ViewCompat.getTransitionName(mThumb) ?: return false
+            exit.sharedElementReturnTransition =
+                TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
+            exit.exitTransition =
+                TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
+            enter.sharedElementEnterTransition =
+                TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
+            enter.enterTransition =
+                TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
+            transaction.addSharedElement(mThumb, transitionName)
             return true
         }
     }
