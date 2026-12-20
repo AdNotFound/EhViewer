@@ -447,8 +447,12 @@ class MainActivity :
         if (Settings.displayName == getString(R.string.getting_display_name)) {
             Settings.putDisplayName(null)
         }
-        if (EhCookieStore.hasSignedIn() && Settings.displayName.isNullOrEmpty()) {
-            ProfileSync.sync(showToastOnFailure = false)
+        if (Settings.displayName.isNullOrEmpty()) {
+            lifecycleScope.launchIO {
+                if (EhCookieStore.hasSignedIn()) {
+                    ProfileSync.sync(showToastOnFailure = false)
+                }
+            }
         }
         updateProfile()
     }
