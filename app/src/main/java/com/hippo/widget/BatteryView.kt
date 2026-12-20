@@ -120,6 +120,11 @@ class BatteryView @JvmOverloads constructor(
         }
     }
 
+    fun setHudShadow(radiusPx: Float, iconPadPx: Float, shadowColor: Int) {
+        setShadowLayer(radiusPx, 0f, 0f, shadowColor)
+        mDrawable?.setShadow(iconPadPx, shadowColor)
+    }
+
     override fun setTextColor(color: Int) {
         if (mCurrentColor == color) {
             return

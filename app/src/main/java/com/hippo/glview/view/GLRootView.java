@@ -109,7 +109,7 @@ public class GLRootView extends GLSurfaceView
     }
 
     private static final long TOP_STRIP_SETTLED_INTERVAL_MS = 350;
-    private static final long TOP_STRIP_ACTIVE_INTERVAL_MS = 500;
+    private static final long TOP_STRIP_ACTIVE_INTERVAL_MS = 800;
 
     private final Object mTopStripLock = new Object();
     private TopStripLightListener mTopStripLightListener;
@@ -248,18 +248,27 @@ public class GLRootView extends GLSurfaceView
         int readWidth = union.getWidth();
         int readHeight = union.getHeight();
         int size = readWidth * readHeight * 4;
-        if (mTopStripBuffer == null || mTopStripBuffer.capacity() != size) {
+        if (mTopStripBuffer == null || mTopStripBuffer.capacity() < size) {
             mTopStripBuffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
         }
         ByteBuffer buffer = mTopStripBuffer;
         buffer.clear();
+        buffer.limit(size);
+        // Drain pre-existing GL errors so the check below applies to glReadPixels.
+        while (GLES20.glGetError() != GLES20.GL_NO_ERROR) {
+            // no-op
+        }
         // GL origin is bottom-left: Android's union.bottom maps to height - union.bottom.
         GLES20.glReadPixels(union.getLeft(), height - union.getBottom(), readWidth, readHeight,
                 GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer);
-        if (GLES20.glGetError() != GLES20.GL_NO_ERROR) {
+        int readError = GLES20.glGetError();
+        long sampledAt = SystemClock.uptimeMillis();
+        synchronized (mTopStripLock) {
+            mLastTopStripSample = sampledAt;
+        }
+        if (readError != GLES20.GL_NO_ERROR) {
             return;
         }
-        mLastTopStripSample = SystemClock.uptimeMillis();
 
         Boolean[] snapshot = null;
         synchronized (mTopStripLock) {
@@ -764,6 +773,9 @@ public class GLRootView extends GLSurfaceView
 
             mSurfaceWidth = width;
             mSurfaceHeight = height;
+            synchronized (mTopStripLock) {
+                mLastTopStripSample = 0L;
+            }
             mCanvas.setSize(width, height);
         }
 
