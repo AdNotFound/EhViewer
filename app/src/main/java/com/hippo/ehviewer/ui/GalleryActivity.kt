@@ -55,6 +55,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
+import android.view.animation.DecelerateInterpolator
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.widget.AdapterView
@@ -145,6 +146,7 @@ import com.hippo.util.withUIContext
 import com.hippo.widget.BatteryView
 import com.hippo.widget.ColorView
 import com.hippo.widget.LoadImageView
+import com.hippo.widget.MaxHeightFrameLayout
 import com.hippo.yorozuya.AnimationUtils
 import com.hippo.yorozuya.ConcurrentPool
 import com.hippo.yorozuya.FileUtils
@@ -2681,6 +2683,7 @@ class GalleryActivity :
             view.findViewById(R.id.gallery_menu_tab_display_indicator),
             view.findViewById(R.id.gallery_menu_tab_controls_indicator),
         )
+        private val mContent: MaxHeightFrameLayout = view.findViewById(R.id.gallery_menu_content)
         private val mLayoutPage: View = view.findViewById(R.id.tab_layout_page)
         private val mDisplayStub: ViewStub = view.findViewById(R.id.tab_display_stub)
         private val mControlsStub: ViewStub = view.findViewById(R.id.tab_controls_stub)
@@ -2715,13 +2718,23 @@ class GalleryActivity :
         private val mInitialReadTheme: Int = mInitialSnapshot.display.readTheme
         private val mInitialReadingFullscreen: Boolean = mInitialSnapshot.display.readingFullscreen
         private var mHasGalleryOverride: Boolean = mInitialSnapshot.hasGalleryOverride
+        private var mCurrentTab: Int = 0
         private var mBinding: Boolean = false
 
         init {
             mTabButtons.forEachIndexed { index, tab ->
-                tab.setOnClickListener { selectTab(index) }
+                tab.setOnClickListener { selectTab(index, animate = true) }
             }
-            selectTab(0)
+            mContent.onHorizontalSwipe = { step ->
+                val next = (mCurrentTab + step).coerceIn(0, mTabButtons.lastIndex)
+                if (next != mCurrentTab) {
+                    selectTab(next, animate = true)
+                    true
+                } else {
+                    false
+                }
+            }
+            selectTab(0, animate = false)
 
             mBinding = true
             if (mInitialSnapshot.context.canScopePerGallery) {
@@ -3018,13 +3031,37 @@ class GalleryActivity :
             return ControlsTabViews(mControlsStub.inflate()).also { mControlsViews = it }
         }
 
-        private fun selectTab(index: Int) {
+        private fun selectTab(index: Int, animate: Boolean = false) {
+            val previousTab = mCurrentTab
+            if (animate && index == previousTab) return
+            mCurrentTab = index
             if (index == 1) ensureDisplayViews()
             if (index == 2) ensureControlsViews()
 
-            mLayoutPage.visibility = if (index == 0) View.VISIBLE else View.GONE
-            mDisplayViews?.root?.visibility = if (index == 1) View.VISIBLE else View.GONE
-            mControlsViews?.root?.visibility = if (index == 2) View.VISIBLE else View.GONE
+            val pages = arrayOf(mLayoutPage, mDisplayViews?.root, mControlsViews?.root)
+            for (i in pages.indices) {
+                val page = pages[i] ?: continue
+                page.animate().cancel()
+                page.translationX = 0f
+                page.alpha = 1f
+                page.visibility = if (i == index) View.VISIBLE else View.GONE
+            }
+
+            if (animate) {
+                pages[index]?.let { target ->
+                    val isRtl = mContent.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                    val forward = index > previousTab
+                    val direction = if (forward != isRtl) 1f else -1f
+                    target.translationX = (28f * resources.displayMetrics.density) * direction
+                    target.alpha = 0f
+                    target.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(160L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                }
+            }
 
             for (i in mTabButtons.indices) {
                 val active = i == index
