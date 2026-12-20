@@ -85,6 +85,7 @@
     <string name="page_menu_save">Save</string>
     <string name="page_menu_save_to">Save to…</string>
     <string name="page_menu_download_original">Download original</string>
+    <string name="preview_menu_copy_page_link">Copy page link</string>
     <string name="page_menu_copy_link">Copy image link</string>
     <string name="page_menu_copy_diagnostics">Copy page diagnostics</string>
     <string name="action_ad_scan_diagnostics">Ad scan diagnostics</string>

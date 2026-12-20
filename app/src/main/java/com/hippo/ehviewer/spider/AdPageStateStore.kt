@@ -18,6 +18,8 @@
 package com.hippo.ehviewer.spider
 
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.adblock.AdPageAction
+import com.hippo.ehviewer.adblock.AdPageMode
 
 data class AdPageStateSnapshot(
     val blockedPages: Set<Int> = emptySet(),
@@ -43,6 +45,44 @@ object AdPageStateStore {
     }
 
     fun loadBypassedPages(gid: Long): Set<Int> = readFromCache(gid)?.bypassedAdPagesSnapshot().orEmpty()
+
+    fun modeFor(gid: Long, pageIndex: Int): AdPageMode {
+        if (!Settings.stripExtraneousAds) return AdPageMode.NORMAL
+        val info = readFromCache(gid) ?: return AdPageMode.NORMAL
+        return when {
+            info.isBypassedAdPage(pageIndex) -> AdPageMode.BYPASSED
+            pageIndex in info.storedBlockedAdPagesSnapshot() -> AdPageMode.BLOCKED
+            else -> AdPageMode.NORMAL
+        }
+    }
+
+    fun applyPreviewAction(
+        gid: Long,
+        token: String,
+        totalPages: Int,
+        pageIndex: Int,
+        action: AdPageAction,
+    ) {
+        val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
+            hasAds = true
+        }
+        when (action) {
+            AdPageAction.SHOW_PAGE -> {
+                info.addBypassedAdPage(pageIndex)
+                info.saveToCache()
+            }
+            AdPageAction.RESTORE_BLOCKING -> {
+                info.removeBypassedAdPage(pageIndex)
+                info.saveToCache()
+            }
+            AdPageAction.MARK_AS_AD -> {
+                info.removeBypassedAdPage(pageIndex)
+                info.addBlockedAdPage(pageIndex)
+                info.saveToCache()
+                ThumbnailAdScanner.notifyAdBlocked(gid, pageIndex, true)
+            }
+        }
+    }
 
     fun persistBlockedPages(
         gid: Long,

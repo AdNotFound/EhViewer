@@ -319,6 +319,47 @@ class GalleryPreviewsScene : ToolbarScene() {
         return true
     }
 
+    private fun onItemLongClick(position: Int, image: LoadImageView): Boolean {
+        val ctx = context ?: return false
+        val preview = mHelper?.getDataAtEx(position) ?: return false
+        val info = mGalleryInfo
+        val extraActions = if (info != null) {
+            buildPreviewAdActions(
+                context = ctx,
+                scope = viewLifecycleOwner.lifecycleScope,
+                gid = info.gid,
+                token = info.token,
+                totalPages = info.pages.takeIf { it > 0 } ?: (mHelper?.size() ?: 0),
+                hasAds = info.hasAds,
+                pageIndex = preview.position,
+                onAdStateChanged = {
+                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                        val updated = AdPageStateStore.loadEffectiveBlockedPages(info.gid)
+                        withContext(Dispatchers.Main) {
+                            mBlockedPages.clear()
+                            mBlockedPages.addAll(updated)
+                            mAdapter?.notifyItemChanged(position)
+                        }
+                    }
+                },
+            )
+        } else {
+            emptyList()
+        }
+        showPreviewThumbnailMenu(
+            context = ctx,
+            pageIndex = preview.position,
+            pageUrl = preview.pageUrl,
+            onReload = {
+                if (!(Settings.stripExtraneousAds && mBlockedPages.contains(preview.position))) {
+                    preview.load(image)
+                }
+            },
+            extraActions = extraActions,
+        )
+        return true
+    }
+
     private fun onGetPreviewSetSuccess(result: Pair<PreviewSet, Int>, taskId: Int) {
         if (null != mHelper && mHelper!!.isCurrentTask(taskId) && null != mGalleryInfo) {
             val previewSet = result.first
@@ -445,6 +486,7 @@ class GalleryPreviewsScene : ToolbarScene() {
                 }
             }
             holder.itemView.setOnClickListener { onItemClick(position) }
+            holder.itemView.setOnLongClickListener { onItemLongClick(position, holder.image) }
         }
 
         override fun getItemCount(): Int = if (mHelper != null) mHelper!!.size() else 0

@@ -27,7 +27,7 @@
         auto:aspect="0.667"
         auto:maxAspect="0.8"
         auto:minAspect="0.5"
-        auto:retryType="longClick" />
+        auto:retryType="none" />
 
     <TextView
         android:id="@+id/text"

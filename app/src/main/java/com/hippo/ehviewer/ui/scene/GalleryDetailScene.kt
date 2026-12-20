@@ -114,6 +114,7 @@ import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.client.data.GalleryTagGroup
 import com.hippo.ehviewer.client.data.ListUrlBuilder
+import com.hippo.ehviewer.client.data.PreviewSet
 import com.hippo.ehviewer.client.data.galleryDetailPreviewUpdates
 import com.hippo.ehviewer.client.data.hasAds
 import com.hippo.ehviewer.client.data.isWebtoon
@@ -1446,6 +1447,10 @@ class GalleryDetailScene :
             mGridLayout!!.addView(view)
             image.setTag(R.id.index, i)
             image.setOnClickListener(this)
+            image.setOnLongClickListener {
+                showPreviewMenu(gd, previewSet, i, image)
+                true
+            }
             val text = view.findViewById<TextView>(R.id.text)
             val page = previewSet.getPosition(i)
             text.text = (page + 1).toString()
@@ -1455,6 +1460,39 @@ class GalleryDetailScene :
                 previewSet.load(image, gd.gid, i)
             }
         }
+    }
+
+    private fun showPreviewMenu(
+        gd: GalleryDetail,
+        previewSet: PreviewSet,
+        index: Int,
+        image: LoadImageView,
+    ) {
+        val ctx = context ?: return
+        val page = previewSet.getPosition(index)
+        val extraActions = buildPreviewAdActions(
+            context = ctx,
+            scope = viewLifecycleOwner.lifecycleScope,
+            gid = gd.gid,
+            token = gd.token,
+            totalPages = gd.pages,
+            hasAds = gd.hasAds,
+            pageIndex = page,
+            onAdStateChanged = {
+                viewLifecycleOwner.lifecycleScope.launch { syncPreviewAdBlockState() }
+            },
+        )
+        showPreviewThumbnailMenu(
+            context = ctx,
+            pageIndex = page,
+            pageUrl = previewSet.getPageUrlAt(index),
+            onReload = {
+                if (page !in mBoundBlockedPages) {
+                    previewSet.load(image, gd.gid, index)
+                }
+            },
+            extraActions = extraActions,
+        )
     }
 
     private fun getLargeDetailLeftWidth(root: View): Int {

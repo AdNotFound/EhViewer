@@ -80,6 +80,7 @@
     <string name="page_menu_save">保存</string>
     <string name="page_menu_save_to">保存到…</string>
     <string name="page_menu_download_original">下载原图</string>
+    <string name="preview_menu_copy_page_link">复制页面链接</string>
     <string name="page_menu_copy_link">复制图片链接</string>
     <string name="page_menu_copy_diagnostics">复制页面诊断信息</string>
     <string name="action_ad_scan_diagnostics">广告扫描诊断</string>

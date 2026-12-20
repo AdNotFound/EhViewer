@@ -72,6 +72,7 @@ class ReaderSidebarAdapter(
         val isDoublePageMode: Boolean
         val isRTL: Boolean
         fun isAdBlocked(index: Int): Boolean = false
+        fun onPageLongClick(pageIndex: Int) {}
     }
 
     override fun getItemId(position: Int): Long = pageStarts[position].toLong()
@@ -167,9 +168,32 @@ class ReaderSidebarAdapter(
         }
         holder.itemView.alpha = 1f
         applyActiveState(holder, position == currentIndex)
-        holder.itemView.setOnClickListener { view ->
+        val isDouble = pageEnd - pageStart > 1
+        val primaryPage = if (isDouble && callbacks.isRTL) pageStart + 1 else pageStart
+        val secondaryPage = if (callbacks.isRTL) pageStart else pageStart + 1
+        val jumpToPage = View.OnClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             callbacks.galleryView?.setCurrentPage(pageStart)
+        }
+        holder.itemView.setOnClickListener(jumpToPage)
+        holder.itemView.setOnLongClickListener {
+            callbacks.onPageLongClick(primaryPage)
+            true
+        }
+        holder.imageSlot.setOnClickListener(jumpToPage)
+        holder.imageSlot.setOnLongClickListener {
+            callbacks.onPageLongClick(primaryPage)
+            true
+        }
+        if (isDouble) {
+            holder.imageSecondarySlot.setOnClickListener(jumpToPage)
+            holder.imageSecondarySlot.setOnLongClickListener {
+                callbacks.onPageLongClick(secondaryPage)
+                true
+            }
+        } else {
+            holder.imageSecondarySlot.setOnClickListener(null)
+            holder.imageSecondarySlot.setOnLongClickListener(null)
         }
     }
 
