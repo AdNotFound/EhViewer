@@ -229,6 +229,7 @@ class GalleryActivity :
     private var mGalleryAdapter: GalleryAdapter? = null
     private var insetsController: WindowInsetsControllerCompat? = null
     private var mMaskView: ColorView? = null
+    private var mWarmMaskView: ColorView? = null
     private var mGalleryHeader: GalleryHeader? = null
     private var mClock: View? = null
     private var mProgress: TextView? = null
@@ -502,6 +503,7 @@ class GalleryActivity :
         setContentView(if (useReaderThumbnailSidebarLayout) R.layout.activity_gallery_large else R.layout.activity_gallery)
         mGLRootView = ViewUtils.`$$`(this, R.id.gl_root_view) as GLRootView
         mMaskView = ViewUtils.`$$`(this, R.id.mask) as ColorView
+        mWarmMaskView = ViewUtils.`$$`(this, R.id.warm_mask) as ColorView
         mClock = ViewUtils.`$$`(this, R.id.clock)
         mProgress = ViewUtils.`$$`(this, R.id.progress) as TextView
         mBattery = ViewUtils.`$$`(this, R.id.battery)
@@ -831,6 +833,7 @@ class GalleryActivity :
 
         // Screen lightness
         setScreenLightness(Settings.customScreenLightness, Settings.screenLightness)
+        setWarmTint(Settings.warmTint, Settings.warmTintStrength)
 
         // Update keep screen on
         if (Settings.keepScreenOn) {
@@ -880,6 +883,8 @@ class GalleryActivity :
             .setSpreadPages(mSpreadPages)
             .setBackgroundColor(theme.resolveColor(android.R.attr.colorBackground))
             .setPagerInterval(if (Settings.showPageInterval) resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) else 0)
+            .setColorFilterMode(Settings.colorFilter)
+            .setDisablePageAnimation(Settings.disablePageAnimation)
             .setScrollInterval(if (Settings.showPageInterval) resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) else 0)
             .setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height))
             .setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval))
@@ -2151,6 +2156,17 @@ class GalleryActivity :
     /**
      * @param lightness 0 - 200
      */
+    private fun setWarmTint(enable: Boolean, strength: Int) {
+        val warmMask = mWarmMaskView ?: return
+        if (enable) {
+            val clamped = MathUtils.clamp(strength, 0, 100)
+            val alpha = clamped * 0x66 / 100
+            warmMask.setColor(Color.argb(alpha, 255, 158, 64))
+        } else {
+            warmMask.setColor(0)
+        }
+    }
+
     private fun setScreenLightness(enable: Boolean, lightness: Int) {
         var mLightness = lightness
         if (null == mMaskView) {
@@ -2553,6 +2569,7 @@ class GalleryActivity :
         private val mScaleMode: Spinner = view.findViewById(R.id.page_scaling)
         private val mStartPosition: Spinner = view.findViewById(R.id.start_position)
         private val mReadTheme: Spinner = view.findViewById(R.id.read_theme)
+        private val mColorFilter: Spinner = view.findViewById(R.id.color_filter)
         private val mKeepScreenOn: SwitchCompat = view.findViewById(R.id.keep_screen_on)
         private val mShowClock: SwitchCompat = view.findViewById(R.id.show_clock)
         private val mShowProgress: SwitchCompat = view.findViewById(R.id.show_progress)
@@ -2566,6 +2583,9 @@ class GalleryActivity :
         private val mReadingFullscreen: SwitchCompat = view.findViewById(R.id.reading_fullscreen)
         private val mCustomScreenLightness: SwitchCompat = view.findViewById(R.id.custom_screen_lightness)
         private val mScreenLightness: SeekBar = view.findViewById(R.id.screen_lightness)
+        private val mWarmTint: SwitchCompat = view.findViewById(R.id.warm_tint)
+        private val mWarmTintStrengthLayout: View = view.findViewById(R.id.warm_tint_strength_layout)
+        private val mWarmTintStrength: SeekBar = view.findViewById(R.id.warm_tint_strength)
         private val mDoublePageModeLandscape: SwitchCompat = view.findViewById(R.id.double_page_mode_landscape)
         private val mDoublePageOffset: SwitchCompat = view.findViewById(R.id.double_page_offset)
         private val mDoublePageGapLayout: ViewGroup = view.findViewById(R.id.double_page_gap_layout)
@@ -2589,6 +2609,7 @@ class GalleryActivity :
             mScaleMode.setSelection(Settings.pageScaling)
             mStartPosition.setSelection(Settings.startPosition)
             mReadTheme.setSelection(Settings.readTheme)
+            mColorFilter.setSelection(Settings.colorFilter)
             mKeepScreenOn.isChecked = Settings.keepScreenOn
             mShowClock.isChecked = Settings.showClock
             mShowProgress.isChecked = Settings.showProgress
@@ -2615,6 +2636,12 @@ class GalleryActivity :
             }
             mScreenLightness.progress = Settings.screenLightness
             mScreenLightness.visibility = if (Settings.customScreenLightness) View.VISIBLE else View.GONE
+            mWarmTint.isChecked = Settings.warmTint
+            mWarmTint.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
+                mWarmTintStrengthLayout.visibility = if (isChecked) View.VISIBLE else View.GONE
+            }
+            mWarmTintStrength.progress = Settings.warmTintStrength
+            mWarmTintStrengthLayout.visibility = if (Settings.warmTint) View.VISIBLE else View.GONE
         }
 
         override fun onClick(dialog: DialogInterface, which: Int) {
@@ -2631,6 +2658,7 @@ class GalleryActivity :
             val startPosition =
                 GalleryView.sanitizeStartPosition(mStartPosition.selectedItemPosition)
             val readTheme = mReadTheme.selectedItemPosition
+            val colorFilter = GalleryView.sanitizeColorFilterMode(mColorFilter.selectedItemPosition)
             val keepScreenOn = mKeepScreenOn.isChecked
             val showClock = mShowClock.isChecked
             val showProgress = mShowProgress.isChecked
@@ -2643,6 +2671,8 @@ class GalleryActivity :
             val readingFullscreen = mReadingFullscreen.isChecked
             val customScreenLightness = mCustomScreenLightness.isChecked
             val screenLightness = mScreenLightness.progress
+            val warmTint = mWarmTint.isChecked
+            val warmTintStrength = mWarmTintStrength.progress
             val oldReadingFullscreen = Settings.readingFullscreen
             val oldReadTheme = Settings.readTheme
             Settings.putScreenRotation(screenRotation)
@@ -2660,6 +2690,7 @@ class GalleryActivity :
             Settings.putPageScaling(scaleMode)
             Settings.putStartPosition(startPosition)
             Settings.putReadTheme(readTheme)
+            Settings.putColorFilter(colorFilter)
             Settings.putKeepScreenOn(keepScreenOn)
             Settings.putShowClock(showClock)
             Settings.putShowProgress(showProgress)
@@ -2675,6 +2706,8 @@ class GalleryActivity :
             Settings.putReadingFullscreen(readingFullscreen)
             Settings.putCustomScreenLightness(customScreenLightness)
             Settings.putScreenLightness(screenLightness)
+            Settings.putWarmTint(warmTint)
+            Settings.putWarmTintStrength(warmTintStrength)
             requestedOrientation = when (screenRotation) {
                 0 -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -2714,6 +2747,8 @@ class GalleryActivity :
             )
             mTurnPageIntervalVal = turnPageInterval
             setScreenLightness(customScreenLightness, screenLightness)
+            mGalleryView!!.setColorFilterMode(colorFilter)
+            setWarmTint(warmTint, warmTintStrength)
             // Update slider
             mLayoutMode = layoutMode
             updateDoublePageMode()

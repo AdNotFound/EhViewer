@@ -465,6 +465,15 @@
     <string name="settings_read_theme_follow_app">アプリに従う</string>
     <string name="settings_read_theme_dark">ダーク</string>
     <string name="settings_read_theme_light">ライト</string>
+    <string name="settings_read_color_filter">カラーフィルター</string>
+    <string name="settings_read_color_filter_none">なし</string>
+    <string name="settings_read_color_filter_grayscale">グレースケール</string>
+    <string name="settings_read_color_filter_invert">色反転</string>
+    <string name="settings_read_color_filter_grayscale_invert">グレースケール＋反転</string>
+    <string name="settings_read_warm_tint">暖色フィルター</string>
+    <string name="settings_read_warm_tint_strength">暖色の強さ</string>
+    <string name="settings_read_disable_page_animation">ページめくりアニメーションを無効化</string>
+    <string name="settings_read_disable_page_animation_summary">遷移なしで即座に切り替え、電子ペーパーの残像を抑えます</string>
     <string name="settings_read_keep_screen_on">常に画面を ON にする</string>
     <string name="settings_read_show_clock">時計を表示する</string>
     <string name="settings_read_show_progress">進捗を表示する</string>

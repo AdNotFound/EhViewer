@@ -68,6 +68,15 @@
         app:useSimpleSummaryProvider="true"
         app:iconSpaceReserved="false" />
 
+    <rikka.preference.SimpleMenuPreference
+        android:defaultValue="0"
+        android:key="read_color_filter"
+        android:title="@string/settings_read_color_filter"
+        app:entries="@array/read_color_filter_entries"
+        app:entryValues="@array/read_color_filter_entry_values"
+        app:useSimpleSummaryProvider="true"
+        app:iconSpaceReserved="false" />
+
     <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="keep_screen_on"
@@ -199,5 +208,27 @@
         android:max="200"
         app:iconSpaceReserved="false"
         app:showSeekBarValue="true" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:key="read_warm_tint"
+        android:title="@string/settings_read_warm_tint"
+        app:iconSpaceReserved="false" />
+
+    <SeekBarPreference
+        android:defaultValue="35"
+        android:dependency="read_warm_tint"
+        android:key="read_warm_tint_strength"
+        android:title="@string/settings_read_warm_tint_strength"
+        android:max="100"
+        app:iconSpaceReserved="false"
+        app:showSeekBarValue="true" />
+
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:key="read_disable_page_animation"
+        android:title="@string/settings_read_disable_page_animation"
+        android:summary="@string/settings_read_disable_page_animation_summary"
+        app:iconSpaceReserved="false" />
 
 </PreferenceScreen>

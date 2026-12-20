@@ -68,6 +68,7 @@ public class GLES20Canvas implements GLCanvas {
     private static final String TEXTURE_MATRIX_UNIFORM = "uTextureMatrix";
     private static final String TEXTURE_SAMPLER_UNIFORM = "uTextureSampler";
     private static final String ALPHA_UNIFORM = "uAlpha";
+    private static final String COLOR_FILTER_UNIFORM = "uColorFilterMode";
     private static final String TEXTURE_COORD_ATTRIBUTE = "aTextureCoordinate";
     private static final String DRAW_VERTEX_SHADER = "uniform mat4 " + MATRIX_UNIFORM + ";\n"
             + "attribute vec2 " + POSITION_ATTRIBUTE + ";\n"
@@ -102,9 +103,19 @@ public class GLES20Canvas implements GLCanvas {
             + "varying vec2 vTextureCoord;\n"
             + "uniform float " + ALPHA_UNIFORM + ";\n"
             + "uniform sampler2D " + TEXTURE_SAMPLER_UNIFORM + ";\n"
+            + "uniform int " + COLOR_FILTER_UNIFORM + ";\n"
             + "void main() {\n"
-            + "  gl_FragColor = texture2D(" + TEXTURE_SAMPLER_UNIFORM + ", vTextureCoord);\n"
-            + "  gl_FragColor *= " + ALPHA_UNIFORM + ";\n"
+            + "  vec4 c = texture2D(" + TEXTURE_SAMPLER_UNIFORM + ", vTextureCoord);\n"
+            + "  if (" + COLOR_FILTER_UNIFORM + " == 1) {\n"
+            + "    float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));\n"
+            + "    c.rgb = vec3(g);\n"
+            + "  } else if (" + COLOR_FILTER_UNIFORM + " == 2) {\n"
+            + "    c.rgb = c.a - c.rgb;\n"
+            + "  } else if (" + COLOR_FILTER_UNIFORM + " == 3) {\n"
+            + "    float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));\n"
+            + "    c.rgb = vec3(c.a - g);\n"
+            + "  }\n"
+            + "  gl_FragColor = c * " + ALPHA_UNIFORM + ";\n"
             + "}\n";
     private static final int INITIAL_RESTORE_STATE_SIZE = 8;
     private static final int MATRIX_SIZE = 16;
@@ -117,6 +128,7 @@ public class GLES20Canvas implements GLCanvas {
     private static final int INDEX_TEXTURE_MATRIX = 2;
     private static final int INDEX_TEXTURE_SAMPLER = 3;
     private static final int INDEX_ALPHA = 4;
+    private static final int INDEX_COLOR_FILTER = 5;
     // Handle indices -- mesh
     private static final int INDEX_TEXTURE_COORD = 2;
     private static final GLId mGLId = new GLES20IdImpl();
@@ -189,6 +201,7 @@ public class GLES20Canvas implements GLCanvas {
             new UniformShaderParameter(TEXTURE_MATRIX_UNIFORM), // INDEX_TEXTURE_MATRIX
             new UniformShaderParameter(TEXTURE_SAMPLER_UNIFORM), // INDEX_TEXTURE_SAMPLER
             new UniformShaderParameter(ALPHA_UNIFORM), // INDEX_ALPHA
+            new UniformShaderParameter(COLOR_FILTER_UNIFORM), // INDEX_COLOR_FILTER
     };
     ShaderParameter[] mMeshParameters = {
             new AttributeShaderParameter(POSITION_ATTRIBUTE), // INDEX_POSITION
@@ -196,7 +209,9 @@ public class GLES20Canvas implements GLCanvas {
             new AttributeShaderParameter(TEXTURE_COORD_ATTRIBUTE), // INDEX_TEXTURE_COORD
             new UniformShaderParameter(TEXTURE_SAMPLER_UNIFORM), // INDEX_TEXTURE_SAMPLER
             new UniformShaderParameter(ALPHA_UNIFORM), // INDEX_ALPHA
+            new UniformShaderParameter(COLOR_FILTER_UNIFORM), // INDEX_COLOR_FILTER
     };
+    private int mColorFilterMode = COLOR_FILTER_NONE;
     // Keep track of restore state
     private float[] mMatrices = new float[INITIAL_RESTORE_STATE_SIZE * MATRIX_SIZE];
     private float[] mAlphas = new float[INITIAL_RESTORE_STATE_SIZE];
@@ -724,6 +739,8 @@ public class GLES20Canvas implements GLCanvas {
         checkError();
         GLES20.glUniform1f(params[INDEX_ALPHA].handle, getAlpha());
         checkError();
+        GLES20.glUniform1i(params[INDEX_COLOR_FILTER].handle, mColorFilterMode);
+        checkError();
     }
 
     @Override
@@ -975,6 +992,16 @@ public class GLES20Canvas implements GLCanvas {
         bounds.top = Math.round(mTempMatrix[MATRIX_SIZE + 1]);
         bounds.bottom = Math.round(mTempMatrix[MATRIX_SIZE + 5]);
         bounds.sort();
+    }
+
+    @Override
+    public void setColorFilterMode(int mode) {
+        mColorFilterMode = mode;
+    }
+
+    @Override
+    public int getColorFilterMode() {
+        return mColorFilterMode;
     }
 
     @Override

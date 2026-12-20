@@ -96,6 +96,8 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private static final int METHOD_SET_DOUBLE_PAGE_OFFSET = 24;
     private static final int METHOD_SET_DOUBLE_PAGE_GAP = 25;
     private static final int METHOD_SET_SPREAD_PAGES = 26;
+    private static final int METHOD_SET_COLOR_FILTER_MODE = 27;
+    private static final int METHOD_SET_DISABLE_PAGE_ANIMATION = 28;
     private final Context mContext;
     private final GestureRecognizer mGestureRecognizer;
     @Nullable
@@ -229,6 +231,8 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private LayoutManager mLayoutManager;
     private GLTextureView mErrorViewCache;
     private int mPagerInterval;
+    private int mColorFilterMode = GLCanvas.COLOR_FILTER_NONE;
+    private boolean mDisablePageAnimation = false;
     private int mScrollInterval;
     private boolean mEnableRequestFill = true;
     private boolean mRequestFill = false;
@@ -258,6 +262,8 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         mBackgroundColor = build.mBackgroundColor;
         mPageMinHeight = build.mPageMinHeight;
         mPagerInterval = build.mPagerInterval;
+        mColorFilterMode = sanitizeColorFilterMode(build.mColorFilterMode);
+        mDisablePageAnimation = build.mDisablePageAnimation;
         mScrollInterval = build.mScrollInterval;
         mPageInfoInterval = build.mPageInfoInterval;
         mProgressColor = build.mProgressColor;
@@ -300,6 +306,13 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
     }
 
+    public static int sanitizeColorFilterMode(int mode) {
+        if (mode < GLCanvas.COLOR_FILTER_NONE || mode > GLCanvas.COLOR_FILTER_GRAYSCALE_INVERT) {
+            return GLCanvas.COLOR_FILTER_NONE;
+        }
+        return mode;
+    }
+
     @StartPosition
     public static int sanitizeStartPosition(int startPosition) {
         if (startPosition != GalleryView.START_POSITION_TOP_LEFT &&
@@ -320,6 +333,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
             mPagerLayoutManager.setDoublePageOffset(mDoublePageOffset);
             mPagerLayoutManager.setDoublePageGap(mDoublePageGap);
             mPagerLayoutManager.setSpreadPages(mSpreadPages);
+            mPagerLayoutManager.setDisablePageAnimation(mDisablePageAnimation);
         }
     }
 
@@ -878,6 +892,32 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         postMethod(METHOD_SET_SPREAD_PAGES, (BitSet) spreadPages.clone());
     }
 
+    public void setColorFilterMode(int mode) {
+        postMethod(METHOD_SET_COLOR_FILTER_MODE, sanitizeColorFilterMode(mode));
+    }
+
+    private void setColorFilterModeInternal(int mode) {
+        mColorFilterMode = mode;
+        for (int i = 0, n = getComponentCount(); i < n; i++) {
+            GLView child = getComponent(i);
+            if (child instanceof GalleryPageView) {
+                ((GalleryPageView) child).getImageView().setColorFilterMode(mode);
+            }
+        }
+        invalidate();
+    }
+
+    public void setDisablePageAnimation(boolean disable) {
+        postMethod(METHOD_SET_DISABLE_PAGE_ANIMATION, disable);
+    }
+
+    private void setDisablePageAnimationInternal(boolean disable) {
+        mDisablePageAnimation = disable;
+        if (mPagerLayoutManager != null) {
+            mPagerLayoutManager.setDisablePageAnimation(disable);
+        }
+    }
+
     private void setSpreadPagesInternal(@NonNull BitSet spreadPages) {
         mSpreadPages = (BitSet) spreadPages.clone();
         if (mPagerLayoutManager != null) {
@@ -1007,6 +1047,12 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
                     break;
                 case METHOD_SET_SPREAD_PAGES:
                     setSpreadPagesInternal((BitSet) args[0]);
+                    break;
+                case METHOD_SET_COLOR_FILTER_MODE:
+                    setColorFilterModeInternal((Integer) args[0]);
+                    break;
+                case METHOD_SET_DISABLE_PAGE_ANIMATION:
+                    setDisablePageAnimationInternal((Boolean) args[0]);
                     break;
             }
         }
@@ -1189,6 +1235,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
                     mProgressColor, mBackgroundColor, mProgressSize,
                     mPageMinHeight, mPageInfoInterval);
         }
+        page.getImageView().setColorFilterMode(mColorFilterMode);
         return page;
     }
 
@@ -1267,6 +1314,8 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         private int mStartPage = 0;
         private int mBackgroundColor = Color.BLACK;
         private int mPagerInterval = 48;
+        private int mColorFilterMode = GLCanvas.COLOR_FILTER_NONE;
+        private boolean mDisablePageAnimation = false;
         private int mScrollInterval = 24;
         private boolean mDoublePageMode = false;
         private boolean mDoublePageOffset = false;
@@ -1320,6 +1369,16 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
 
         public Builder setPagerInterval(int pagerInterval) {
             mPagerInterval = pagerInterval;
+            return this;
+        }
+
+        public Builder setColorFilterMode(int colorFilterMode) {
+            mColorFilterMode = colorFilterMode;
+            return this;
+        }
+
+        public Builder setDisablePageAnimation(boolean disablePageAnimation) {
+            mDisablePageAnimation = disablePageAnimation;
             return this;
         }
 
