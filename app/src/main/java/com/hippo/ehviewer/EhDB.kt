@@ -21,6 +21,7 @@ import androidx.paging.PagingSource
 import androidx.room.Room.databaseBuilder
 import com.hippo.ehviewer.EhApplication.Companion.ehDatabase
 import com.hippo.ehviewer.client.EhFilter
+import com.hippo.ehviewer.client.URL_PREFIX_THUMB_E
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.dao.BasicDao
 import com.hippo.ehviewer.dao.BookmarkInfo
@@ -318,6 +319,7 @@ object EhDB {
         val errorList = mutableListOf<String>()
         var oldDB: EhDatabase? = null
         var result: String? = null
+        context.deleteDatabase(tmpDBName)
         runCatching {
             oldDB = databaseBuilder(context, EhDatabase::class.java, tmpDBName)
                 .createFromInputStream { context.contentResolver.openInputStream(uri) }.build()
@@ -418,6 +420,28 @@ object EhDB {
                         return if (index != -1 && !isNull(index)) getInt(index) else null
                     }
 
+                    fun android.database.Cursor.getFloatOrNull(columnName: String): Float? {
+                        val index = getColumnIndex(columnName)
+                        return if (index != -1 && !isNull(index)) getFloat(index) else null
+                    }
+
+                    fun hasTable(name: String): Boolean = rawDB.rawQuery(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
+                        arrayOf(name),
+                    ).use { it.moveToFirst() }
+
+                    val hasGalleries = hasTable("GALLERIES")
+
+                    fun galleryQuery(table: String): String = if (hasGalleries) {
+                        "SELECT t.*, g.* FROM $table t LEFT JOIN GALLERIES g ON t.GID = g.GID"
+                    } else {
+                        "SELECT * FROM $table"
+                    }
+
+                    fun normalizeThumb(thumb: String?): String? = thumb?.takeIf { it.isNotEmpty() }?.let {
+                        if (it.startsWith("http://") || it.startsWith("https://")) it else URL_PREFIX_THUMB_E + it.trimStart('/')
+                    }
+
                     // 1. Download Labels
                     runCatching {
                         val cursor = rawDB.rawQuery("SELECT * FROM DOWNLOAD_LABELS", null)
@@ -426,7 +450,7 @@ object EhDB {
                             while (c.moveToNext()) {
                                 val label = c.getStringOrNull("LABEL")
                                 if (label != null && existingLabels.find { it.label == label } == null) {
-                                    db.downloadLabelDao().insert(DownloadLabel(label = label, time = c.getLongOrNull("TIME") ?: 0L))
+                                    db.downloadLabelDao().insert(DownloadLabel(label = label, time = c.getLongOrNull("TIME") ?: c.getLongOrNull("POSITION") ?: 0L))
                                 }
                             }
                         }
@@ -435,14 +459,13 @@ object EhDB {
                     // 2. Downloads
                     runCatching {
                         val manager = DownloadManager
-                        val cursor = rawDB.rawQuery("SELECT * FROM DOWNLOADS", null)
+                        val cursor = rawDB.rawQuery(galleryQuery("DOWNLOADS"), null)
                         cursor.use { c ->
                             val list = mutableListOf<DownloadInfo>()
                             while (c.moveToNext()) {
                                 val gid = c.getLongOrNull("GID") ?: continue
                                 if (!manager.containDownloadInfo(gid)) {
-                                    val thumb = c.getStringOrNull("THUMB")
-                                    if (thumb.isNullOrEmpty()) continue
+                                    val thumb = normalizeThumb(c.getStringOrNull("THUMB")) ?: continue
                                     val info = DownloadInfo()
                                     info.gid = gid
                                     info.token = c.getStringOrNull("TOKEN")
@@ -452,9 +475,9 @@ object EhDB {
                                     info.category = c.getIntOrNull("CATEGORY") ?: 0
                                     info.posted = c.getStringOrNull("POSTED")
                                     info.uploader = c.getStringOrNull("UPLOADER")
-                                    info.rating = c.getIntOrNull("RATING")?.toFloat() ?: 0f
+                                    info.rating = c.getFloatOrNull("RATING") ?: 0f
                                     info.simpleLanguage = c.getStringOrNull("SIMPLE_LANGUAGE")
-                                    info.state = c.getIntOrNull("STATE") ?: 0
+                                    info.state = c.getIntOrNull("STATE")?.takeIf { it in DownloadInfo.STATE_INVALID..DownloadInfo.STATE_FAILED } ?: DownloadInfo.STATE_NONE
                                     info.legacy = c.getIntOrNull("LEGACY") ?: 0
                                     info.time = c.getLongOrNull("TIME") ?: 0L
                                     info.label = c.getStringOrNull("LABEL")
@@ -469,13 +492,12 @@ object EhDB {
 
                     // 3. History
                     runCatching {
-                        val cursor = rawDB.rawQuery("SELECT * FROM HISTORY", null)
+                        val cursor = rawDB.rawQuery(galleryQuery("HISTORY"), null)
                         cursor.use { c ->
                             val list = mutableListOf<HistoryInfo>()
                             while (c.moveToNext()) {
                                 val gid = c.getLongOrNull("GID") ?: continue
-                                val thumb = c.getStringOrNull("THUMB")
-                                if (thumb.isNullOrEmpty()) continue
+                                val thumb = normalizeThumb(c.getStringOrNull("THUMB")) ?: continue
                                 val info = HistoryInfo()
                                 info.gid = gid
                                 info.token = c.getStringOrNull("TOKEN")
@@ -485,10 +507,10 @@ object EhDB {
                                 info.category = c.getIntOrNull("CATEGORY") ?: 0
                                 info.posted = c.getStringOrNull("POSTED")
                                 info.uploader = c.getStringOrNull("UPLOADER")
-                                info.rating = c.getIntOrNull("RATING")?.toFloat() ?: 0f
+                                info.rating = c.getFloatOrNull("RATING") ?: 0f
                                 info.simpleLanguage = c.getStringOrNull("SIMPLE_LANGUAGE")
                                 info.time = c.getLongOrNull("TIME") ?: 0L
-                                info.favoriteSlotBackingField = c.getIntOrNull("MODE") ?: 0
+                                info.favoriteSlotBackingField = c.getIntOrNull("MODE") ?: c.getIntOrNull("FAVORITE_SLOT")?.plus(2) ?: 0
                                 list.add(info)
                             }
                             if (list.isNotEmpty()) {
@@ -499,13 +521,12 @@ object EhDB {
 
                     // 4. Local Favorites
                     runCatching {
-                        val cursor = rawDB.rawQuery("SELECT * FROM LOCAL_FAVORITES", null)
+                        val cursor = rawDB.rawQuery(galleryQuery("LOCAL_FAVORITES"), null)
                         cursor.use { c ->
                             while (c.moveToNext()) {
                                 val gid = c.getLongOrNull("GID") ?: continue
                                 if (!containLocalFavorites(gid)) {
-                                    val thumb = c.getStringOrNull("THUMB")
-                                    if (thumb.isNullOrEmpty()) continue
+                                    val thumb = normalizeThumb(c.getStringOrNull("THUMB")) ?: continue
                                     val info = LocalFavoriteInfo()
                                     info.gid = gid
                                     info.token = c.getStringOrNull("TOKEN")
@@ -515,7 +536,7 @@ object EhDB {
                                     info.category = c.getIntOrNull("CATEGORY") ?: 0
                                     info.posted = c.getStringOrNull("POSTED")
                                     info.uploader = c.getStringOrNull("UPLOADER")
-                                    info.rating = c.getIntOrNull("RATING")?.toFloat() ?: 0f
+                                    info.rating = c.getFloatOrNull("RATING") ?: 0f
                                     info.simpleLanguage = c.getStringOrNull("SIMPLE_LANGUAGE")
                                     info.time = c.getLongOrNull("TIME") ?: 0L
                                     putLocalFavorites(info)
@@ -542,7 +563,7 @@ object EhDB {
                                         minRating = c.getIntOrNull("MIN_RATING") ?: 0,
                                         pageFrom = c.getIntOrNull("PAGE_FROM") ?: 0,
                                         pageTo = c.getIntOrNull("PAGE_TO") ?: 0,
-                                        time = c.getLongOrNull("TIME") ?: 0L,
+                                        time = c.getLongOrNull("TIME") ?: c.getLongOrNull("POSITION") ?: 0L,
                                     )
                                     importList.add(qs)
                                 }
@@ -586,15 +607,14 @@ object EhDB {
                     }.onFailure { errorList.add("Fallback Filter: " + it.message) }
 
                     // 8. Bookmarks
-                    runCatching {
+                    if (hasTable("BOOKMARKS")) runCatching {
                         val cursor = rawDB.rawQuery("SELECT * FROM BOOKMARKS", null)
                         val currentBookmarks = db.bookmarksBao().list()
                         cursor.use { c ->
                             while (c.moveToNext()) {
                                 val gid = c.getLongOrNull("GID") ?: continue
                                 if (currentBookmarks.find { current -> current.gid == gid } == null) {
-                                    val thumb = c.getStringOrNull("THUMB")
-                                    if (thumb.isNullOrEmpty()) continue
+                                    val thumb = normalizeThumb(c.getStringOrNull("THUMB")) ?: continue
                                     val info = BookmarkInfo()
                                     info.gid = gid
                                     info.token = c.getStringOrNull("TOKEN")
@@ -604,7 +624,7 @@ object EhDB {
                                     info.category = c.getIntOrNull("CATEGORY") ?: 0
                                     info.posted = c.getStringOrNull("POSTED")
                                     info.uploader = c.getStringOrNull("UPLOADER")
-                                    info.rating = c.getIntOrNull("RATING")?.toFloat() ?: 0f
+                                    info.rating = c.getFloatOrNull("RATING") ?: 0f
                                     info.simpleLanguage = c.getStringOrNull("SIMPLE_LANGUAGE")
                                     info.page = c.getIntOrNull("PAGE") ?: 0
                                     info.time = c.getLongOrNull("TIME") ?: 0L
@@ -614,7 +634,6 @@ object EhDB {
                         }
                     }.onFailure { errorList.add("Fallback Bookmarks: " + it.message) }
                 } // rawDB.use
-                context.deleteDatabase(tmpDBName)
 
                 // If fallback completed but accumulated some individual errors, report them
                 result = if (errorList.isNotEmpty()) {
@@ -625,6 +644,8 @@ object EhDB {
             } catch (fallbackException: Exception) {
                 fallbackException.printStackTrace()
                 result = context.getString(R.string.settings_advanced_import_data_cant_read) + "\n" + originalException.message + "\nFallback failed: " + fallbackException.message
+            } finally {
+                context.deleteDatabase(tmpDBName)
             }
         }
 
