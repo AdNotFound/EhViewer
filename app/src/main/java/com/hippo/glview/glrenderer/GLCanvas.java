@@ -219,4 +219,13 @@ public interface GLCanvas {
      * @param height The height of the input rectangle.
      */
     void getBounds(Rect bounds, int x, int y, int width, int height);
+
+    int COLOR_FILTER_NONE = 0;
+    int COLOR_FILTER_GRAYSCALE = 1;
+    int COLOR_FILTER_INVERT = 2;
+    int COLOR_FILTER_GRAYSCALE_INVERT = 3;
+
+    void setColorFilterMode(int mode);
+
+    int getColorFilterMode();
 }

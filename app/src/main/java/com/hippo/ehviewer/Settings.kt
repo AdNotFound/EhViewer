@@ -113,6 +113,14 @@ object Settings {
     private const val DEFAULT_START_POSITION = GalleryView.START_POSITION_TOP_RIGHT
     private const val KEY_READ_THEME = "read_theme"
     private const val DEFAULT_READ_THEME = 1
+    private const val KEY_COLOR_FILTER = "read_color_filter"
+    private const val DEFAULT_COLOR_FILTER = 0
+    private const val KEY_WARM_TINT = "read_warm_tint"
+    private const val DEFAULT_WARM_TINT = false
+    private const val KEY_WARM_TINT_STRENGTH = "read_warm_tint_strength"
+    private const val DEFAULT_WARM_TINT_STRENGTH = 35
+    private const val KEY_DISABLE_PAGE_ANIMATION = "read_disable_page_animation"
+    private const val DEFAULT_DISABLE_PAGE_ANIMATION = false
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val DEFAULT_KEEP_SCREEN_ON = false
     private const val KEY_SHOW_CLOCK = "gallery_show_clock"
@@ -718,6 +726,27 @@ object Settings {
     fun putReadTheme(value: Int) {
         putIntToStr(KEY_READ_THEME, value)
     }
+
+    val colorFilter: Int
+        get() = GalleryView.sanitizeColorFilterMode(getIntFromStr(KEY_COLOR_FILTER, DEFAULT_COLOR_FILTER))
+    fun putColorFilter(value: Int) {
+        putIntToStr(KEY_COLOR_FILTER, GalleryView.sanitizeColorFilterMode(value))
+    }
+
+    val warmTint: Boolean
+        get() = getBoolean(KEY_WARM_TINT, DEFAULT_WARM_TINT)
+    fun putWarmTint(value: Boolean) {
+        putBoolean(KEY_WARM_TINT, value)
+    }
+
+    val warmTintStrength: Int
+        get() = getInt(KEY_WARM_TINT_STRENGTH, DEFAULT_WARM_TINT_STRENGTH)
+    fun putWarmTintStrength(value: Int) {
+        putInt(KEY_WARM_TINT_STRENGTH, value)
+    }
+
+    val disablePageAnimation: Boolean
+        get() = getBoolean(KEY_DISABLE_PAGE_ANIMATION, DEFAULT_DISABLE_PAGE_ANIMATION)
 
     val keepScreenOn: Boolean
         get() = getBoolean(KEY_KEEP_SCREEN_ON, DEFAULT_KEEP_SCREEN_ON)

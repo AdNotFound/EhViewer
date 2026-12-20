@@ -58,6 +58,7 @@ class ImageView extends GLView implements ImageTexture.Callback {
     private boolean mScaleOffsetDirty = true;
     private boolean mPositionInRootDirty = true;
     private boolean mEnableCustomPlace = false;
+    private int mColorFilterMode = GLCanvas.COLOR_FILTER_NONE;
 
     public ImageView() {
         mAlphaAnimation = new AlphaAnimation(0.0f, 1.0f);
@@ -561,7 +562,21 @@ class ImageView extends GLView implements ImageTexture.Callback {
         }
 
         if (!mSrcActual.isEmpty()) {
-            texture.draw(canvas, mSrcActual, mDstActual);
+            int prevMode = canvas.getColorFilterMode();
+            if (prevMode != mColorFilterMode) {
+                canvas.setColorFilterMode(mColorFilterMode);
+                texture.draw(canvas, mSrcActual, mDstActual);
+                canvas.setColorFilterMode(prevMode);
+            } else {
+                texture.draw(canvas, mSrcActual, mDstActual);
+            }
+        }
+    }
+
+    public void setColorFilterMode(int mode) {
+        if (mColorFilterMode != mode) {
+            mColorFilterMode = mode;
+            invalidate();
         }
     }
 

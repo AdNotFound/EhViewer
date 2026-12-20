@@ -952,6 +952,15 @@ public class GLES11Canvas implements GLCanvas {
     }
 
     @Override
+    public void setColorFilterMode(int mode) {
+    }
+
+    @Override
+    public int getColorFilterMode() {
+        return COLOR_FILTER_NONE;
+    }
+
+    @Override
     public GLId getGLId() {
         return mGLId;
     }

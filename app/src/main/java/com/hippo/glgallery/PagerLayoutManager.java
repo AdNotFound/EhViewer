@@ -89,6 +89,7 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
     private boolean mCanScrollBetweenPages = false;
     private boolean mStopAnimationFinger;
     private int mInterval;
+    private boolean mDisablePageAnimation = false;
     private int mIndex;
     private int mRequestedIndex = GalleryPageView.INVALID_INDEX;
     private final Set<Integer> mVisiblePageSet = new HashSet<>();
@@ -109,6 +110,10 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
         mSmoothScroller = new SmoothScroller();
         mPageFling = new PageFling(context);
         mSmoothScaler = new SmoothScaler();
+    }
+
+    public void setDisablePageAnimation(boolean disable) {
+        mDisablePageAnimation = disable;
     }
 
     public void setDoublePageMode(boolean enabled) {
@@ -1961,6 +1966,18 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
         }
 
         public void startSmoothScroll(int dx, int duration) {
+            if (mDisablePageAnimation) {
+                int offsetX = dx;
+                while (offsetX != 0) {
+                    int oldOffsetX = offsetX;
+                    offsetX = scrollBetweenPages(offsetX);
+                    if (offsetX == oldOffsetX) {
+                        break;
+                    }
+                }
+                mGalleryView.invalidate();
+                return;
+            }
             mDx = dx;
             mLastX = 0;
             setDuration(duration);

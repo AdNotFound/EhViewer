@@ -536,6 +536,15 @@
     <string name="settings_read_theme_follow_app">Follow app</string>
     <string name="settings_read_theme_dark">Dark</string>
     <string name="settings_read_theme_light">Light</string>
+    <string name="settings_read_color_filter">Color filter</string>
+    <string name="settings_read_color_filter_none">None</string>
+    <string name="settings_read_color_filter_grayscale">Grayscale</string>
+    <string name="settings_read_color_filter_invert">Invert</string>
+    <string name="settings_read_color_filter_grayscale_invert">Grayscale + invert</string>
+    <string name="settings_read_warm_tint">Warm tint</string>
+    <string name="settings_read_warm_tint_strength">Warm tint intensity</string>
+    <string name="settings_read_disable_page_animation">Disable page turn animation</string>
+    <string name="settings_read_disable_page_animation_summary">Switch pages directly without transitions, ideal for e-ink screens</string>
     <string name="settings_read_keep_screen_on">Keep screen on</string>
     <string name="settings_read_show_clock">Show clock</string>
     <string name="settings_read_show_progress">Show progress</string>

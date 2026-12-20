@@ -507,6 +507,15 @@
     <string name="settings_read_theme_follow_app">跟随应用</string>
     <string name="settings_read_theme_dark">暗色</string>
     <string name="settings_read_theme_light">亮色</string>
+    <string name="settings_read_color_filter">画面滤镜</string>
+    <string name="settings_read_color_filter_none">无</string>
+    <string name="settings_read_color_filter_grayscale">灰度</string>
+    <string name="settings_read_color_filter_invert">反色</string>
+    <string name="settings_read_color_filter_grayscale_invert">灰度反色</string>
+    <string name="settings_read_warm_tint">暖色护眼</string>
+    <string name="settings_read_warm_tint_strength">暖色强度</string>
+    <string name="settings_read_disable_page_animation">关闭翻页动画</string>
+    <string name="settings_read_disable_page_animation_summary">翻页直接切换画面，减少墨水屏残影</string>
     <string name="settings_read_keep_screen_on">屏幕常亮</string>
     <string name="settings_read_show_clock">显示时钟</string>
     <string name="settings_read_show_progress">显示进度</string>
