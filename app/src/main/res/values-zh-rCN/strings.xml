@@ -486,7 +486,7 @@
     <string name="settings_read_double_page_mode">双页模式</string>
     <string name="settings_read_double_page_mode_landscape">仅用于横屏</string>
     <string name="settings_read_double_page_offset">双页模式偏移</string>
-    <string name="settings_read_double_page_gap">间距大小</string>
+    <string name="settings_read_double_page_gap">双页间距</string>
     <string name="settings_read_reading_direction">阅读方向</string>
     <string name="settings_read_reading_direction_left_to_right">从左至右</string>
     <string name="settings_read_reading_direction_right_to_Left">从右至左</string>
@@ -496,7 +496,7 @@
     <string name="settings_read_image_limit_summary">限制图片分辨率以减少内存使用</string>
     <string name="settings_read_page_scaling_actual_size">原始尺寸</string>
     <string name="settings_read_page_scaling_fit_to_width">匹配宽度</string>
-    <string name="settings_read_page_scaling_fit_to_height">匹配长度</string>
+    <string name="settings_read_page_scaling_fit_to_height">匹配高度</string>
     <string name="settings_read_page_scaling_fit_to_screen">匹配屏幕</string>
     <string name="settings_read_page_scaling_fixed_scale">固定缩放</string>
     <string name="settings_read_start_position">开页位置</string>
@@ -514,10 +514,10 @@
     <string name="settings_read_color_filter_grayscale">灰度</string>
     <string name="settings_read_color_filter_invert">反色</string>
     <string name="settings_read_color_filter_grayscale_invert">灰度反色</string>
-    <string name="settings_read_warm_tint">暖色护眼</string>
+    <string name="settings_read_warm_tint">暖色调</string>
     <string name="settings_read_warm_tint_strength">暖色强度</string>
     <string name="settings_read_disable_page_animation">关闭翻页动画</string>
-    <string name="settings_read_disable_page_animation_summary">翻页直接切换画面，减少墨水屏残影</string>
+    <string name="settings_read_disable_page_animation_summary">翻页时直接切换画面，不播放过渡动画</string>
     <string name="settings_read_keep_screen_on">屏幕常亮</string>
     <string name="settings_read_show_clock">显示时钟</string>
     <string name="settings_read_show_progress">显示进度</string>
@@ -526,7 +526,7 @@
     <string name="settings_read_turn_page_interval">自动翻页间隔（秒）</string>
     <string name="settings_read_volume_page">使用音量键翻页</string>
     <string name="settings_read_volume_page_interval">音量键翻页间隔</string>
-    <string name="settings_read_reverse_volume">翻转音量键</string>
+    <string name="settings_read_reverse_volume">反转音量键</string>
     <string name="settings_read_reading_fullscreen">全屏</string>
     <string name="settings_read_custom_screen_lightness">自定义屏幕亮度</string>
     <string name="settings_read_screen_lightness">屏幕亮度</string>
@@ -606,7 +606,7 @@
     <string name="doh_url">DoH 服务器 URL</string>
     <string name="doh_url_summary">输入自定义的 DNS over HTTPS URL</string>
     <string name="settings_advanced_domain_fronting_title">域名前置</string>
-    <string name="settings_advanced_domain_fronting_summary">绕过 SNI 封锁，启用时会禁用代理\n修改后重启应用生效</string>
+    <string name="settings_advanced_domain_fronting_summary">绕过 SNI 封锁，启用时会禁用代理</string>
     <string name="settings_advanced_bypass_vpn_title">绕过 VPN</string>
     <string name="settings_advanced_bypass_vpn_summary">启用域名前置时尝试绕过 VPN</string>
     <string name="settings_advanced_developer_mode">开发者模式</string>
@@ -629,7 +629,7 @@
     <string name="settings_about">关于</string>
     <string name="settings_about_declaration_summary">EhViewer 与 E-Hentai.org 无任何联系</string>
     <string name="settings_about_author">作者</string>
-    <string name="settings_about_issues">常见问题</string>
+    <string name="settings_about_issues">问题反馈</string>
     <string name="settings_about_latest_release">最新版本</string>
     <string name="settings_about_source">源码</string>
     <string name="settings_about_version">版本号</string>
@@ -878,4 +878,9 @@
     <string name="page_menu_copy_diagnostics">复制页面诊断</string>
     <string name="dev_diagnostics_copied">诊断已复制</string>
     <string name="settings_read_show_dev_hud">显示开发者 HUD</string>
+    <string name="url_not_found">未找到链接</string>
+    <string name="add_favorite_failed">添加收藏失败</string>
+    <string name="reader_sidebar_thumb">页面缩略图</string>
+    <string name="reader_sidebar_page">第 %d 页</string>
+    <string name="reader_auto_transfer">自动翻页</string>
 </resources>
