@@ -16,7 +16,10 @@
 package com.hippo.widget
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.DrawableRes
@@ -325,6 +328,32 @@ open class LoadImageView @JvmOverloads constructor(
             newDrawable = newDrawable.drawable
         }
         return newDrawable
+    }
+
+    fun extractDisplayedBitmap(): Bitmap? {
+        if (mIsAdBlocked) return null
+        val raw = (drawable as? BitmapDrawable)?.bitmap?.takeUnless { it.isRecycled } ?: return null
+        val src = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && raw.config == Bitmap.Config.HARDWARE) {
+            raw.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        } else {
+            raw
+        }
+        val hasClip = mPendingClipOffsetX >= 0 && mPendingClipOffsetY >= 0 &&
+            mPendingClipWidth > 0 && mPendingClipHeight > 0 &&
+            mPendingClipOffsetX + mPendingClipWidth <= src.width &&
+            mPendingClipOffsetY + mPendingClipHeight <= src.height
+        return if (hasClip) {
+            val clipped = Bitmap.createBitmap(src, mPendingClipOffsetX, mPendingClipOffsetY, mPendingClipWidth, mPendingClipHeight)
+            // createBitmap may return src itself when the clip covers the whole
+            // bitmap; the caller recycles the result, so never hand out src/raw.
+            val result = if (clipped === src) src.copy(src.config ?: Bitmap.Config.ARGB_8888, false) else clipped
+            if (src !== raw && src !== result) src.recycle()
+            result
+        } else if (src !== raw) {
+            src
+        } else {
+            src.copy(src.config ?: Bitmap.Config.ARGB_8888, false)
+        }
     }
 
     override fun onAttachedToWindow() {

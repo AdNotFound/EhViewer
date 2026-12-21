@@ -332,6 +332,8 @@ class GalleryPreviewsScene : ToolbarScene() {
                 totalPages = info.pages.takeIf { it > 0 } ?: (mHelper?.size() ?: 0),
                 hasAds = info.hasAds,
                 pageIndex = preview.position,
+                image = image,
+                anchorView = view,
                 onAdStateChanged = {
                     viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                         val updated = AdPageStateStore.loadEffectiveBlockedPages(info.gid)

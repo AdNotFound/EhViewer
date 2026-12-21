@@ -17,8 +17,11 @@
  */
 package com.hippo.ehviewer.spider
 
+import android.graphics.Bitmap
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.adblock.AdBlockManager
 import com.hippo.ehviewer.adblock.AdPageAction
+import com.hippo.ehviewer.adblock.AdPageMarkUndo
 import com.hippo.ehviewer.adblock.AdPageMode
 
 data class AdPageStateSnapshot(
@@ -62,26 +65,51 @@ object AdPageStateStore {
         totalPages: Int,
         pageIndex: Int,
         action: AdPageAction,
-    ) {
+        thumbnailBitmap: Bitmap? = null,
+    ): AdPageMarkUndo? {
         val info = readFromCache(gid) ?: SpiderInfo(gid, token, totalPages).apply {
             hasAds = true
         }
-        when (action) {
+        return when (action) {
             AdPageAction.SHOW_PAGE -> {
                 info.addBypassedAdPage(pageIndex)
                 info.saveToCache()
+                null
             }
             AdPageAction.RESTORE_BLOCKING -> {
                 info.removeBypassedAdPage(pageIndex)
                 info.saveToCache()
+                null
             }
             AdPageAction.MARK_AS_AD -> {
+                val hash = if (thumbnailBitmap != null) {
+                    try {
+                        AdBlockManager.computeDHash(thumbnailBitmap)
+                    } finally {
+                        thumbnailBitmap.recycle()
+                    }
+                } else {
+                    0L
+                }
+                val hashAdded = hash != 0L && AdBlockManager.addHash(hash)
                 info.removeBypassedAdPage(pageIndex)
                 info.addBlockedAdPage(pageIndex)
                 info.saveToCache()
                 ThumbnailAdScanner.notifyAdBlocked(gid, pageIndex, true)
+                AdPageMarkUndo(pageIndex, hash.takeIf { it != 0L }, hashAdded)
             }
         }
+    }
+
+    fun undoPreviewAdMark(gid: Long, undo: AdPageMarkUndo) {
+        if (undo.hashAdded && undo.hash != null) {
+            AdBlockManager.removeHash(undo.hash)
+        }
+        readFromCache(gid)?.let { info ->
+            info.removeBlockedAdPage(undo.pageIndex)
+            info.saveToCache()
+        }
+        ThumbnailAdScanner.notifyAdBlocked(gid, undo.pageIndex, false)
     }
 
     fun persistBlockedPages(

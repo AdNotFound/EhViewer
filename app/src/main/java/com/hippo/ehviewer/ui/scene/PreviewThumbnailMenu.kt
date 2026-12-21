@@ -18,12 +18,15 @@
 package com.hippo.ehviewer.ui.scene
 
 import android.content.Context
+import android.view.View
 import androidx.appcompat.app.AlertDialog
+import com.google.android.material.snackbar.Snackbar
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdPageAction
 import com.hippo.ehviewer.spider.AdPageStateStore
 import com.hippo.util.addTextToClipboard
+import com.hippo.widget.LoadImageView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,6 +66,8 @@ internal fun buildPreviewAdActions(
     totalPages: Int,
     hasAds: Boolean,
     pageIndex: Int,
+    image: LoadImageView,
+    anchorView: View?,
     onAdStateChanged: () -> Unit,
 ): List<Pair<CharSequence, () -> Unit>> {
     if (!hasAds || !Settings.stripExtraneousAds || token.isNullOrEmpty()) return emptyList()
@@ -73,9 +78,22 @@ internal fun buildPreviewAdActions(
             AdPageAction.MARK_AS_AD -> R.string.mark_as_ad
         }
         context.getString(labelRes) to {
+            val bitmap = if (action == AdPageAction.MARK_AS_AD) image.extractDisplayedBitmap() else null
             scope.launch(Dispatchers.IO) {
-                AdPageStateStore.applyPreviewAction(gid, token, totalPages, pageIndex, action)
-                withContext(Dispatchers.Main) { onAdStateChanged() }
+                val undo = AdPageStateStore.applyPreviewAction(gid, token, totalPages, pageIndex, action, bitmap)
+                withContext(Dispatchers.Main) {
+                    onAdStateChanged()
+                    if (undo != null && anchorView != null) {
+                        Snackbar.make(anchorView, R.string.ad_page_marked, Snackbar.LENGTH_LONG)
+                            .setAction(R.string.ui_undo) {
+                                scope.launch(Dispatchers.IO) {
+                                    AdPageStateStore.undoPreviewAdMark(gid, undo)
+                                    withContext(Dispatchers.Main) { onAdStateChanged() }
+                                }
+                            }
+                            .show()
+                    }
+                }
             }
         }
     }

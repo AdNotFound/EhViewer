@@ -1478,6 +1478,8 @@ class GalleryDetailScene :
             totalPages = gd.pages,
             hasAds = gd.hasAds,
             pageIndex = page,
+            image = image,
+            anchorView = view,
             onAdStateChanged = {
                 viewLifecycleOwner.lifecycleScope.launch { syncPreviewAdBlockState() }
             },
