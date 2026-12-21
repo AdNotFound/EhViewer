@@ -445,7 +445,7 @@
     <!-- Settings -->
     <string name="settings_eh">EH</string>
     <string name="settings_eh_account_name">Account</string>
-    <string name="settings_eh_account_name_tourist">Not signed in.</string>
+    <string name="settings_eh_account_name_tourist">Not signed in</string>
     <string name="settings_eh_account_refresh_igneous">Refresh igneous</string>
     <string name="settings_eh_account_sign_out">Sign out</string>
     <string name="settings_eh_account_sign_out_tip">Signed out. You can sign in again shortly</string>
@@ -503,16 +503,16 @@
     <string name="settings_read">Read</string>
     <string name="settings_layout">Layout</string>
     <string name="settings_layout_enabled">Large-screen layout optimizations</string>
-    <string name="settings_layout_enabled_summary">Applies a layout better suited for wider screens. Turn it off to keep the default layout.</string>
+    <string name="settings_layout_enabled_summary">Use an adaptive layout on wider screens</string>
     <string name="settings_layout_settings_two_pane">Two-pane settings</string>
     <string name="settings_layout_detail_two_pane">Two-pane gallery details</string>
-    <string name="settings_layout_settings_two_pane_summary">Shows the settings list and detail view side by side on wider screens.</string>
-    <string name="settings_layout_detail_two_pane_summary">Splits the gallery detail page into two columns on wider screens.</string>
+    <string name="settings_layout_settings_two_pane_summary">Show the settings list and detail pane side by side on wider screens</string>
+    <string name="settings_layout_detail_two_pane_summary">Show gallery info and comments/previews side by side on wider screens</string>
     <string name="settings_layout_detail_left_width">Gallery detail sidebar width</string>
     <string name="settings_layout_reader_thumbnail_sidebar">Sidebar thumbnails</string>
     <string name="settings_layout_reader_thumbnail_sidebar_toggle_auto_hide">Auto-hide control</string>
     <string name="settings_layout_reader_thumbnail_sidebar_width">Thumbnail sidebar width</string>
-    <string name="settings_layout_reader_thumbnail_sidebar_summary">Shows page thumbnails beside the reader for quicker jumping.</string>
+    <string name="settings_layout_reader_thumbnail_sidebar_summary">Show page thumbnails beside the reader for quicker jumping</string>
     <string name="settings_layout_sidebar_width_compact">Compact</string>
     <string name="settings_layout_sidebar_width_standard">Standard</string>
     <string name="settings_layout_sidebar_width_wide">Wide</string>
