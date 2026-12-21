@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import androidx.fragment.app.Fragment
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.EhActivity
 import com.hippo.scene.SceneFragment.LaunchMode
@@ -135,7 +136,11 @@ abstract class StageActivity : EhActivity() {
         (applicationContext as SceneApplication).unregisterStageActivity(stageId)
     }
 
-    open fun onSceneViewCreated(scene: SceneFragment, savedInstanceState: Bundle?) {}
+    open fun onSceneViewCreated(scene: SceneFragment, savedInstanceState: Bundle?) {
+        if (BuildConfig.DEBUG) {
+            Log.d("EhTest", "scene_active name=${scene.javaClass.simpleName}")
+        }
+    }
 
     open fun onSceneViewDestroyed(scene: SceneFragment) {}
 

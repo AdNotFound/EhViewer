@@ -52,6 +52,7 @@
 
             <com.hippo.widget.CuteSpinner
                 android:id="@+id/read_theme"
+                android:contentDescription="@string/settings_read_theme"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -81,6 +82,7 @@
 
             <com.hippo.widget.CuteSpinner
                 android:id="@+id/color_filter"
+                android:contentDescription="@string/settings_read_color_filter"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
@@ -133,6 +135,7 @@
 
             <SeekBar
                 android:id="@+id/warm_tint_strength"
+                android:contentDescription="@string/settings_read_warm_tint_strength"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -158,6 +161,7 @@
 
             <SeekBar
                 android:id="@+id/screen_lightness"
+                android:contentDescription="@string/settings_read_custom_screen_lightness"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="4dp"

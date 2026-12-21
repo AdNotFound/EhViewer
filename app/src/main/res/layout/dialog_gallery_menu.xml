@@ -202,6 +202,7 @@
 
                     <com.hippo.widget.CuteSpinner
                         android:id="@+id/screen_rotation"
+                        android:contentDescription="@string/settings_read_screen_rotation"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -231,6 +232,7 @@
 
                     <com.hippo.widget.CuteSpinner
                         android:id="@+id/reading_direction"
+                        android:contentDescription="@string/settings_read_reading_direction"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -260,6 +262,7 @@
 
                     <com.hippo.widget.CuteSpinner
                         android:id="@+id/page_scaling"
+                        android:contentDescription="@string/settings_read_page_scaling"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -289,6 +292,7 @@
 
                     <com.hippo.widget.CuteSpinner
                         android:id="@+id/start_position"
+                        android:contentDescription="@string/settings_read_start_position"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -365,6 +369,7 @@
 
                         <SeekBar
                             android:id="@+id/double_page_gap"
+                            android:contentDescription="@string/settings_read_double_page_gap"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"

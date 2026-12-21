@@ -23,6 +23,7 @@ import android.content.res.Resources
 import android.net.Uri
 import android.os.Bundle
 import android.text.TextUtils
+import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -56,6 +57,7 @@ import com.hippo.easyrecyclerview.EasyRecyclerView
 import com.hippo.easyrecyclerview.EasyRecyclerView.CustomChoiceListener
 import com.hippo.easyrecyclerview.FastScroller.OnDragHandlerListener
 import com.hippo.easyrecyclerview.LinearDividerItemDecoration
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.WindowInsetsAnimationHelper
@@ -1083,6 +1085,9 @@ class FavoritesScene :
             updateSearchBar()
             mHelper!!.onGetPageData(taskId, 0, 0, result.prev, result.next, result.galleryInfoList)
             mDrawerAdapter?.notifyDataSetChanged()
+            if (BuildConfig.DEBUG) {
+                Log.d("EhTest", "favorites_ready ok=true source=cloud count=${result.galleryInfoList.size}")
+            }
         }
     }
 
@@ -1092,6 +1097,9 @@ class FavoritesScene :
         }
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
             mHelper!!.onGetException(taskId, e)
+            if (BuildConfig.DEBUG) {
+                Log.d("EhTest", "favorites_ready ok=false err=${e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -1115,6 +1123,9 @@ class FavoritesScene :
                 mFavLocalCount = count
                 Settings.putFavLocalCount(mFavLocalCount)
                 mDrawerAdapter?.notifyDataSetChanged()
+            }
+            if (BuildConfig.DEBUG) {
+                Log.d("EhTest", "favorites_ready ok=true source=local count=${list.size}")
             }
         }
     }

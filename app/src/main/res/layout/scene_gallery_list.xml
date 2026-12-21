@@ -65,7 +65,7 @@
             app:srcCompat="@drawable/v_go_to_dark_x24" />
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:contentDescription="@string/go_to"
+            android:contentDescription="@string/ui_last_page"
             style="@style/Widget.FloatingActionButton.Accent.Mini"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
