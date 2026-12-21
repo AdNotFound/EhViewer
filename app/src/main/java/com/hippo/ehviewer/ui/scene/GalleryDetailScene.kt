@@ -35,6 +35,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.MenuItem
@@ -82,6 +83,7 @@ import com.google.android.material.snackbar.Snackbar
 import com.hippo.app.CheckBoxDialogBuilder
 import com.hippo.app.EditTextDialogBuilder
 import com.hippo.ehviewer.AnimationConstants
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhApplication.Companion.galleryDetailCache
 import com.hippo.ehviewer.EhApplication.Companion.imageCache
@@ -2339,6 +2341,9 @@ class GalleryDetailScene :
     private fun onGetGalleryDetailSuccess(result: GalleryDetail) {
         mGalleryDetail = result
         mBasicInfoOnly = false
+        if (BuildConfig.DEBUG) {
+            Log.d("EhTest", "detail_ready ok=true gid=${result.gid}")
+        }
         updateDownloadState()
         adjustViewVisibility(STATE_NORMAL, true)
         bindViewSecond()
@@ -2348,11 +2353,17 @@ class GalleryDetailScene :
         e.printStackTrace()
         val error = ExceptionUtils.getReadableString(e)
         if (tryShowBasicInfoForUnavailableGallery(error)) {
+            if (BuildConfig.DEBUG) {
+                Log.d("EhTest", "detail_ready ok=true fallback=basic gid=${mGalleryInfo?.gid ?: -1}")
+            }
             return
         }
         if (null != mTip) {
             mTip!!.text = error
             adjustViewVisibility(STATE_FAILED, true)
+        }
+        if (BuildConfig.DEBUG) {
+            Log.d("EhTest", "detail_ready ok=false err=${e.javaClass.simpleName}")
         }
     }
 

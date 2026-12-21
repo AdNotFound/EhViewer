@@ -66,6 +66,7 @@ import com.hippo.drawable.DrawerArrowDrawable
 import com.hippo.easyrecyclerview.EasyRecyclerView
 import com.hippo.easyrecyclerview.FastScroller.OnDragHandlerListener
 import com.hippo.easyrecyclerview.LinearDividerItemDecoration
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhApplication.Companion.favouriteStatusRouter
 import com.hippo.ehviewer.FavouriteStatusRouter
@@ -1471,12 +1472,18 @@ class GalleryListScene :
                     hasFiltered,
                 )
             }
+            if (BuildConfig.DEBUG) {
+                Log.d("EhTest", "list_ready ok=true count=${result.galleryInfoList.size}")
+            }
         }
     }
 
     private fun onGetGalleryListFailure(e: Exception, taskId: Int) {
         if (mHelper != null && mHelper!!.isCurrentTask(taskId)) {
             mHelper!!.onGetException(taskId, e)
+            if (BuildConfig.DEBUG) {
+                Log.d("EhTest", "list_ready ok=false err=${e.javaClass.simpleName}")
+            }
         }
     }
 

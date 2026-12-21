@@ -65,6 +65,7 @@
 
             <SeekBar
                 android:id="@+id/turn_page_interval"
+                android:contentDescription="@string/gallery_menu_turn_page_interval"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -118,6 +119,7 @@
 
                 <SeekBar
                     android:id="@+id/volume_page_interval"
+                    android:contentDescription="@string/settings_read_volume_page_interval"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"

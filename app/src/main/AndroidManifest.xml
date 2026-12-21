@@ -142,6 +142,7 @@
         <activity
             android:name="com.hippo.ehviewer.ui.SettingsActivity"
             android:configChanges="screenSize"
+            android:exported="false"
             android:label="@string/settings"
             android:theme="@style/AppTheme" />
 

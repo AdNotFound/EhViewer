@@ -25,6 +25,7 @@ import android.annotation.SuppressLint
 import android.app.assist.AssistContent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.DialogInterface
@@ -46,6 +47,7 @@ import android.os.ParcelFileDescriptor
 import android.os.ParcelFileDescriptor.MODE_READ_ONLY
 import android.provider.MediaStore
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -428,15 +430,18 @@ class GalleryActivity :
         if (ACTION_EH == mAction) {
             mGalleryInfo?.let { mGalleryProvider = EhGalleryProvider(it) }
         } else if (Intent.ACTION_VIEW == mAction) {
-            if (mUri != null) {
-                try {
-                    grantUriPermission(
-                        BuildConfig.APPLICATION_ID,
-                        mUri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    )
-                } catch (_: Exception) {
-                    Toast.makeText(this, R.string.error_reading_failed, Toast.LENGTH_SHORT).show()
+            val uri = mUri
+            if (uri != null) {
+                if (ContentResolver.SCHEME_CONTENT == uri.scheme) {
+                    try {
+                        grantUriPermission(
+                            BuildConfig.APPLICATION_ID,
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    } catch (_: Exception) {
+                        Toast.makeText(this, R.string.error_reading_failed, Toast.LENGTH_SHORT).show()
+                    }
                 }
                 val continuation: AtomicReference<Continuation<String>?> = AtomicReference(null)
                 mGalleryProvider = ArchiveGalleryProvider(
@@ -1755,6 +1760,9 @@ class GalleryActivity :
         mReaderSidebarVisible = visible
         Settings.putLayoutReaderThumbnailSidebarVisible(mReaderSidebarVisible)
         updateReaderSidebarVisibility(showHiddenIndicator = !mReaderSidebarVisible)
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG_EH_TEST, "reader_sidebar visible=$mReaderSidebarVisible")
+        }
     }
 
     private fun onReaderSidebarDragProgress(openProgress: Float) {
@@ -2201,12 +2209,18 @@ class GalleryActivity :
 
     private fun showSlider(sliderPanel: View) {
         mSeekBarPanelShown = true
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG_EH_TEST, "reader_slider visible=true page=$mCurrentIndex size=$mSize")
+        }
         if (mReaderSidebarDock == ReaderSidebarDock.BOTTOM) {
             mReaderSidebarToggleController?.setSuppressed(true, animated = true)
             if (mReaderSidebarVisible) {
                 mReaderSidebarVisible = false
                 Settings.putLayoutReaderThumbnailSidebarVisible(false)
                 updateReaderSidebarVisibility(animated = true, showHiddenIndicator = false)
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG_EH_TEST, "reader_sidebar visible=false")
+                }
             }
         }
         if (null != mSeekBarPanelAnimator) {
@@ -2231,6 +2245,9 @@ class GalleryActivity :
 
     private fun hideSlider(sliderPanel: View) {
         mSeekBarPanelShown = false
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG_EH_TEST, "reader_slider visible=false")
+        }
         if (mReaderSidebarDock == ReaderSidebarDock.BOTTOM) {
             mReaderSidebarToggleController?.setSuppressed(false, animated = true)
         }
@@ -3056,9 +3073,13 @@ class GalleryActivity :
 
             for (i in mTabButtons.indices) {
                 val active = i == index
+                mTabButtons[i].isSelected = active
                 mTabIndicators[i].visibility = if (active) View.VISIBLE else View.INVISIBLE
                 mTabTexts[i].setTextColor(if (active) mTabSelectedColors else mTabUnselectedColors)
                 mTabTexts[i].setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            if (animate && BuildConfig.DEBUG) {
+                Log.d(TAG_EH_TEST, "reader_menu_tab index=$index")
             }
         }
 
@@ -3197,7 +3218,11 @@ class GalleryActivity :
                 }
                 .setPositiveButton(R.string.gallery_menu_done, null)
                 .setOnDismissListener {
-                    if (helper.needsRecreate()) {
+                    val needsRecreate = helper.needsRecreate()
+                    if (BuildConfig.DEBUG) {
+                        Log.d(TAG_EH_TEST, "reader_menu_dismiss recreate=$needsRecreate")
+                    }
+                    if (needsRecreate) {
                         if (!isFinishing && !isDestroyed) {
                             recreate()
                         }
@@ -3206,6 +3231,9 @@ class GalleryActivity :
                     }
                 }
             builder.create().applyAmoledBlack()
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG_EH_TEST, "reader_menu_open tab=0")
+            }
         }
 
         private fun onTapSliderArea() {
@@ -3228,6 +3256,9 @@ class GalleryActivity :
         }
 
         private fun onLongPressPage(index: Int) {
+            if (BuildConfig.DEBUG) {
+                Log.d(TAG_EH_TEST, "reader_page_dialog page=$index")
+            }
             showPageDialog(index)
         }
 
@@ -3245,6 +3276,9 @@ class GalleryActivity :
                     updateSlider()
                     updateProgress()
                     updateReaderSidebarData(forceCenter = false)
+                    if (BuildConfig.DEBUG && mSize > 0) {
+                        Log.d(TAG_EH_TEST, "reader_ready size=$mSize page=$mCurrentIndex")
+                    }
                 }
 
                 NOTIFY_KEY_CURRENT_INDEX -> {
@@ -3255,6 +3289,9 @@ class GalleryActivity :
                     if (indexChanged) {
                         mSidebarUserHasScrolled = false
                         refreshReaderSidebarStructure(forceCenter = true)
+                        if (BuildConfig.DEBUG) {
+                            Log.d(TAG_EH_TEST, "reader_page page=$mCurrentIndex size=$mSize")
+                        }
                     } else {
                         refreshReaderSidebarStructure(forceCenter = false)
                     }
@@ -3397,5 +3434,6 @@ class GalleryActivity :
         private const val NOTIFY_KEY_LONG_PRESS_PAGE = 6
         private const val READER_SIDEBAR_MIN_WIDTH_DP = 56
         private const val READER_SIDEBAR_MIN_BOTTOM_HEIGHT_DP = 112
+        private const val TAG_EH_TEST = "EhTest"
     }
 }

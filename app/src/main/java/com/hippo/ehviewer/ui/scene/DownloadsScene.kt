@@ -21,6 +21,7 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
 import android.text.TextUtils
+import android.util.Log
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.MotionEvent
@@ -54,6 +55,7 @@ import com.hippo.easyrecyclerview.FastScroller.OnDragHandlerListener
 import com.hippo.easyrecyclerview.HandlerDrawable
 import com.hippo.easyrecyclerview.LinearDividerItemDecoration
 import com.hippo.easyrecyclerview.MarginItemDecoration
+import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhUtils
@@ -222,6 +224,9 @@ class DownloadsScene :
 
         updateTitle()
         Settings.putRecentDownloadLabel(mLabel)
+        if (BuildConfig.DEBUG) {
+            Log.d("EhTest", "downloads_ready count=${mList?.size ?: 0}")
+        }
     }
 
     private fun updateTitle() {
