@@ -555,7 +555,7 @@
     <string name="settings_read_warm_tint">Warm tint</string>
     <string name="settings_read_warm_tint_strength">Warm tint intensity</string>
     <string name="settings_read_disable_page_animation">Disable page turn animation</string>
-    <string name="settings_read_disable_page_animation_summary">Switch pages directly without transitions, ideal for e-ink screens</string>
+    <string name="settings_read_disable_page_animation_summary">Switch pages directly without transitions</string>
     <string name="settings_read_keep_screen_on">Keep screen on</string>
     <string name="settings_read_show_clock">Show clock</string>
     <string name="settings_read_show_progress">Show progress</string>
@@ -621,7 +621,7 @@
     <string name="settings_advanced_dump_logcat">Dump logcat</string>
     <string name="settings_advanced_dump_logcat_summary">Save log to external storage</string>
     <string name="settings_advanced_clear_ad_block">Clear ad block list</string>
-    <string name="settings_advanced_clear_ad_block_summary">Remove all manually marked ad signatures</string>
+    <string name="settings_advanced_clear_ad_block_summary">Remove all saved ad signatures</string>
     <string name="settings_advanced_clear_ad_block_success">Ad block list cleared</string>
     <string name="settings_advanced_dump_logcat_failed">Dump logcat failed</string>
     <string name="settings_advanced_dump_logcat_to">Logcat dumped to %s</string>
@@ -652,7 +652,7 @@
     <string name="doh_url">DoH server URL</string>
     <string name="doh_url_summary">Enter a custom DNS over HTTPS URL</string>
     <string name="settings_advanced_domain_fronting_title">Domain fronting</string>
-    <string name="settings_advanced_domain_fronting_summary">Bypass SNI blocking</string>
+    <string name="settings_advanced_domain_fronting_summary">Bypass SNI blocking, enabling this disables the proxy</string>
     <string name="settings_advanced_bypass_vpn_title">Bypass VPN</string>
     <string name="settings_advanced_bypass_vpn_summary">Try to bypass VPN when domain fronting is enabled</string>
     <string name="settings_advanced_developer_mode">Developer Mode</string>
@@ -678,7 +678,7 @@
     <string name="settings_about_author">Author</string>
     <string name="settings_about_author_summary" translatable="false">&lt;del&gt;Hippo &amp;lt;ehviewersu$gmail.com&amp;gt;&lt;/del&gt;&lt;br&gt;&lt;del&gt;NekoInverter&lt;/del&gt;&lt;br&gt;小白-白&lt;br&gt;AdNotFound</string>
     <string name="settings_about_telegram" translatable="false">Telegram</string>
-    <string name="settings_about_issues">Issues</string>
+    <string name="settings_about_issues">Feedback</string>
     <string name="settings_about_latest_release">Latest release</string>
     <string name="settings_about_source">Source</string>
     <string name="settings_about_version">Build version</string>
