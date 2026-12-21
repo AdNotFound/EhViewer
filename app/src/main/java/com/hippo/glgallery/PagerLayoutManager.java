@@ -774,13 +774,13 @@ class PagerLayoutManager extends GalleryView.LayoutManager implements GalleryPag
     private static final PairLayoutState STATE_PRIMARY_SPREAD_SEC_GONE =
             new PairLayoutState(GLView.VISIBLE, 0, GLView.GONE, -1, true, false);
     private static final PairLayoutState STATE_PRIMARY_LOADED_RTL =
-            new PairLayoutState(GLView.VISIBLE, 2, GLView.VISIBLE, 1, false, true);
-    private static final PairLayoutState STATE_PRIMARY_LOADED_LTR =
-            new PairLayoutState(GLView.VISIBLE, 1, GLView.VISIBLE, 2, false, true);
-    private static final PairLayoutState STATE_SECONDARY_LOADED_RTL =
             new PairLayoutState(GLView.VISIBLE, 2, GLView.VISIBLE, 1, true, false);
-    private static final PairLayoutState STATE_SECONDARY_LOADED_LTR =
+    private static final PairLayoutState STATE_PRIMARY_LOADED_LTR =
             new PairLayoutState(GLView.VISIBLE, 1, GLView.VISIBLE, 2, true, false);
+    private static final PairLayoutState STATE_SECONDARY_LOADED_RTL =
+            new PairLayoutState(GLView.VISIBLE, 2, GLView.VISIBLE, 1, false, true);
+    private static final PairLayoutState STATE_SECONDARY_LOADED_LTR =
+            new PairLayoutState(GLView.VISIBLE, 1, GLView.VISIBLE, 2, false, true);
     private static final PairLayoutState STATE_BOTH_VISIBLE =
             new PairLayoutState(GLView.VISIBLE, -1, GLView.VISIBLE, -1, false, false);
     private static final PairLayoutState STATE_SECONDARY_GONE =

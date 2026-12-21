@@ -268,7 +268,11 @@ public class GalleryPageView extends GLFrameLayout {
     private int getErrorContainerWidth(int pageWidth) {
         // In double-page mode the page view is full-width but its info panel is
         // centered in one half, so wrap error text to that half.
-        return mPagePosition == 1 || mPagePosition == 2 ? pageWidth / 2 : pageWidth;
+        return switch (mPagePosition) {
+            case 1, 2 -> pageWidth / 2;
+            case 3, 4 -> pageWidth / 4;
+            default -> pageWidth;
+        };
     }
 
     @Override
@@ -304,6 +308,10 @@ public class GalleryPageView extends GLFrameLayout {
             mInfo.layout(centerX - infoWidth / 2, centerY - infoHeight / 2,
                     centerX + infoWidth / 2, centerY + infoHeight / 2);
         }
+    }
+
+    boolean isUnderImage(float x, float y) {
+        return mImage.getVisibility() == VISIBLE && mImage.containsRenderedImage(x, y);
     }
 
     boolean isUnderInfo(float x, float y) {

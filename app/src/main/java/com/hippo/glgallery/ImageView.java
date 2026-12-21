@@ -580,6 +580,13 @@ class ImageView extends GLView implements ImageTexture.Callback {
         }
     }
 
+    public boolean containsRenderedImage(float x, float y) {
+        if (mImageTexture == null) {
+            return false;
+        }
+        return mPositionInRootDirty ? mDst.contains(x, y) : mDstActual.contains(x, y);
+    }
+
     @Override
     public void invalidateImageTexture(ImageTexture who) {
         invalidate();
