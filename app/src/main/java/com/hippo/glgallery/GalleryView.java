@@ -1312,11 +1312,19 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
     }
 
+    private static final int ERROR_MAX_LINES = 8;
+
     void bindErrorView(GLTextureView errorView, String error) {
+        bindErrorView(errorView, error, getWidth());
+    }
+
+    void bindErrorView(GLTextureView errorView, String error, int containerWidth) {
         unbindErrorView(errorView);
 
-        int limit = getWidth() * 9 / 10;
-        Texture texture = StringTexture.newInstance(error, mErrorTextSize, mErrorTextColor, limit, false);
+        int effectiveWidth = containerWidth > 0 ? containerWidth : getWidth();
+        int limit = effectiveWidth * 85 / 100;
+        Texture texture = StringTexture.newInstance(
+                error, mErrorTextSize, mErrorTextColor, limit, false, ERROR_MAX_LINES);
         errorView.setTexture(texture);
     }
 

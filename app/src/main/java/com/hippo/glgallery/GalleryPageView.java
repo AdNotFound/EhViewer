@@ -54,6 +54,10 @@ public class GalleryPageView extends GLFrameLayout {
     private String mCurrentNetworkInfo;
     private float mDownloadPercent;
 
+    private String mErrorText;
+    private GalleryView mErrorGalleryView;
+    private int mErrorBoundWidth;
+
     private int mIndex = INVALID_INDEX;
     private final List<OnLoadedListener> mOnLoadedListeners = new ArrayList<>();
 
@@ -191,6 +195,9 @@ public class GalleryPageView extends GLFrameLayout {
     }
 
     private void unbindError() {
+        mErrorText = null;
+        mErrorGalleryView = null;
+        mErrorBoundWidth = 0;
         Texture texture = mError.getTexture();
         if (texture != null) {
             mError.setTexture(null);
@@ -205,8 +212,12 @@ public class GalleryPageView extends GLFrameLayout {
         if (error == null) {
             mError.setVisibility(GONE);
         } else {
+            mErrorText = error;
+            mErrorGalleryView = galleryView;
+            int width = getWidth();
+            mErrorBoundWidth = getErrorContainerWidth(width > 0 ? width : galleryView.getWidth());
             mError.setVisibility(VISIBLE);
-            galleryView.bindErrorView(mError, error);
+            galleryView.bindErrorView(mError, error, mErrorBoundWidth);
         }
     }
 
@@ -253,6 +264,26 @@ public class GalleryPageView extends GLFrameLayout {
             mPagePosition = position;
             requestLayout();
         }
+    }
+
+    private int getErrorContainerWidth(int pageWidth) {
+        // In double-page mode the page view is full-width but its info panel is
+        // centered in one half, so wrap error text to that half.
+        return mPagePosition == 1 || mPagePosition == 2 ? pageWidth / 2 : pageWidth;
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        if (mErrorText != null && mErrorGalleryView != null && mError.getVisibility() == VISIBLE) {
+            int specMode = MeasureSpec.getMode(widthSpec);
+            int specWidth = MeasureSpec.getSize(widthSpec);
+            int errorWidth = getErrorContainerWidth(specWidth);
+            if (specMode != MeasureSpec.UNSPECIFIED && errorWidth > 0 && errorWidth != mErrorBoundWidth) {
+                mErrorBoundWidth = errorWidth;
+                mErrorGalleryView.bindErrorView(mError, mErrorText, errorWidth);
+            }
+        }
+        super.onMeasure(widthSpec, heightSpec);
     }
 
     @Override
