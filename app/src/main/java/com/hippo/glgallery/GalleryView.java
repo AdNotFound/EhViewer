@@ -632,9 +632,14 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
             if (view instanceof GalleryPageView && view.getVisibility() == VISIBLE
                     && view.bounds().contains((int) x, (int) y)) {
                 GalleryPageView page = (GalleryPageView) view;
+                float localX = x - page.bounds().left;
+                float localY = y - page.bounds().top;
+                if (page.isLoaded() && page.isUnderImage(localX, localY)) {
+                    return null;
+                }
                 if (page.getIndex() != GalleryPageView.INVALID_INDEX &&
                         page.isError() &&
-                        page.isUnderInfo(x - page.bounds().left, y - page.bounds().top)) {
+                        page.isUnderInfo(localX, localY)) {
                     return page;
                 }
             }

@@ -13,7 +13,7 @@ import java.util.BitSet;
 public class PagerLayoutManagerTest {
 
     @Test
-    public void testSecondaryErrorRemainsVisibleWhenPrimaryIsLoaded() {
+    public void testLoadedPrimaryStaysAboveSecondaryError() {
         PagerLayoutManager.PairLayoutState state = PagerLayoutManager.resolvePairLayoutState(
                 true, false,
                 false, true,
@@ -24,11 +24,13 @@ public class PagerLayoutManagerTest {
                 GLView.VISIBLE, state.secondaryVisibility);
         assertEquals(2, state.primaryPagePosition);
         assertEquals(1, state.secondaryPagePosition);
-        assertTrue(state.bringSecondaryToFront);
+        assertTrue("Loaded primary must stay above the secondary error page",
+                state.bringPrimaryToFront);
+        assertFalse(state.bringSecondaryToFront);
     }
 
     @Test
-    public void testPrimaryErrorRemainsVisibleWhenSecondaryIsLoaded() {
+    public void testLoadedSecondaryStaysAbovePrimaryError() {
         PagerLayoutManager.PairLayoutState state = PagerLayoutManager.resolvePairLayoutState(
                 false, true,
                 true, false,
@@ -39,13 +41,13 @@ public class PagerLayoutManagerTest {
                 GLView.VISIBLE, state.primaryVisibility);
         assertEquals(2, state.primaryPagePosition);
         assertEquals(1, state.secondaryPagePosition);
-        assertTrue(state.bringPrimaryToFront);
-        assertFalse("Loaded secondary must not cover the primary retry text",
+        assertTrue("Loaded secondary must stay above the primary error page",
                 state.bringSecondaryToFront);
+        assertFalse(state.bringPrimaryToFront);
     }
 
     @Test
-    public void testPrimaryErrorStaysAboveSecondaryImageInLeftToRightMode() {
+    public void testLoadedSecondaryStaysAbovePrimaryErrorInLeftToRightMode() {
         PagerLayoutManager.PairLayoutState state = PagerLayoutManager.resolvePairLayoutState(
                 false, true,
                 true, false,
@@ -55,13 +57,13 @@ public class PagerLayoutManagerTest {
         assertEquals(GLView.VISIBLE, state.secondaryVisibility);
         assertEquals(1, state.primaryPagePosition);
         assertEquals(2, state.secondaryPagePosition);
-        assertTrue(state.bringPrimaryToFront);
-        assertFalse("Loaded secondary must not cover the primary retry text",
+        assertTrue("Loaded secondary must stay above the primary error page",
                 state.bringSecondaryToFront);
+        assertFalse(state.bringPrimaryToFront);
     }
 
     @Test
-    public void testPrimaryLoadingIndicatorStaysVisibleAndInFrontWhileSecondaryIsLoaded() {
+    public void testLoadedSecondaryStaysAbovePrimaryLoadingIndicator() {
         PagerLayoutManager.PairLayoutState state = PagerLayoutManager.resolvePairLayoutState(
                 false, false,
                 true, false,
@@ -71,8 +73,8 @@ public class PagerLayoutManagerTest {
         assertEquals(GLView.VISIBLE, state.secondaryVisibility);
         assertEquals(2, state.primaryPagePosition);
         assertEquals(1, state.secondaryPagePosition);
-        assertTrue(state.bringPrimaryToFront);
-        assertFalse(state.bringSecondaryToFront);
+        assertTrue(state.bringSecondaryToFront);
+        assertFalse(state.bringPrimaryToFront);
     }
 
     @Test
