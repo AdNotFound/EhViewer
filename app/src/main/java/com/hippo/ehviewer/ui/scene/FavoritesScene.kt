@@ -157,6 +157,7 @@ class FavoritesScene :
             mFabLayout!!.setSecondaryFabVisibilityAt(5, false)
             mFabLayout!!.setSecondaryFabVisibilityAt(6, false)
             mFabLayout!!.setSecondaryFabVisibilityAt(7, false)
+            mFabLayout!!.setSecondaryFabVisibilityAt(8, false)
         }
     }
     private var mFavLocalCount = 0
@@ -987,6 +988,35 @@ class FavoritesScene :
                     .setOnCancelListener(helper)
                     .show()
             }
+
+            // Edit favorite note (single selection)
+            8 -> {
+                val activity = mainActivity
+                val gi = mModifyGiList.firstOrNull()
+                val checkedPos = mRecyclerView?.checkedItemPositions?.let { positions ->
+                    (0 until positions.size).firstOrNull { positions.valueAt(it) }?.let { positions.keyAt(it) }
+                } ?: -1
+                mModifyGiList.clear()
+                if (mRecyclerView != null && mRecyclerView!!.isInCustomChoice) {
+                    mRecyclerView!!.outOfCustomChoiceMode()
+                }
+                if (activity != null && gi != null) {
+                    CommonOperations.editFavoriteNote(
+                        activity,
+                        gi,
+                        skipFetchIfNull = true,
+                        onSaved = {
+                            showTip(R.string.favorite_note_updated, LENGTH_SHORT)
+                            if (checkedPos >= 0) {
+                                mAdapter?.notifyItemChanged(checkedPos)
+                            }
+                        },
+                        onFailure = {
+                            showTip(R.string.favorite_note_update_failed, LENGTH_SHORT)
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -1008,6 +1038,7 @@ class FavoritesScene :
             mFabLayout!!.setSecondaryFabVisibilityAt(5, true)
             mFabLayout!!.setSecondaryFabVisibilityAt(6, true)
             mFabLayout!!.setSecondaryFabVisibilityAt(7, true)
+            mFabLayout!!.setSecondaryFabVisibilityAt(8, mRecyclerView?.checkedItemCount == 1)
         }
     }
 
@@ -1044,6 +1075,8 @@ class FavoritesScene :
     ) {
         if (view.checkedItemCount == 0) {
             view.outOfCustomChoiceMode()
+        } else {
+            mFabLayout?.setSecondaryFabVisibilityAt(8, view.checkedItemCount == 1)
         }
     }
 

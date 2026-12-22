@@ -104,6 +104,7 @@ import com.hippo.ehviewer.widget.SearchBar.Suggestion
 import com.hippo.ehviewer.widget.SearchBar.SuggestionProvider
 import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.ehviewer.widget.SearchLayout
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.scene.Announcer
 import com.hippo.scene.SceneFragment
 import com.hippo.util.getParcelableCompat
@@ -989,45 +990,45 @@ class GalleryListScene :
         }
         val gi = mHelper!!.getDataAtEx(position) ?: return true
         val downloaded = mDownloadManager.getDownloadState(gi.gid) != DownloadInfo.STATE_INVALID
-        val favourited = gi.favoriteSlot != -2
-        val items = if (downloaded) {
-            arrayOf<CharSequence>(
-                context.getString(R.string.read),
-                context.getString(R.string.delete_downloads),
-                context.getString(if (favourited) R.string.remove_from_favourites else R.string.add_to_favourites),
-                context.getString(R.string.download_move_dialog_title),
-            )
+        val isLocalFav = LocalFavoritesStore.contains(gi.gid)
+        val favourited = gi.favoriteSlot != -2 || isLocalFav
+        val itemList = ArrayList<CharSequence>(5)
+        val iconList = ArrayList<Int>(5)
+        val actionList = ArrayList<Int>(5)
+        itemList.add(context.getString(R.string.read))
+        iconList.add(R.drawable.v_book_open_x24)
+        actionList.add(0)
+        if (downloaded) {
+            itemList.add(context.getString(R.string.delete_downloads))
+            iconList.add(R.drawable.v_delete_x24)
         } else {
-            arrayOf<CharSequence>(
-                context.getString(R.string.read),
-                context.getString(R.string.download),
-                context.getString(if (favourited) R.string.remove_from_favourites else R.string.add_to_favourites),
-            )
+            itemList.add(context.getString(R.string.download))
+            iconList.add(R.drawable.v_download_x24)
         }
-        val icons = if (downloaded) {
-            intArrayOf(
-                R.drawable.v_book_open_x24,
-                R.drawable.v_delete_x24,
-                if (favourited) R.drawable.v_heart_broken_x24 else R.drawable.v_heart_x24,
-                R.drawable.v_folder_move_x24,
-            )
-        } else {
-            intArrayOf(
-                R.drawable.v_book_open_x24,
-                R.drawable.v_download_x24,
-                if (favourited) R.drawable.v_heart_broken_x24 else R.drawable.v_heart_x24,
-            )
+        actionList.add(1)
+        itemList.add(context.getString(if (favourited) R.string.remove_from_favourites else R.string.add_to_favourites))
+        iconList.add(if (favourited) R.drawable.v_heart_broken_x24 else R.drawable.v_heart_x24)
+        actionList.add(2)
+        if (favourited) {
+            itemList.add(context.getString(R.string.edit_favorite_note))
+            iconList.add(R.drawable.v_pencil_dark_x24)
+            actionList.add(4)
+        }
+        if (downloaded) {
+            itemList.add(context.getString(R.string.download_move_dialog_title))
+            iconList.add(R.drawable.v_folder_move_x24)
+            actionList.add(3)
         }
         AlertDialog.Builder(context)
             .setTitle(EhUtils.getSuitableTitle(gi))
             .setAdapter(
                 SelectItemWithIconAdapter(
                     context,
-                    items,
-                    icons,
+                    itemList.toTypedArray(),
+                    iconList.toIntArray(),
                 ),
             ) { _: DialogInterface?, which: Int ->
-                when (which) {
+                when (actionList.getOrNull(which)) {
                     0 -> {
                         val intent = Intent(activity, GalleryActivity::class.java)
                         intent.action = GalleryActivity.ACTION_EH
@@ -1062,6 +1063,7 @@ class GalleryListScene :
                             activity,
                             gi,
                             RemoveFromFavoriteListener(context),
+                            isLocalFav && gi.favoriteSlot !in 0..9,
                         )
                     } else {
                         // CommonOperations Actions
@@ -1070,6 +1072,20 @@ class GalleryListScene :
                             gi,
                             AddToFavoriteListener(context),
                             false,
+                        )
+                    }
+
+                    4 -> {
+                        CommonOperations.editFavoriteNote(
+                            activity,
+                            gi,
+                            onSaved = {
+                                showTip(R.string.favorite_note_updated, LENGTH_SHORT)
+                                mAdapter?.notifyItemChanged(position)
+                            },
+                            onFailure = {
+                                showTip(R.string.favorite_note_update_failed, LENGTH_SHORT)
+                            },
                         )
                     }
 

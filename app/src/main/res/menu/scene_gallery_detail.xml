@@ -25,6 +25,11 @@
         android:title="@string/action_add_tag" />
 
     <item
+        android:id="@+id/action_edit_favorite_note"
+        android:title="@string/edit_favorite_note"
+        android:visible="false" />
+
+    <item
         android:id="@+id/action_clear_image_cache"
         android:title="@string/action_clear_image_cache" />
 

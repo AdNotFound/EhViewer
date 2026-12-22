@@ -554,6 +554,22 @@ class GalleryDetailScene :
                             return true
                         }
 
+                        R.id.action_edit_favorite_note -> {
+                            val detail = mGalleryDetail ?: return false
+                            val activity = mainActivity ?: return false
+                            CommonOperations.editFavoriteNote(
+                                activity,
+                                detail,
+                                onSaved = {
+                                    showTip(R.string.favorite_note_updated, LENGTH_SHORT)
+                                },
+                                onFailure = {
+                                    showTip(R.string.favorite_note_update_failed, LENGTH_SHORT)
+                                },
+                            )
+                            return true
+                        }
+
                         R.id.action_clear_image_cache -> {
                             if (mGalleryDetail == null) {
                                 return false
@@ -1608,6 +1624,9 @@ class GalleryDetailScene :
 
             mOtherActions -> {
                 ensurePopMenu()
+                val detail = mGalleryDetail
+                val isFavorited = detail != null && (detail.isFavorited || LocalFavoritesStore.contains(detail.gid))
+                mPopupMenu?.menu?.findItem(R.id.action_edit_favorite_note)?.isVisible = isFavorited
                 mPopupMenu?.menu?.findItem(R.id.action_ad_scan_diagnostics)?.isVisible = Settings.developerMode
                 mPopupMenu?.show()
             }

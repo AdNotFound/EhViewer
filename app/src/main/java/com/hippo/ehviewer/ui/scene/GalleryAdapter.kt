@@ -210,7 +210,7 @@ internal abstract class GalleryAdapter(
                     holder.uploader.text = gi.uploader
                     holder.uploader.visibility = View.VISIBLE
                 }
-                holder.note!!.text = gi.favoriteNote
+                holder.note!!.text = gi.favoriteNote?.takeIf { it.isNotEmpty() }?.let { "Note: $it" }
                 holder.rating.rating = gi.rating
                 val category = holder.category
                 val newCategoryText = EhUtils.getCategory(gi.category)
