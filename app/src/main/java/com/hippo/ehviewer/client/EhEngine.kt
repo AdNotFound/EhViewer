@@ -56,6 +56,7 @@ import com.hippo.ehviewer.client.parser.TorrentParser
 import com.hippo.ehviewer.client.parser.UserConfigParser
 import com.hippo.ehviewer.client.parser.VoteCommentParser
 import com.hippo.ehviewer.client.parser.VoteTagParser
+import com.hippo.ehviewer.store.LocalFavoriteNoteStore
 import com.hippo.network.StatusCodeException
 import com.hippo.okhttp.UAPresets
 import kotlinx.coroutines.CancellationException
@@ -413,6 +414,16 @@ object EhEngine {
             .executeAndParsingWith { }
     }
 
+    suspend fun getFavoriteNote(gid: Long, token: String?): String {
+        val url = EhUrl.getAddFavorites(gid, token)
+        val origin = EhUrl.origin
+        Log.d(TAG, url)
+        return EhRequestBuilder(url, url, origin)
+            .executeAndParsingWith {
+                Jsoup.parse(this).select("textarea[name=favnote]").first()?.text()?.trim().orEmpty()
+            }
+    }
+
     @Throws(Throwable::class)
     suspend fun addFavoritesRange(
         gidArray: LongArray,
@@ -424,7 +435,11 @@ object EhEngine {
         val n = gidArray.size
         while (i < n) {
             try {
-                addFavorites(gidArray[i], tokenArray[i], dstCat, null)
+                val localNote = if (dstCat in 0..9) LocalFavoriteNoteStore.get(gidArray[i]) else null
+                addFavorites(gidArray[i], tokenArray[i], dstCat, localNote)
+                if (localNote != null) {
+                    LocalFavoriteNoteStore.remove(gidArray[i])
+                }
                 i++
             } catch (e: Exception) {
                 if (e is CancellationException) {

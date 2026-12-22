@@ -94,6 +94,11 @@ object EhClient {
             params[3] as String?,
         )
 
+        METHOD_GET_FAVORITE_NOTE -> EhEngine.getFavoriteNote(
+            params[0] as Long,
+            params[1] as String?,
+        )
+
         METHOD_ADD_FAVORITES_RANGE ->
             @Suppress("UNCHECKED_CAST")
             EhEngine.addFavoritesRange(
@@ -177,4 +182,5 @@ object EhClient {
     const val METHOD_ARCHIVE_LIST = 17
     const val METHOD_DOWNLOAD_ARCHIVE = 18
     const val METHOD_VOTE_TAG = 19
+    const val METHOD_GET_FAVORITE_NOTE = 20
 }

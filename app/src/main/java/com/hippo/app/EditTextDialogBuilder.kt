@@ -46,6 +46,10 @@ class EditTextDialogBuilder(
         mTextInputLayout.error = error
     }
 
+    fun setHint(hint: CharSequence?) {
+        mTextInputLayout.hint = hint
+    }
+
     override fun create(): AlertDialog {
         mDialog = super.create()
         return mDialog as AlertDialog

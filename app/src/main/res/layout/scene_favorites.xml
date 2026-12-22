@@ -104,6 +104,14 @@
             app:srcCompat="@drawable/v_folder_move_x24" />
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:contentDescription="@string/edit_favorite_note"
+            style="@style/Widget.FloatingActionButton.Accent.Mini"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            app:srcCompat="@drawable/v_pencil_dark_x24" />
+
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:contentDescription="@string/ui_more_actions"
             style="@style/Widget.FloatingActionButton"
             android:layout_width="wrap_content"

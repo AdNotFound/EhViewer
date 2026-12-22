@@ -258,7 +258,7 @@ object GalleryListParser {
         // Favorite note
         val glfnote = JsoupUtils.getElementByClass(e, "glfnote")
         if (glfnote != null) {
-            val favoriteNote = glfnote.text().trim { it <= ' ' }
+            val favoriteNote = glfnote.text().trim { it <= ' ' }.removePrefix("Note:").trim { it <= ' ' }
             if (favoriteNote.isNotEmpty()) {
                 gi.favoriteNote = favoriteNote
             }

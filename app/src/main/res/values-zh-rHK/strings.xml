@@ -132,6 +132,9 @@
     <string name="add_favorite_note_dialog_title">添加收藏備註</string>
     <string name="favorite_note">收藏備註</string>
     <string name="favorite_note_never_show">不再顯示此窗口</string>
+    <string name="edit_favorite_note">編輯收藏備註</string>
+    <string name="favorite_note_updated">收藏備註已更新</string>
+    <string name="favorite_note_update_failed">更新收藏備註失敗</string>
     <string name="add_to_favorite_success">已添加至收藏</string>
     <string name="add_to_favorite_failure">添加收藏失敗</string>
     <string name="remove_from_favorite_success">移除收藏成功</string>

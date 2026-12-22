@@ -66,11 +66,13 @@ object LocalFavoritesStore {
     suspend fun query(keyword: String?): LocalFavoritesSnapshot = queue.runSerialized {
         if (keyword.isNullOrEmpty()) {
             val items = EhDB.allLocalFavorites
+            items.forEach { it.favoriteNote = LocalFavoriteNoteStore.get(it.gid) }
             reconcileGidSet(items.mapTo(HashSet(items.size)) { it.gid })
             hydrated = true
             LocalFavoritesSnapshot(items = items, totalCount = items.size)
         } else {
             val items = EhDB.searchLocalFavorites(keyword)
+            items.forEach { it.favoriteNote = LocalFavoriteNoteStore.get(it.gid) }
             LocalFavoritesSnapshot(items = items, totalCount = null)
         }
     }
@@ -103,6 +105,7 @@ object LocalFavoritesStore {
     }
 
     fun removeAsync(gid: Long) {
+        LocalFavoriteNoteStore.remove(gid)
         val seq = markOptimistic(gid, present = false)
         queue.enqueue("removeAsync") {
             try {
@@ -117,6 +120,7 @@ object LocalFavoritesStore {
     fun removeAsync(gids: LongArray) {
         if (gids.isEmpty()) return
         val gidsCopy = gids.copyOf()
+        LocalFavoriteNoteStore.remove(gidsCopy)
         val seqByGid = markOptimisticBatch(gidsCopy.asList(), present = false)
         queue.enqueue("removeAsyncBatch") {
             try {

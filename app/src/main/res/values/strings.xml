@@ -140,6 +140,9 @@
     <string name="add_favorite_note_dialog_title">Add favorite note</string>
     <string name="favorite_note">Favorite Note</string>
     <string name="favorite_note_never_show">Don\'t show this again</string>
+    <string name="edit_favorite_note">Edit favorite note</string>
+    <string name="favorite_note_updated">Favorite note updated</string>
+    <string name="favorite_note_update_failed">Failed to update favorite note</string>
     <string name="add_to_favorite_success">Added to favorites</string>
     <string name="add_to_favorite_failure">Failed to add to favorites</string>
     <string name="remove_from_favorite_success">Removed from favorites</string>

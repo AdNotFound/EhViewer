@@ -127,6 +127,9 @@
     <string name="add_favorite_note_dialog_title">お気に入りのメモを追加</string>
     <string name="favorite_note">お気に入りのメモ</string>
     <string name="favorite_note_never_show">次回から表示しない</string>
+    <string name="edit_favorite_note">お気に入りメモを編集</string>
+    <string name="favorite_note_updated">お気に入りメモを更新しました</string>
+    <string name="favorite_note_update_failed">お気に入りメモの更新に失敗しました</string>
     <string name="add_to_favorite_success">お気に入りに追加しました</string>
     <string name="add_to_favorite_failure">お気に入りの追加に失敗しました</string>
     <string name="remove_from_favorite_success">お気に入りから削除しました</string>
