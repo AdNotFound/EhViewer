@@ -36,13 +36,17 @@
         android:layout_marginTop="16dp"
         android:hint="@string/filter_text">
 
-        <com.google.android.material.textfield.TextInputEditText
+        <AutoCompleteTextView
             android:id="@+id/edit_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:completionThreshold="1"
+            android:dropDownHeight="220dp"
             android:imeOptions="actionDone"
             android:inputType="text"
             android:maxLines="1"
+            android:padding="14dp"
+            android:popupBackground="?android:attr/colorBackgroundFloating"
             android:singleLine="true" />
 
     </com.google.android.material.textfield.TextInputLayout>

@@ -27,7 +27,8 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
+import android.widget.AdapterView
+import android.widget.AutoCompleteTextView
 import android.widget.ImageView
 import android.widget.Spinner
 import android.widget.TextView
@@ -50,6 +51,7 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhFilter
 import com.hippo.ehviewer.client.FilterSnapshot
 import com.hippo.ehviewer.dao.Filter
+import com.hippo.ehviewer.widget.TagSuggestionAdapter
 import com.hippo.view.ViewTransition
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ViewUtils
@@ -197,11 +199,39 @@ class FilterFragment : BaseFragment() {
         private var mDialog: AlertDialog = dialog
         private var mSpinner: Spinner = ViewUtils.`$$`(dialog, R.id.spinner) as Spinner
         private var mInputLayout: TextInputLayout = ViewUtils.`$$`(dialog, R.id.text_input_layout) as TextInputLayout
-        private var mEditText: EditText = mInputLayout.editText!!
+        private var mEditText: AutoCompleteTextView = ViewUtils.`$$`(dialog, R.id.edit_text) as AutoCompleteTextView
+        private val suggestionAdapter = TagSuggestionAdapter(
+            dialog.context,
+            initialMode = suggestionModeForFilter(mSpinner.selectedItemPosition),
+        )
 
         init {
+            mEditText.setAdapter(suggestionAdapter)
+            mEditText.setOnItemClickListener { _, _, position, _ ->
+                val chosen = suggestionAdapter.getItem(position) ?: return@setOnItemClickListener
+                mEditText.setText(chosen.rawTag, false)
+                mEditText.setSelection(chosen.rawTag.length)
+                mInputLayout.error = null
+            }
+            mSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    suggestionAdapter.mode = suggestionModeForFilter(position)
+                    mEditText.dismissDropDown()
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) {
+                    suggestionAdapter.mode = TagSuggestionAdapter.Mode.DISABLED
+                    mEditText.dismissDropDown()
+                }
+            }
             val button: View? = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
             button?.setOnClickListener(this)
+        }
+
+        private fun suggestionModeForFilter(mode: Int): TagSuggestionAdapter.Mode = when (mode) {
+            EhFilter.MODE_TAG -> TagSuggestionAdapter.Mode.TAGS
+            EhFilter.MODE_TAG_NAMESPACE -> TagSuggestionAdapter.Mode.NAMESPACES
+            else -> TagSuggestionAdapter.Mode.DISABLED
         }
 
         @SuppressLint("NotifyDataSetChanged")

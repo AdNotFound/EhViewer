@@ -49,6 +49,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.MultiAutoCompleteTextView
 import android.widget.RatingBar
 import android.widget.ScrollView
 import android.view.HapticFeedbackConstants
@@ -81,7 +82,6 @@ import androidx.transition.TransitionInflater
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.snackbar.Snackbar
 import com.hippo.app.CheckBoxDialogBuilder
-import com.hippo.app.EditTextDialogBuilder
 import com.hippo.ehviewer.AnimationConstants
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhApplication
@@ -148,6 +148,7 @@ import com.hippo.ehviewer.util.WindowSizeUtils
 import com.hippo.ehviewer.widget.GalleryRatingBar
 import com.hippo.ehviewer.widget.GalleryRatingBar.OnUserRateListener
 import com.hippo.ehviewer.widget.SidebarResizeHandle
+import com.hippo.ehviewer.widget.TagSuggestionAdapter
 import com.hippo.scene.Announcer
 import com.hippo.scene.TransitionHelper
 import com.hippo.util.AppHelper
@@ -498,14 +499,37 @@ class GalleryDetailScene :
                                 showTip(R.string.error_please_login_first, LENGTH_LONG)
                                 return false
                             }
-                            val builder =
-                                EditTextDialogBuilder(requireContext(), "", getString(R.string.action_add_tag_tip))
-                            builder.setPositiveButton(android.R.string.ok, null)
-                            val dialog = builder.setTitle(R.string.action_add_tag)
+                            val ctx = requireContext()
+                            val dialogView = LayoutInflater.from(ctx).inflate(R.layout.dialog_add_tag, null)
+                            val tagInputLayout = dialogView.findViewById<TextInputLayout>(R.id.tag_input_layout)
+                            val tagInput = dialogView.findViewById<MultiAutoCompleteTextView>(R.id.tag_auto_complete)
+                            tagInput.setTokenizer(MultiAutoCompleteTextView.CommaTokenizer())
+                            tagInput.setAdapter(TagSuggestionAdapter(ctx))
+                            tagInput.setOnItemClickListener { _, _, _, _ ->
+                                tagInputLayout.error = null
+                            }
+                            val dialog = AlertDialog.Builder(ctx)
+                                .setTitle(R.string.action_add_tag)
+                                .setView(dialogView)
+                                .setPositiveButton(android.R.string.ok, null)
+                                .setNegativeButton(android.R.string.cancel, null)
                                 .show()
+                            tagInput.setOnEditorActionListener { _, _, _ ->
+                                dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.performClick()
+                                true
+                            }
                             dialog.getButton(DialogInterface.BUTTON_POSITIVE)
                                 .setOnClickListener {
-                                    voteTag(builder.text.trim { it <= ' ' }, 1)
+                                    val tags = tagInput.text?.toString()
+                                        ?.trim()
+                                        ?.trimEnd(',', ' ')
+                                        .orEmpty()
+                                    if (tags.isEmpty()) {
+                                        tagInputLayout.error = getString(R.string.text_is_empty)
+                                        return@setOnClickListener
+                                    }
+                                    tagInputLayout.error = null
+                                    voteTag(tags, 1)
                                     dialog.dismiss()
                                 }
                             return true
