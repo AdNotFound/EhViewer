@@ -40,7 +40,6 @@ import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.Filter
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -89,7 +88,7 @@ import com.hippo.ehviewer.client.data.MyTagsStateLogic
 import com.hippo.ehviewer.client.parser.MyTagsParser
 import com.hippo.ehviewer.ui.SettingsActivity
 import com.hippo.ehviewer.ui.scene.BaseScene
-import com.hippo.ehviewer.widget.SearchBar
+import com.hippo.ehviewer.widget.TagSuggestionAdapter
 import com.hippo.util.ExceptionUtils
 import com.hippo.yorozuya.LayoutUtils
 import kotlinx.coroutines.Dispatchers
@@ -1272,100 +1271,6 @@ class MyTagsFragment : BaseFragment() {
                 drawable.setColor(Color.TRANSPARENT)
                 drawable.setStroke(strokeWidthPx, themeDividerColor)
                 view.setTextColor(themeSecondaryTextColor)
-            }
-        }
-    }
-
-    private data class TagSuggestionItem(
-        val rawTag: String,
-        val prefix: String,
-        val badgeText: String?,
-        val primaryText: String,
-        val secondaryText: String?,
-    ) {
-        override fun toString(): String = rawTag
-    }
-
-    private class TagSuggestionAdapter(
-        context: Context,
-        private val translate: Boolean,
-    ) : ArrayAdapter<TagSuggestionItem>(context, R.layout.item_search_suggestion) {
-        private val inflater = LayoutInflater.from(context)
-        private val items = mutableListOf<TagSuggestionItem>()
-
-        override fun getCount(): Int = items.size
-
-        override fun getItem(position: Int): TagSuggestionItem? = items.getOrNull(position)
-
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = convertView ?: inflater.inflate(R.layout.item_search_suggestion, parent, false)
-            val item = getItem(position) ?: return view
-            val badge = view.findViewById<TextView>(R.id.suggestion_badge)
-            val text1 = view.findViewById<TextView>(android.R.id.text1)
-            val text2 = view.findViewById<TextView>(android.R.id.text2)
-
-            if (!item.badgeText.isNullOrEmpty()) {
-                badge.text = item.badgeText
-                val badgeColor = SearchBar.NAMESPACE_BADGE_COLORS[item.prefix] ?: SearchBar.DEFAULT_BADGE_COLOR
-                badge.backgroundTintList = ColorStateList.valueOf(badgeColor)
-                badge.visibility = View.VISIBLE
-            } else {
-                badge.visibility = View.GONE
-            }
-
-            text1.text = item.primaryText
-            if (item.secondaryText != null) {
-                text2.text = item.secondaryText
-                text2.visibility = View.VISIBLE
-            } else {
-                text2.text = ""
-                text2.visibility = View.GONE
-            }
-            return view
-        }
-
-        override fun getFilter(): Filter = object : Filter() {
-            override fun performFiltering(constraint: CharSequence?): FilterResults {
-                val query = constraint?.toString()?.trim().orEmpty()
-                val results = FilterResults()
-                if (query.isEmpty() || !EhTagDatabase.isInitialized()) {
-                    results.values = emptyList<TagSuggestionItem>()
-                    results.count = 0
-                    return results
-                }
-                val suggestions = EhTagDatabase.suggestTags(query, translate, limit = 20)
-                    .filter { !it.isNamespace }
-                    .map { hit ->
-                        val fullNs = EhTagDatabase.getNamespaceLabel(hit.prefix, translate = false)
-                        val rawTag = if (fullNs != null && fullNs != hit.prefix) {
-                            "$fullNs:${hit.tag}"
-                        } else {
-                            hit.fullKeyword.removeSuffix("$").replace("\"", "")
-                        }
-                        val badgeLabel = EhTagDatabase.getNamespaceLabel(hit.prefix, translate) ?: hit.prefix
-                        val translated = hit.translation?.takeIf { translate && it.isNotEmpty() }
-                        TagSuggestionItem(
-                            rawTag = rawTag,
-                            prefix = hit.prefix,
-                            badgeText = badgeLabel,
-                            primaryText = translated ?: rawTag,
-                            secondaryText = if (translated != null) rawTag else null,
-                        )
-                    }
-                results.values = suggestions
-                results.count = suggestions.size
-                return results
-            }
-
-            @Suppress("UNCHECKED_CAST")
-            override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
-                items.clear()
-                (results?.values as? List<TagSuggestionItem>)?.let { items.addAll(it) }
-                if (items.isNotEmpty()) {
-                    notifyDataSetChanged()
-                } else {
-                    notifyDataSetInvalidated()
-                }
             }
         }
     }

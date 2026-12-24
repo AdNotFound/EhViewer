@@ -70,7 +70,7 @@ object EhFilter {
     private const val MODE_TITLE = 0
     const val MODE_UPLOADER = 1
     const val MODE_TAG = 2
-    private const val MODE_TAG_NAMESPACE = 3
+    const val MODE_TAG_NAMESPACE = 3
     const val MODE_COMMENTER = 4
     private const val MODE_COMMENT = 5
     private const val MODE_COUNT = 6
