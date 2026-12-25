@@ -232,6 +232,7 @@ class ContentLayout @JvmOverloads constructor(
             private set
         private var mNextPage = 0
         private var mCurrentTaskId = 0
+        private var mInFlightTaskId = IntIdGenerator.INVALID_ID
         private var mCurrentTaskType = 0
         private var mCurrentTaskPage = 0
         private val mOnRefreshListener = OnRefreshListener {
@@ -243,6 +244,7 @@ class ContentLayout @JvmOverloads constructor(
                 mCurrentTaskPage = mStartPage - 1
                 mLastRequestIndex = mPrev
                 mLastRequestIsNext = false
+                mInFlightTaskId = mCurrentTaskId
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, mPrev, false)
             } else {
                 doRefresh()
@@ -255,6 +257,9 @@ class ContentLayout @JvmOverloads constructor(
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (!mRefreshLayout!!.isRefreshing && !recyclerView.canScrollVertically(1)) {
                         if (mNext != null || mEndPage < pages) {
+                            if (isSameRequestInFlight(TYPE_NEXT_PAGE_KEEP_POS, mEndPage, mNext, true)) {
+                                return
+                            }
                             mBottomProgress!!.show()
                             // Get next page
                             // Fill pages before NextPage with empty list
@@ -283,6 +288,7 @@ class ContentLayout @JvmOverloads constructor(
                             mCurrentTaskPage = mEndPage
                             mLastRequestIndex = mNext
                             mLastRequestIsNext = true
+                            mInFlightTaskId = mCurrentTaskId
                             getPageData(
                                 mCurrentTaskId,
                                 mCurrentTaskType,
@@ -291,6 +297,9 @@ class ContentLayout @JvmOverloads constructor(
                                 true,
                             )
                         } else if (mStartPage > 0 && mEndPage == pages) {
+                            if (isSameRequestInFlight(TYPE_REFRESH_PAGE, mEndPage - 1, null, true)) {
+                                return
+                            }
                             mBottomProgress!!.show()
                             // Refresh last page
                             mConsecutiveEmptyPages = 0
@@ -300,6 +309,7 @@ class ContentLayout @JvmOverloads constructor(
                             mCurrentTaskPage = mEndPage - 1
                             mLastRequestIndex = null
                             mLastRequestIsNext = true
+                            mInFlightTaskId = mCurrentTaskId
                             getPageData(
                                 mCurrentTaskId,
                                 mCurrentTaskType,
@@ -428,6 +438,9 @@ class ContentLayout @JvmOverloads constructor(
             filtered: Boolean = false,
         ) {
             if (mCurrentTaskId == taskId) {
+                if (mInFlightTaskId == taskId) {
+                    mInFlightTaskId = IntIdGenerator.INVALID_ID
+                }
                 if (filtered) {
                     mHasFilteredItems = true
                 }
@@ -801,6 +814,9 @@ class ContentLayout @JvmOverloads constructor(
 
         fun onGetException(taskId: Int, e: Exception?) {
             if (mCurrentTaskId == taskId) {
+                if (mInFlightTaskId == taskId) {
+                    mInFlightTaskId = IntIdGenerator.INVALID_ID
+                }
                 mConsecutiveEmptyPages = 0
                 mHasFilteredItems = false
                 mRefreshLayout!!.isRefreshing = false
@@ -827,6 +843,18 @@ class ContentLayout @JvmOverloads constructor(
             }
         }
 
+        private fun isSameRequestInFlight(
+            type: Int,
+            page: Int,
+            index: String?,
+            isNext: Boolean,
+        ): Boolean = mInFlightTaskId != IntIdGenerator.INVALID_ID &&
+            mInFlightTaskId == mCurrentTaskId &&
+            mCurrentTaskType == type &&
+            mCurrentTaskPage == page &&
+            mLastRequestIndex == index &&
+            mLastRequestIsNext == isNext
+
         private fun canAutoLoadNext(): Boolean =
             (mNext != null && mNext != mLastRequestIndex) || (mNext == null && mEndPage < pages)
 
@@ -844,6 +872,7 @@ class ContentLayout @JvmOverloads constructor(
             mCurrentTaskPage = mEndPage
             mLastRequestIndex = mNext
             mLastRequestIsNext = true
+            mInFlightTaskId = mCurrentTaskId
             getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, mNext, true)
         }
 
@@ -858,6 +887,7 @@ class ContentLayout @JvmOverloads constructor(
             mCurrentTaskPage = mStartPage - 1
             mLastRequestIndex = mPrev
             mLastRequestIsNext = false
+            mInFlightTaskId = mCurrentTaskId
             getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, mPrev, false)
         }
 
@@ -944,6 +974,7 @@ class ContentLayout @JvmOverloads constructor(
             mCurrentTaskPage = 0
             mLastRequestIndex = null
             mLastRequestIsNext = true
+            mInFlightTaskId = mCurrentTaskId
             getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
         }
 
@@ -967,6 +998,7 @@ class ContentLayout @JvmOverloads constructor(
             mConsecutiveEmptyPages = 0
             mHasFilteredItems = false
             mCurrentTaskId = mIdGenerator.nextId()
+            mInFlightTaskId = IntIdGenerator.INVALID_ID
             mRefreshLayout!!.isRefreshing = false
             mBottomProgress!!.hide()
         }
@@ -1030,6 +1062,7 @@ class ContentLayout @JvmOverloads constructor(
                 mCurrentTaskPage = page
                 mLastRequestIndex = null
                 mLastRequestIsNext = false
+                mInFlightTaskId = mCurrentTaskId
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
             } else if (page == mEndPage) {
                 mConsecutiveEmptyPages = 0
@@ -1041,6 +1074,7 @@ class ContentLayout @JvmOverloads constructor(
                 mCurrentTaskPage = page
                 mLastRequestIndex = null
                 mLastRequestIsNext = true
+                mInFlightTaskId = mCurrentTaskId
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
             } else {
                 mConsecutiveEmptyPages = 0
@@ -1052,6 +1086,7 @@ class ContentLayout @JvmOverloads constructor(
                 mCurrentTaskPage = page
                 mLastRequestIndex = null
                 mLastRequestIsNext = true
+                mInFlightTaskId = mCurrentTaskId
                 getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, null, true)
             }
         }
@@ -1066,6 +1101,7 @@ class ContentLayout @JvmOverloads constructor(
             mCurrentTaskPage = 0
             mLastRequestIndex = index
             mLastRequestIsNext = isNext
+            mInFlightTaskId = mCurrentTaskId
             getPageData(mCurrentTaskId, mCurrentTaskType, mCurrentTaskPage, index, isNext)
         }
 
