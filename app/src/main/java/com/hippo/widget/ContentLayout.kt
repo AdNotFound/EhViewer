@@ -812,6 +812,16 @@ class ContentLayout @JvmOverloads constructor(
             }
         }
 
+        fun onGetCancel(taskId: Int) {
+            if (mInFlightTaskId == taskId) {
+                mInFlightTaskId = IntIdGenerator.INVALID_ID
+            }
+            if (mCurrentTaskId == taskId) {
+                mRefreshLayout?.isRefreshing = false
+                mBottomProgress?.hide()
+            }
+        }
+
         fun onGetException(taskId: Int, e: Exception?) {
             if (mCurrentTaskId == taskId) {
                 if (mInFlightTaskId == taskId) {

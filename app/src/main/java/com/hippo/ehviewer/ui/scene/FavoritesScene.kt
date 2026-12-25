@@ -1207,7 +1207,11 @@ class FavoritesScene :
             scene?.onGetFavoritesLocal(mKeyword, mTaskId)
         }
 
-        override fun onCancel() {}
+        override fun onCancel() {
+            // Same as failure: reload local favorites so the in-flight
+            // pagination marker for this task is cleared
+            sceneRef.get()?.onGetFavoritesLocal(mKeyword, mTaskId)
+        }
     }
 
     private class GetFavoritesListener(
@@ -1245,7 +1249,15 @@ class FavoritesScene :
             }
         }
 
-        override fun onCancel() {}
+        override fun onCancel() {
+            if (mLocal) {
+                // Local favorites are shown, reload them like onFailure does
+                // so the in-flight pagination marker is cleared
+                sceneRef.get()?.onGetFavoritesLocal(mKeyword, mTaskId)
+            } else {
+                sceneRef.get()?.mHelper?.onGetCancel(mTaskId)
+            }
+        }
     }
 
     private inner class FavDrawerAdapter(private val mInflater: LayoutInflater) : RecyclerView.Adapter<FavDrawerHolder>() {
@@ -1402,6 +1414,8 @@ class FavoritesScene :
         ) {
             val activity = mainActivity
             if (null == activity || null == mUrlBuilder || null == mClient) {
+                // No request is enqueued, so clear the in-flight marker ourselves
+                mHelper?.onGetCancel(taskId)
                 return
             }
             if (mEnableModify) {

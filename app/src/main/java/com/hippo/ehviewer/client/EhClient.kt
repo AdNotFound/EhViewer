@@ -19,7 +19,10 @@ import com.hippo.util.launchIO
 import com.hippo.util.withUIContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import java.io.File
 
 object EhClient {
@@ -37,10 +40,17 @@ object EhClient {
                     }
                 }
                 withUIContext { callback?.onSuccess(result) }
-            } catch (e: Exception) {
-                if (e is CancellationException) {
-                    throw e // Don't catch coroutine CancellationException
+            } catch (e: CancellationException) {
+                // Scope cancellation never reaches EhRequest.cancel(), so notify here.
+                // EhRequest.cancel() nulls the callback before cancelling the job and
+                // already called onCancel(), hence the identity check against double
+                // delivery. NonCancellable lets the main-thread callback run even
+                // though this coroutine is cancelled.
+                if (request.callback === callback) {
+                    withContext(NonCancellable + Dispatchers.Main) { callback?.onCancel() }
                 }
+                throw e
+            } catch (e: Exception) {
                 e.printStackTrace()
                 withUIContext { callback?.onFailure(e) }
             } finally {
