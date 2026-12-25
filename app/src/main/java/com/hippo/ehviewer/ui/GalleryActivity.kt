@@ -1086,6 +1086,7 @@ class GalleryActivity :
         mPendingHudLights = null
         SimpleHandler.getInstance().removeCallbacks(mApplyHudColorsRunnable)
         mGLRootView?.setTopStripLightListener(null, null)
+        mGLRootView?.setContentPane(null)
         mGLRootView = null
         mGalleryHeader = null
         mGalleryView = null
@@ -1127,6 +1128,8 @@ class GalleryActivity :
         mReaderSidebarToggle = null
         mReaderSidebarScrubBadge = null
         mReaderSidebarScrollIndicator = null
+        mReaderSidebarRecyclerView?.adapter = null
+        mReaderSidebarRecyclerView?.recycledViewPool?.clear()
         mReaderSidebarRecyclerView = null
         mReaderSidebarAdapter = null
         mReaderSidebarPreviewMap.clear()

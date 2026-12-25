@@ -1442,10 +1442,11 @@ class GalleryDetailScene :
         if (null == resources || null == mGridLayout || null == mPreviewText) {
             return
         }
-        mGridLayout!!.removeAllViews()
+        val gridLayout = mGridLayout!!
         val previewSet = gd.previewSet
         val previewCount = getTargetPreviewCount()
         if (gd.previewPages <= 0 || previewSet == null || previewSet.size() == 0) {
+            gridLayout.removeAllViews()
             if (EhDownloadManager.containDownloadInfo(gd.gid)) {
                 mPreviewText!!.setText(R.string.no_previews)
                 viewLifecycleOwner.lifecycleScope.launch {
@@ -1466,9 +1467,10 @@ class GalleryDetailScene :
         } else {
             mPreviewText!!.setText(R.string.more_previews)
         }
-        mGridLayout!!.setColumnSize(Settings.previewSize)
-        mGridLayout!!.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE)
-        val blockedPages = preloadedBlockedPages ?: mBoundBlockedPages
+        gridLayout.setColumnSize(Settings.previewSize)
+        gridLayout.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE)
+        val previousBlockedPages = mBoundBlockedPages
+        val blockedPages = preloadedBlockedPages ?: previousBlockedPages
         mBoundBlockedPages = blockedPages
         if (preloadedBlockedPages == null) {
             val targetGid = gd.gid
@@ -1478,15 +1480,23 @@ class GalleryDetailScene :
                     if (!isAdded || mGalleryDetail?.gid != targetGid || loaded == mBoundBlockedPages) {
                         return@withUIContext
                     }
-                    bindPreviews(gd, loaded)
+                    updatePreviewBlockedStates(gd, previewSet, loaded)
                 }
             }
         }
         val size = previewCount.coerceAtMost(previewSet.size())
+        if (gridLayout.childCount > size) {
+            gridLayout.removeViews(size, gridLayout.childCount - size)
+        }
         for (i in 0 until size) {
-            val view = inflater.inflate(R.layout.item_gallery_preview, mGridLayout, false)
+            val view = if (i < gridLayout.childCount) {
+                gridLayout.getChildAt(i)
+            } else {
+                inflater.inflate(R.layout.item_gallery_preview, gridLayout, false).also {
+                    gridLayout.addView(it)
+                }
+            }
             val image = view.findViewById<LoadImageView>(R.id.image)
-            mGridLayout!!.addView(view)
             image.setTag(R.id.index, i)
             image.setOnClickListener(this)
             image.setOnLongClickListener {
@@ -1497,6 +1507,29 @@ class GalleryDetailScene :
             val page = previewSet.getPosition(i)
             text.text = (page + 1).toString()
             if (page in blockedPages) {
+                image.loadAdBlocked()
+            } else {
+                previewSet.load(image, gd.gid, i)
+            }
+        }
+    }
+
+    private fun updatePreviewBlockedStates(
+        gd: GalleryDetail,
+        previewSet: PreviewSet,
+        newBlockedPages: Set<Int>,
+    ) {
+        val gridLayout = mGridLayout ?: return
+        val oldBlockedPages = mBoundBlockedPages
+        mBoundBlockedPages = newBlockedPages
+        val count = gridLayout.childCount.coerceAtMost(previewSet.size())
+        for (i in 0 until count) {
+            val page = previewSet.getPosition(i)
+            val wasBlocked = page in oldBlockedPages
+            val isBlocked = page in newBlockedPages
+            if (wasBlocked == isBlocked) continue
+            val image = gridLayout.getChildAt(i).findViewById<LoadImageView>(R.id.image) ?: continue
+            if (isBlocked) {
                 image.loadAdBlocked()
             } else {
                 previewSet.load(image, gd.gid, i)
