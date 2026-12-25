@@ -2745,6 +2745,9 @@ class GalleryActivity :
             mTabButtons.forEachIndexed { index, tab ->
                 tab.setOnClickListener { selectTab(index, animate = true) }
             }
+            mContent.canSwipeInDirection = { step ->
+                (mCurrentTab + step) in 0..mTabButtons.lastIndex
+            }
             mContent.onHorizontalSwipe = { step ->
                 val next = (mCurrentTab + step).coerceIn(0, mTabButtons.lastIndex)
                 if (next != mCurrentTab) {
@@ -2755,6 +2758,19 @@ class GalleryActivity :
                 }
             }
             selectTab(0, animate = false)
+            // Pre-warm lazy tab ViewStubs across idle frames so swiping doesn't hitch.
+            mContent.post {
+                if (!mContent.isAttachedToWindow) return@post
+                if (mDisplayViews == null) {
+                    ensureDisplayViews().root.visibility = View.GONE
+                }
+                mContent.post {
+                    if (!mContent.isAttachedToWindow) return@post
+                    if (mControlsViews == null) {
+                        ensureControlsViews().root.visibility = View.GONE
+                    }
+                }
+            }
 
             mBinding = true
             if (mInitialSnapshot.context.canScopePerGallery) {
@@ -3072,13 +3088,14 @@ class GalleryActivity :
                     val isRtl = mContent.layoutDirection == View.LAYOUT_DIRECTION_RTL
                     val forward = index > previousTab
                     val direction = if (forward != isRtl) 1f else -1f
-                    target.translationX = (28f * resources.displayMetrics.density) * direction
-                    target.alpha = 0f
+                    target.translationX = (24f * resources.displayMetrics.density) * direction
+                    target.alpha = 0.25f
                     target.animate()
                         .translationX(0f)
                         .alpha(1f)
-                        .setDuration(160L)
-                        .setInterpolator(DecelerateInterpolator())
+                        .setDuration(170L)
+                        .setInterpolator(DecelerateInterpolator(1.6f))
+                        .withLayer()
                         .start()
                 }
             }

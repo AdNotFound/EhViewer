@@ -23,6 +23,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -36,10 +37,10 @@ import kotlin.math.abs
  * screen height so dialog action buttons remain visible in portrait, landscape,
  * and split-screen windows.
  *
- * Also supports lightweight horizontal swipe detection with subtle drag
- * feedback via [onHorizontalSwipe] without bringing in ViewPager / TabLayout
- * overhead. Touches that begin on a [SeekBar] are ignored so slider drags are
- * never hijacked.
+ * Also supports lightweight horizontal swipe detection with velocity-aware
+ * switching and smooth drag feedback via [onHorizontalSwipe] without bringing
+ * in ViewPager / TabLayout overhead. Touches that begin on a [SeekBar] are
+ * ignored so slider drags are never hijacked.
  */
 class MaxHeightFrameLayout @JvmOverloads constructor(
     context: Context,
@@ -53,10 +54,25 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
      */
     var onHorizontalSwipe: ((direction: Int) -> Boolean)? = null
 
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val swipeThreshold = (48f * resources.displayMetrics.density).toInt()
-    private val maxDragOffset = 36f * resources.displayMetrics.density
-    private val snapBackInterpolator = DecelerateInterpolator()
+    /**
+     * Optional guard indicating whether swiping in [direction] (+1 next / -1 previous)
+     * leads to another tab. Boundary swipes use stronger rubber-band resistance.
+     */
+    var canSwipeInDirection: ((direction: Int) -> Boolean)? = null
+
+    private val density = resources.displayMetrics.density
+    private val viewConfig = ViewConfiguration.get(context)
+    private val touchSlop = viewConfig.scaledTouchSlop
+    private val swipeThreshold = 44f * density
+    private val maxDragOffset = 48f * density
+    private val maxBoundaryDragOffset = 20f * density
+    private val flingVelocityThreshold = maxOf(
+        viewConfig.scaledMinimumFlingVelocity.toFloat() * 3f,
+        420f * density,
+    )
+    private val snapBackInterpolator = DecelerateInterpolator(1.5f)
+    private var velocityTracker: VelocityTracker? = null
+    private var draggedChild: View? = null
     private var downX = 0f
     private var downY = 0f
     private var isSwiping = false
@@ -83,32 +99,35 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
         if (onHorizontalSwipe == null) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                resetVelocityTracker()
+                velocityTracker = VelocityTracker.obtain().also { it.addMovement(ev) }
                 downX = ev.x
                 downY = ev.y
                 isSwiping = false
+                draggedChild = null
                 ignoreSwipe = hitsVisibleSeekBar(this, ev.x, ev.y)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                isSwiping = false
+                endSwipeState()
                 ignoreSwipe = true
             }
             MotionEvent.ACTION_MOVE -> {
                 if (ignoreSwipe) return false
+                velocityTracker?.addMovement(ev)
                 val dx = abs(ev.x - downX)
                 val dy = abs(ev.y - downY)
                 if (dy > touchSlop && dy > dx) {
                     ignoreSwipe = true
+                    resetVelocityTracker()
                     return false
                 }
-                if (dx > touchSlop && dx > dy * 1.5f) {
-                    isSwiping = true
-                    parent?.requestDisallowInterceptTouchEvent(true)
+                if (dx > touchSlop && dx > dy * 1.4f) {
+                    beginSwipe()
                     return true
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                isSwiping = false
-                ignoreSwipe = false
+                endSwipeState()
             }
         }
         return false
@@ -120,27 +139,40 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> return true
             MotionEvent.ACTION_POINTER_DOWN -> {
-                if (isSwiping) snapBackVisibleChild()
-                isSwiping = false
+                if (isSwiping) snapBackDraggedChild()
+                endSwipeState()
                 ignoreSwipe = true
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(ev)
                 if (!ignoreSwipe && !isSwiping) {
                     val dx = abs(ev.x - downX)
                     val dy = abs(ev.y - downY)
                     if (dy > touchSlop && dy > dx) {
                         ignoreSwipe = true
-                    } else if (dx > touchSlop && dx > dy * 1.5f) {
-                        isSwiping = true
-                        parent?.requestDisallowInterceptTouchEvent(true)
+                    } else if (dx > touchSlop && dx > dy * 1.4f) {
+                        beginSwipe()
                     }
                 }
                 if (isSwiping) {
-                    activeVisibleChild()?.let { child ->
-                        child.animate().cancel()
-                        child.alpha = 1f
-                        child.translationX = ((ev.x - downX) * 0.28f).coerceIn(-maxDragOffset, maxDragOffset)
+                    val child = draggedChild ?: activeVisibleChild()?.also {
+                        it.animate().cancel()
+                        draggedChild = it
+                    }
+                    if (child != null) {
+                        val rawDx = ev.x - downX
+                        val step = directionForDx(rawDx)
+                        val canSwipe = canSwipeInDirection?.invoke(step) ?: true
+                        if (canSwipe) {
+                            val offset = (rawDx * 0.42f).coerceIn(-maxDragOffset, maxDragOffset)
+                            val progress = (abs(offset) / maxDragOffset).coerceIn(0f, 1f)
+                            child.translationX = offset
+                            child.alpha = 1f - progress * 0.42f
+                        } else {
+                            child.translationX = (rawDx * 0.16f).coerceIn(-maxBoundaryDragOffset, maxBoundaryDragOffset)
+                            child.alpha = 1f
+                        }
                     }
                 }
                 return isSwiping
@@ -148,28 +180,62 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
             MotionEvent.ACTION_UP -> {
                 var switched = false
                 if (isSwiping) {
+                    velocityTracker?.let {
+                        it.addMovement(ev)
+                        it.computeCurrentVelocity(1000)
+                    }
+                    val vx = velocityTracker?.xVelocity ?: 0f
                     val dx = ev.x - downX
-                    if (abs(dx) >= swipeThreshold) {
-                        val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
-                        val step = if ((dx < 0f) != isRtl) 1 else -1
-                        switched = callback(step)
+                    val shouldSwitchByDistance = abs(dx) >= swipeThreshold
+                    val shouldSwitchByVelocity = abs(dx) > touchSlop &&
+                        abs(vx) >= flingVelocityThreshold &&
+                        (vx * dx) > 0f
+                    if (shouldSwitchByDistance || shouldSwitchByVelocity) {
+                        switched = callback(directionForDx(dx))
                     }
                     if (!switched) {
-                        snapBackVisibleChild()
+                        snapBackDraggedChild()
                     }
                 }
-                isSwiping = false
-                ignoreSwipe = false
+                endSwipeState()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (isSwiping) snapBackVisibleChild()
-                isSwiping = false
-                ignoreSwipe = false
+                if (isSwiping) snapBackDraggedChild()
+                endSwipeState()
                 return true
             }
         }
         return super.onTouchEvent(ev)
+    }
+
+    override fun onDetachedFromWindow() {
+        resetVelocityTracker()
+        draggedChild = null
+        super.onDetachedFromWindow()
+    }
+
+    private fun beginSwipe() {
+        isSwiping = true
+        draggedChild = activeVisibleChild()?.also { it.animate().cancel() }
+        parent?.requestDisallowInterceptTouchEvent(true)
+    }
+
+    private fun directionForDx(dx: Float): Int {
+        val isRtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+        return if ((dx < 0f) != isRtl) 1 else -1
+    }
+
+    private fun endSwipeState() {
+        isSwiping = false
+        ignoreSwipe = false
+        draggedChild = null
+        resetVelocityTracker()
+    }
+
+    private fun resetVelocityTracker() {
+        velocityTracker?.recycle()
+        velocityTracker = null
     }
 
     private fun activeVisibleChild(): View? {
@@ -180,16 +246,16 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
         return null
     }
 
-    private fun snapBackVisibleChild() {
-        activeVisibleChild()?.let { child ->
-            if (child.translationX != 0f || child.alpha != 1f) {
-                child.animate()
-                    .translationX(0f)
-                    .alpha(1f)
-                    .setDuration(120L)
-                    .setInterpolator(snapBackInterpolator)
-                    .start()
-            }
+    private fun snapBackDraggedChild() {
+        val child = draggedChild ?: activeVisibleChild() ?: return
+        if (child.translationX != 0f || child.alpha != 1f) {
+            child.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(140L)
+                .setInterpolator(snapBackInterpolator)
+                .withLayer()
+                .start()
         }
     }
 
