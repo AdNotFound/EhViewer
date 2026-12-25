@@ -43,6 +43,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.MessageQueue
 import android.os.ParcelFileDescriptor
 import android.os.ParcelFileDescriptor.MODE_READ_ONLY
 import android.provider.MediaStore
@@ -2740,6 +2741,25 @@ class GalleryActivity :
         private var mHasGalleryOverride: Boolean = mInitialSnapshot.hasGalleryOverride
         private var mCurrentTab: Int = 0
         private var mBinding: Boolean = false
+        private var mDismissed: Boolean = false
+        private val mPrewarmIdleHandler = MessageQueue.IdleHandler {
+            if (mDismissed || !mContent.isAttachedToWindow || isFinishing || isDestroyed) {
+                return@IdleHandler false
+            }
+            if (mDisplayViews == null) {
+                ensureDisplayViews().root.visibility = View.GONE
+                return@IdleHandler mControlsViews == null
+            }
+            if (mControlsViews == null) {
+                ensureControlsViews().root.visibility = View.GONE
+            }
+            false
+        }
+
+        fun release() {
+            mDismissed = true
+            Looper.myQueue().removeIdleHandler(mPrewarmIdleHandler)
+        }
 
         init {
             mTabButtons.forEachIndexed { index, tab ->
@@ -2758,17 +2778,12 @@ class GalleryActivity :
                 }
             }
             selectTab(0, animate = false)
-            // Pre-warm lazy tab ViewStubs across idle frames so swiping doesn't hitch.
+            // Pre-warm lazy tab ViewStubs only when the main thread is truly idle
+            // so the dialog open animation is never delayed.
             mContent.post {
-                if (!mContent.isAttachedToWindow) return@post
-                if (mDisplayViews == null) {
-                    ensureDisplayViews().root.visibility = View.GONE
-                }
-                mContent.post {
-                    if (!mContent.isAttachedToWindow) return@post
-                    if (mControlsViews == null) {
-                        ensureControlsViews().root.visibility = View.GONE
-                    }
+                if (mDismissed || !mContent.isAttachedToWindow || isFinishing || isDestroyed) return@post
+                if (mDisplayViews == null || mControlsViews == null) {
+                    Looper.myQueue().addIdleHandler(mPrewarmIdleHandler)
                 }
             }
 
@@ -3247,6 +3262,7 @@ class GalleryActivity :
                 }
                 .setPositiveButton(R.string.gallery_menu_done, null)
                 .setOnDismissListener {
+                    helper.release()
                     val needsRecreate = helper.needsRecreate()
                     if (BuildConfig.DEBUG) {
                         Log.d(TAG_EH_TEST, "reader_menu_dismiss recreate=$needsRecreate")
