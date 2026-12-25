@@ -1477,10 +1477,18 @@ class GalleryDetailScene :
             lifecycleScope.launchIO {
                 val loaded = AdPageStateStore.loadEffectiveBlockedPages(targetGid)
                 withUIContext {
-                    if (!isAdded || mGalleryDetail?.gid != targetGid || loaded == mBoundBlockedPages) {
+                    val currentDetail = mGalleryDetail
+                    val currentPreviewSet = currentDetail?.previewSet
+                    if (!isAdded || currentDetail == null || currentPreviewSet == null ||
+                        currentDetail.gid != targetGid || loaded == mBoundBlockedPages
+                    ) {
                         return@withUIContext
                     }
-                    updatePreviewBlockedStates(gd, previewSet, loaded)
+                    if (currentPreviewSet !== previewSet) {
+                        bindPreviews(currentDetail, loaded)
+                    } else {
+                        updatePreviewBlockedStates(currentDetail, currentPreviewSet, loaded)
+                    }
                 }
             }
         }
