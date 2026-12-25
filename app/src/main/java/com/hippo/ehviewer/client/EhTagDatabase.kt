@@ -16,6 +16,9 @@
 package com.hippo.ehviewer.client
 
 import android.content.Context
+import android.util.JsonReader
+import android.util.JsonToken
+import android.util.MalformedJsonException
 import com.hippo.ehviewer.AppConfig
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.EhApplication.Companion.nonCacheOkHttpClient
@@ -34,10 +37,9 @@ import okhttp3.coroutines.executeAsync
 import okio.BufferedSource
 import okio.buffer
 import okio.source
-import org.json.JSONException
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 
 private typealias TagGroup = Map<String, String>
@@ -63,16 +65,38 @@ object EhTagDatabase {
 
     fun isInitialized(): Boolean = this::tagGroups.isInitialized
 
-    private fun JSONObject.toTagGroups(): TagGroups = keys().asSequence().associateWith { getJSONObject(it).toTagGroup() }
-
-    private fun JSONObject.toTagGroup(): TagGroup = keys().asSequence().associateWith { getString(it) }
+    private fun parseTagGroups(reader: JsonReader): TagGroups {
+        val groups = LinkedHashMap<String, TagGroup>(16)
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val groupName = reader.nextName()
+            if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                reader.skipValue()
+                continue
+            }
+            val entries = LinkedHashMap<String, String>()
+            reader.beginObject()
+            while (reader.hasNext()) {
+                val tag = reader.nextName()
+                entries[tag] = reader.nextString()
+            }
+            reader.endObject()
+            groups[groupName] = entries
+        }
+        reader.endObject()
+        return groups
+    }
 
     private fun updateData(source: BufferedSource) {
         try {
-            val parsed = JSONObject(source.readString(StandardCharsets.UTF_8)).toTagGroups()
+            val parsed = JsonReader(InputStreamReader(source.inputStream(), StandardCharsets.UTF_8)).use {
+                parseTagGroups(it)
+            }
             tagGroups = parsed
             tagIndex = EhTagIndex.fromTagGroups(parsed)
-        } catch (e: JSONException) {
+        } catch (e: MalformedJsonException) {
+            e.printStackTrace()
+        } catch (e: IllegalStateException) {
             e.printStackTrace()
         }
     }

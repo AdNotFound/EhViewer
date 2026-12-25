@@ -65,6 +65,7 @@ import com.hippo.util.loadHtml
 import com.hippo.yorozuya.FileUtils
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.delay
 import okhttp3.Cache
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -153,26 +154,19 @@ class EhApplication :
         }
 
         launchIO {
-            launchIO {
-                nonCacheOkHttpClient
-            }
-            launchIO {
-                EhTagDatabase.read()
-            }
-            launchIO {
-                ehDatabase
-                LocalFavoritesStore.warmAsync()
-                EhFilter.warmAsync()
-            }
-            launchIO {
-                DownloadManager.isIdle
-            }
-            launchIO {
-                cleanupDownload()
-            }
-            launchIO {
-                theDawnOfNewDay()
-            }
+            nonCacheOkHttpClient
+            ehDatabase
+            LocalFavoritesStore.warmAsync()
+            EhFilter.warmAsync()
+        }
+        launchIO {
+            EhTagDatabase.read()
+        }
+        launchIO {
+            delay(1500L)
+            DownloadManager.isIdle
+            cleanupDownload()
+            theDawnOfNewDay()
         }
         if (BuildConfig.DEBUG) {
             StrictMode.enableDefaults()
