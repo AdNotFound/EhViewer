@@ -209,7 +209,7 @@ class ReaderSidebarAdapter(
                 holder.itemView.layoutParams = lp
             }
         }
-        (holder.itemContainer.layoutParams as? ViewGroup.LayoutParams)?.let { lp ->
+        holder.itemContainer.layoutParams?.let { lp ->
             val desiredW = if (horizontal) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
             val desiredH = if (horizontal) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
             if (lp.width != desiredW || lp.height != desiredH) {

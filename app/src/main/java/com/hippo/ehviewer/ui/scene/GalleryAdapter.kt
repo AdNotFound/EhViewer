@@ -292,7 +292,7 @@ internal abstract class GalleryAdapter(
         val showBorder = mode == Settings.MY_TAGS_LIST_BORDER && highlightColor != null
         if (showBorder) {
             holder.card.strokeWidth = mHighlightStrokeWidth
-            holder.card.strokeColor = highlightColor!!
+            holder.card.strokeColor = highlightColor
         } else if (holder.card.strokeWidth != 0) {
             holder.card.strokeWidth = 0
         }
@@ -303,7 +303,7 @@ internal abstract class GalleryAdapter(
                     shape = GradientDrawable.OVAL
                     dot.background = this
                 }
-                bg.setColor(highlightColor!!)
+                bg.setColor(highlightColor)
                 dot.visibility = View.VISIBLE
             } else {
                 dot.visibility = View.GONE

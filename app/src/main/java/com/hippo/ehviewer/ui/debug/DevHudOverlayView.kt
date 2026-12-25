@@ -243,7 +243,7 @@ class DevHudOverlayView(
             lastActiveFps = stats.activeFps
         }
         val fpsLabel = when {
-            isActiveRender && stats!!.activeFps > 0 -> "${stats.activeFps}fps"
+            isActiveRender && stats.activeFps > 0 -> "${stats.activeFps}fps"
             isActiveRender -> "ACT"
             lastActiveFps > 0 -> "IDLE(${lastActiveFps})"
             else -> "IDLE"
