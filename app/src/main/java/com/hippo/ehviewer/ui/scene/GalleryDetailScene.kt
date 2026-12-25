@@ -1285,10 +1285,11 @@ class GalleryDetailScene :
         if (null == resources || null == mGridLayout || null == mPreviewText) {
             return
         }
-        mGridLayout!!.removeAllViews()
+        val gridLayout = mGridLayout!!
         val previewSet = gd.previewSet
         val previewCount = getTargetPreviewCount()
         if (gd.previewPages <= 0 || previewSet == null || previewSet.size() == 0) {
+            gridLayout.removeAllViews()
             if (EhDownloadManager.containDownloadInfo(gd.gid)) {
                 mPreviewText!!.setText(R.string.no_previews)
                 viewLifecycleOwner.lifecycleScope.launch {
@@ -1309,13 +1310,21 @@ class GalleryDetailScene :
         } else {
             mPreviewText!!.setText(R.string.more_previews)
         }
-        mGridLayout!!.setColumnSize(Settings.previewSize)
-        mGridLayout!!.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE)
+        gridLayout.setColumnSize(Settings.previewSize)
+        gridLayout.setStrategy(SimpleGridAutoSpanLayout.STRATEGY_SUITABLE_SIZE)
         val size = previewCount.coerceAtMost(previewSet.size())
+        if (gridLayout.childCount > size) {
+            gridLayout.removeViews(size, gridLayout.childCount - size)
+        }
         for (i in 0 until size) {
-            val view = inflater.inflate(R.layout.item_gallery_preview, mGridLayout, false)
+            val view = if (i < gridLayout.childCount) {
+                gridLayout.getChildAt(i)
+            } else {
+                inflater.inflate(R.layout.item_gallery_preview, gridLayout, false).also {
+                    gridLayout.addView(it)
+                }
+            }
             val image = view.findViewById<LoadImageView>(R.id.image)
-            mGridLayout!!.addView(view)
             image.setTag(R.id.index, i)
             image.setOnClickListener(this)
             image.setOnLongClickListener {
