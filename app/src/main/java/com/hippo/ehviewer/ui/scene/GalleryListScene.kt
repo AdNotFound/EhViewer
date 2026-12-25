@@ -1520,7 +1520,9 @@ class GalleryListScene :
             scene.onGetGalleryListFailure(e, mTaskId)
         }
 
-        override fun onCancel() {}
+        override fun onCancel() {
+            mHelper?.onGetCancel(mTaskId)
+        }
     }
 
     private class AddToFavoriteListener(context: Context) : EhCallback<GalleryListScene, Unit>(context) {
@@ -1747,6 +1749,8 @@ class GalleryListScene :
         ) {
             val activity = mainActivity
             if (null == activity || null == mHelper) {
+                // No request is enqueued, so clear the in-flight marker ourselves
+                mHelper?.onGetCancel(taskId)
                 return
             }
             if (mIsTopList) {

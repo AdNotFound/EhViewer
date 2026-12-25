@@ -459,7 +459,9 @@ class GalleryPreviewsScene : ToolbarScene() {
             scene.onGetPreviewSetFailure(e, mTaskId)
         }
 
-        override fun onCancel() {}
+        override fun onCancel() {
+            mHelper?.onGetCancel(mTaskId)
+        }
     }
 
     private inner class GalleryPreviewAdapter : RecyclerView.Adapter<GalleryPreviewHolder>() {
