@@ -50,9 +50,9 @@ data class ActiveToken(
 
 data class SearchQualifier(
     val token: String,
-    @StringRes val chipLabelRes: Int,
-    @StringRes val descriptionRes: Int,
-    @StringRes val valueHintRes: Int? = null,
+    @param:StringRes val chipLabelRes: Int,
+    @param:StringRes val descriptionRes: Int,
+    @param:StringRes val valueHintRes: Int? = null,
     val behavior: InsertBehavior = InsertBehavior.PREFIX,
     val quoteValue: Boolean = false,
     val scopes: Set<SearchSyntaxMode>,
