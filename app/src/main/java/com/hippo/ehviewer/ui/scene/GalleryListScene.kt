@@ -81,10 +81,10 @@ import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.ListUrlBuilder
-import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_SUBSCRIPTION
 import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_TOPLIST
 import com.hippo.ehviewer.client.data.ListUrlBuilder.Companion.MODE_WHATS_HOT
+import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.client.parser.GalleryDetailUrlParser
 import com.hippo.ehviewer.client.parser.GalleryListParser
@@ -93,6 +93,7 @@ import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.store.QuickSearchStore
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
@@ -102,9 +103,8 @@ import com.hippo.ehviewer.widget.SearchBar
 import com.hippo.ehviewer.widget.SearchBar.OnStateChangeListener
 import com.hippo.ehviewer.widget.SearchBar.Suggestion
 import com.hippo.ehviewer.widget.SearchBar.SuggestionProvider
-import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.ehviewer.widget.SearchLayout
-import com.hippo.ehviewer.store.LocalFavoritesStore
+import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.scene.Announcer
 import com.hippo.scene.SceneFragment
 import com.hippo.util.getParcelableCompat
@@ -125,13 +125,13 @@ import com.hippo.yorozuya.MathUtils
 import com.hippo.yorozuya.SimpleAnimatorListener
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Job
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.todayIn
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import rikka.core.res.resolveColor
 import kotlin.random.Random
 import kotlin.time.Clock
@@ -1596,12 +1596,14 @@ class GalleryListScene :
                                 )
                                 true
                             }
+
                             R.id.menu_qs_remove -> {
                                 QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
                                     QuickSearchStore.delete(quickSearch)
                                 }
                                 true
                             }
+
                             else -> false
                         }
                     }

@@ -60,8 +60,7 @@ object ThumbnailAdScanner {
     }
     private val cleanCacheLock = Any()
     private val scannedCleanPages = object : LinkedHashMap<Long, MutableSet<Int>>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, MutableSet<Int>>?): Boolean =
-            size > MAX_CLEAN_GALLERIES
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, MutableSet<Int>>?): Boolean = size > MAX_CLEAN_GALLERIES
     }
     private var cleanCacheVersion = -1L
 
@@ -463,8 +462,7 @@ object ThumbnailAdScanner {
         preview.clipWidth <= bitmapWidth && preview.offsetX <= bitmapWidth - preview.clipWidth &&
         preview.clipHeight <= bitmapHeight && preview.offsetY <= bitmapHeight - preview.clipHeight
 
-    suspend fun scanPreview(context: Context, preview: GalleryPreview, gid: Long = -1L): Boolean =
-        scanPreviewOutcome(context, preview, gid = gid) == true
+    suspend fun scanPreview(context: Context, preview: GalleryPreview, gid: Long = -1L): Boolean = scanPreviewOutcome(context, preview, gid = gid) == true
 
     private suspend fun scanPreviewOutcome(
         context: Context,

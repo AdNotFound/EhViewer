@@ -71,6 +71,7 @@ class GLTexturePool<T> @JvmOverloads constructor(
                     smallIdleBytes -= TileSizeClass.SMALL.gpuBytes
                     totalIdleBytes -= TileSizeClass.SMALL.gpuBytes
                 }
+
                 TileSizeClass.LARGE -> largeIdle.removeLastOrNull()?.also {
                     totalIdleBytes -= TileSizeClass.LARGE.gpuBytes
                 }
@@ -88,6 +89,7 @@ class GLTexturePool<T> @JvmOverloads constructor(
                 TileSizeClass.SMALL ->
                     budgetBytes >= TileSizeClass.SMALL.gpuBytes &&
                         smallBudgetBytes >= TileSizeClass.SMALL.gpuBytes
+
                 TileSizeClass.LARGE -> budgetBytes >= TileSizeClass.LARGE.gpuBytes
             }
             if (!fitsClass) {
@@ -99,6 +101,7 @@ class GLTexturePool<T> @JvmOverloads constructor(
                         smallIdleBytes += TileSizeClass.SMALL.gpuBytes
                         totalIdleBytes += TileSizeClass.SMALL.gpuBytes
                     }
+
                     TileSizeClass.LARGE -> {
                         largeIdle.addLast(tile)
                         totalIdleBytes += TileSizeClass.LARGE.gpuBytes
@@ -194,8 +197,7 @@ class GLTexturePool<T> @JvmOverloads constructor(
         private const val LOW_RAM_MAX_BUDGET_BYTES = 16L * MIB
         const val DEFAULT_BUDGET_BYTES = NORMAL_MIN_BUDGET_BYTES
 
-        private fun computeSmallBudget(totalBudgetBytes: Long): Long =
-            (totalBudgetBytes / 4L).coerceAtLeast(0L)
+        private fun computeSmallBudget(totalBudgetBytes: Long): Long = (totalBudgetBytes / 4L).coerceAtLeast(0L)
 
         @JvmStatic
         fun computePoolBudgetBytes(
@@ -211,6 +213,7 @@ class GLTexturePool<T> @JvmOverloads constructor(
                     raw.coerceIn(NORMAL_MIN_BUDGET_BYTES, NORMAL_MAX_BUDGET_BYTES)
                 }
             }
+
             PressureLevel.UI_HIDDEN -> {
                 if (isLowRamDevice) {
                     0L
@@ -221,6 +224,7 @@ class GLTexturePool<T> @JvmOverloads constructor(
                         .coerceIn(NORMAL_MIN_BUDGET_BYTES, NORMAL_MAX_BUDGET_BYTES) / 4L
                 }
             }
+
             PressureLevel.BACKGROUND,
             PressureLevel.MODERATE,
             PressureLevel.CRITICAL,

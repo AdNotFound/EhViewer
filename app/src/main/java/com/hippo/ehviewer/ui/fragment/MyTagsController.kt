@@ -590,8 +590,7 @@ class MyTagsController(
         )
     }
 
-    private fun buildRows(items: List<MyTagItem>): List<MyTagDisplayRow> =
-        items.map { MyTagsStateLogic.buildRow(it, gateway.translateTag(it), isPending = false) }
+    private fun buildRows(items: List<MyTagItem>): List<MyTagDisplayRow> = items.map { MyTagsStateLogic.buildRow(it, gateway.translateTag(it), isPending = false) }
 
     private fun applyPage(page: MyTagsPageResult, rows: List<MyTagDisplayRow>) {
         hasLoaded = true

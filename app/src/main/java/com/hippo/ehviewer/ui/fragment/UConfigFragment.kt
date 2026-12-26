@@ -175,5 +175,4 @@ class UConfigFragment : BaseFragment() {
             loaded = true
         }
     }
-
 }

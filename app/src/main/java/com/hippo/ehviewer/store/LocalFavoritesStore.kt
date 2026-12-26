@@ -137,8 +137,7 @@ object LocalFavoritesStore {
         queue.enqueue("reload") { reloadFromDb() }
     }
 
-    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean =
-        queue.flushBlocking(timeoutMs)
+    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean = queue.flushBlocking(timeoutMs)
 
     private fun reloadFromDb() {
         val dbGids = EhDB.allLocalFavoriteGids.toHashSet()
@@ -183,15 +182,14 @@ object LocalFavoritesStore {
         seq
     }
 
-    private fun markOptimisticBatch(gids: List<Long>, present: Boolean): List<Pair<Long, Long>> =
-        synchronized(stateLock) {
-            gids.map { gid ->
-                val seq = opSeq.incrementAndGet()
-                optimisticState[gid] = seq to present
-                if (present) gidSet.add(gid) else gidSet.remove(gid)
-                gid to seq
-            }
+    private fun markOptimisticBatch(gids: List<Long>, present: Boolean): List<Pair<Long, Long>> = synchronized(stateLock) {
+        gids.map { gid ->
+            val seq = opSeq.incrementAndGet()
+            optimisticState[gid] = seq to present
+            if (present) gidSet.add(gid) else gidSet.remove(gid)
+            gid to seq
         }
+    }
 
     private fun clearOptimisticIfMatches(gid: Long, seq: Long) {
         synchronized(stateLock) {

@@ -574,8 +574,7 @@ class SearchBar @JvmOverloads constructor(
         }
     }
 
-    private fun wrapTagKeyword(keyword: String): String =
-        SearchSyntaxHelper.wrapTagKeyword(keyword)
+    private fun wrapTagKeyword(keyword: String): String = SearchSyntaxHelper.wrapTagKeyword(keyword)
 
     interface Helper {
         fun onClickTitle()
@@ -621,8 +620,7 @@ class SearchBar @JvmOverloads constructor(
     private inner class SuggestionAdapter(
         private val mInflater: LayoutInflater,
     ) : RecyclerView.Adapter<SuggestionHolder>() {
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SuggestionHolder =
-            SuggestionHolder(mInflater.inflate(R.layout.item_search_suggestion, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SuggestionHolder = SuggestionHolder(mInflater.inflate(R.layout.item_search_suggestion, parent, false))
 
         override fun onBindViewHolder(holder: SuggestionHolder, position: Int) {
             val suggestion = mSuggestionList[position]
@@ -766,8 +764,7 @@ class SearchBar @JvmOverloads constructor(
         private val translate: Boolean,
         private val replaceStart: Int,
     ) : Suggestion() {
-        override fun getBadgeText(): CharSequence? =
-            EhTagDatabase.getNamespaceLabel(result.prefix, translate) ?: result.prefix
+        override fun getBadgeText(): CharSequence? = EhTagDatabase.getNamespaceLabel(result.prefix, translate) ?: result.prefix
 
         override fun getBadgeColor(): Int = NAMESPACE_BADGE_COLORS[result.prefix] ?: DEFAULT_BADGE_COLOR
 
@@ -781,10 +778,12 @@ class SearchBar @JvmOverloads constructor(
             val opLabel = SearchSyntaxHelper.formatOperatorLabel(context, operatorPrefix)
             when {
                 result.isNamespace -> context.getString(R.string.search_syntax_namespace_desc, result.fullKeyword)
+
                 result.translation != null -> {
                     val syntax = "$operatorPrefix${result.fullKeyword}"
                     if (opLabel != null) "$syntax · $opLabel" else syntax
                 }
+
                 else -> opLabel
             }
         }

@@ -76,11 +76,13 @@ object AdPageStateStore {
                 info.saveToCache()
                 null
             }
+
             AdPageAction.RESTORE_BLOCKING -> {
                 info.removeBypassedAdPage(pageIndex)
                 info.saveToCache()
                 null
             }
+
             AdPageAction.MARK_AS_AD -> {
                 val hash = if (thumbnailBitmap != null) {
                     try {

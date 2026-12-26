@@ -245,7 +245,7 @@ class DevHudOverlayView(
         val fpsLabel = when {
             isActiveRender && stats.activeFps > 0 -> "${stats.activeFps}fps"
             isActiveRender -> "ACT"
-            lastActiveFps > 0 -> "IDLE(${lastActiveFps})"
+            lastActiveFps > 0 -> "IDLE($lastActiveFps)"
             else -> "IDLE"
         }
 
@@ -299,7 +299,7 @@ class DevHudOverlayView(
             }
             val javaPct = if (mem.javaMaxMb > 0) (mem.javaUsedMb * 100 / mem.javaMaxMb) else 0
             appendLine(
-                "Mem J:${mem.javaUsedMb}/${mem.javaMaxMb}M (${javaPct}%) · N:${mem.nativeUsedMb}M (peak ${mem.nativePeakMb}M)",
+                "Mem J:${mem.javaUsedMb}/${mem.javaMaxMb}M ($javaPct%) · N:${mem.nativeUsedMb}M (peak ${mem.nativePeakMb}M)",
             )
             DevDiagnostics.galleryAdSummary(gid)?.let { summary ->
                 appendLine(summary)
@@ -356,9 +356,13 @@ class DevHudOverlayView(
 
     private fun formatPageState(p: GalleryView.PageStats): String = when (p.state) {
         GalleryPageView.PAGE_STATE_FAILED -> "FAILED"
+
         GalleryPageView.PAGE_STATE_WAITING -> "WAIT"
+
         GalleryPageView.PAGE_STATE_NONE -> "—"
+
         GalleryPageView.PAGE_STATE_FINISHED -> "OK"
+
         else -> {
             if (p.downloadPercent > 0f) {
                 "DL ${Math.round(p.downloadPercent * 100)}%"
@@ -368,37 +372,36 @@ class DevHudOverlayView(
         }
     }
 
-    private fun makeActionChip(label: String, highlight: Boolean = false, onClick: () -> Unit): TextView =
-        TextView(context).apply {
-            text = label
-            val chipLabelColor = if (highlight) {
-                val opaqueSurface = ColorUtils.setAlphaComponent(surfaceBaseColor, 255)
-                val contrast = ColorUtils.calculateContrast(
-                    ColorUtils.setAlphaComponent(accentColor, 255),
-                    opaqueSurface,
-                )
-                if (contrast >= 4.5) accentColor else ColorUtils.blendARGB(accentColor, primaryTextColor, 0.65f)
-            } else {
-                primaryTextColor
-            }
-            setTextColor(chipLabelColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.MONOSPACE
-            background = GradientDrawable().apply {
-                setColor(chipBgColor)
-                if (highlight) {
-                    setStroke(dp(0.75f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(chipLabelColor, 96))
-                }
-                cornerRadius = dp(6f)
-            }
-            val ph = dp(7f).toInt()
-            val pv = dp(3.5f).toInt()
-            setPadding(ph, pv, ph, pv)
-            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(5f).toInt()
-            }
-            setOnClickListener { onClick() }
+    private fun makeActionChip(label: String, highlight: Boolean = false, onClick: () -> Unit): TextView = TextView(context).apply {
+        text = label
+        val chipLabelColor = if (highlight) {
+            val opaqueSurface = ColorUtils.setAlphaComponent(surfaceBaseColor, 255)
+            val contrast = ColorUtils.calculateContrast(
+                ColorUtils.setAlphaComponent(accentColor, 255),
+                opaqueSurface,
+            )
+            if (contrast >= 4.5) accentColor else ColorUtils.blendARGB(accentColor, primaryTextColor, 0.65f)
+        } else {
+            primaryTextColor
         }
+        setTextColor(chipLabelColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+        typeface = Typeface.MONOSPACE
+        background = GradientDrawable().apply {
+            setColor(chipBgColor)
+            if (highlight) {
+                setStroke(dp(0.75f).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(chipLabelColor, 96))
+            }
+            cornerRadius = dp(6f)
+        }
+        val ph = dp(7f).toInt()
+        val pv = dp(3.5f).toInt()
+        setPadding(ph, pv, ph, pv)
+        layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(5f).toInt()
+        }
+        setOnClickListener { onClick() }
+    }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {

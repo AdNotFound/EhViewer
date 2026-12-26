@@ -440,6 +440,7 @@ class MyTagsFragment : BaseFragment() {
         loadJob = viewLifecycleOwner.lifecycleScope.launch {
             when (val outcome = controller.load(tagSet)) {
                 MyTagsActionResult.Ignored -> Unit
+
                 MyTagsActionResult.Applied -> {
                     progress?.visibility = View.GONE
                     swipeRefresh?.isRefreshing = false
@@ -572,8 +573,10 @@ class MyTagsFragment : BaseFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             when (val outcome = controller.toggleTagSetEnable(enable, ::renderState)) {
                 MyTagsActionResult.Applied -> requireActivity().setResult(Activity.RESULT_OK)
+
                 is MyTagsActionResult.Failed ->
                     showTip(ExceptionUtils.getReadableString(outcome.error), BaseScene.LENGTH_SHORT)
+
                 MyTagsActionResult.Ignored, MyTagsActionResult.MissingCredentials -> Unit
             }
         }
@@ -774,6 +777,7 @@ class MyTagsFragment : BaseFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             when (val outcome = controller.updateTag(updated, ::renderState)) {
                 MyTagsActionResult.Applied -> requireActivity().setResult(Activity.RESULT_OK)
+
                 MyTagsActionResult.MissingCredentials -> {
                     showTip(R.string.my_tags_missing_api_key, BaseScene.LENGTH_SHORT)
                     loadMyTags(controller.currentTagSet, fromSwipe = false)
@@ -817,8 +821,10 @@ class MyTagsFragment : BaseFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             when (val outcome = controller.restoreDeletedTag(item, ::renderState)) {
                 MyTagsActionResult.Applied -> requireActivity().setResult(Activity.RESULT_OK)
+
                 is MyTagsActionResult.Failed ->
                     showTip(ExceptionUtils.getReadableString(outcome.error), BaseScene.LENGTH_LONG)
+
                 MyTagsActionResult.Ignored, MyTagsActionResult.MissingCredentials -> Unit
             }
         }
@@ -1028,20 +1034,17 @@ class MyTagsFragment : BaseFragment() {
         }
     }
 
-    private fun contrastTextColor(backgroundColor: Int): Int =
-        MyTagDialogHelper.contrastTextColor(backgroundColor)
+    private fun contrastTextColor(backgroundColor: Int): Int = MyTagDialogHelper.contrastTextColor(backgroundColor)
 
     private inner class EhMyTagsGateway : MyTagsGateway {
-        private fun memberId(): String? =
-            EhCookieStore.getCookieValue(EhUrl.HOST_E.toHttpUrl(), EhCookieStore.KEY_IPB_MEMBER_ID)
+        private fun memberId(): String? = EhCookieStore.getCookieValue(EhUrl.HOST_E.toHttpUrl(), EhCookieStore.KEY_IPB_MEMBER_ID)
 
         private fun cachePage(page: MyTagsPageResult): MyTagsPageResult {
             MyTagsCache.updateFromPage(memberId(), Settings.gallerySite, page)
             return page
         }
 
-        override suspend fun getMyTags(tagSet: Int): MyTagsPageResult =
-            withContext(Dispatchers.IO) { cachePage(EhEngine.getMyTags(tagSet)) }
+        override suspend fun getMyTags(tagSet: Int): MyTagsPageResult = withContext(Dispatchers.IO) { cachePage(EhEngine.getMyTags(tagSet)) }
 
         override suspend fun addMyTag(
             tag: String,
@@ -1054,8 +1057,7 @@ class MyTagsFragment : BaseFragment() {
             cachePage(EhEngine.addMyTag(tag, watch, hidden, weight, color, tagSet))
         }
 
-        override suspend fun deleteMyTags(tagIds: Collection<Int>, tagSet: Int): MyTagsPageResult =
-            withContext(Dispatchers.IO) { cachePage(EhEngine.deleteMyTags(tagIds, tagSet)) }
+        override suspend fun deleteMyTags(tagIds: Collection<Int>, tagSet: Int): MyTagsPageResult = withContext(Dispatchers.IO) { cachePage(EhEngine.deleteMyTags(tagIds, tagSet)) }
 
         override suspend fun moveMyTags(
             tagIds: Collection<Int>,
@@ -1151,11 +1153,9 @@ class MyTagsFragment : BaseFragment() {
     }
 
     private class RowDiffCallback : DiffUtil.ItemCallback<MyTagDisplayRow>() {
-        override fun areItemsTheSame(oldItem: MyTagDisplayRow, newItem: MyTagDisplayRow): Boolean =
-            oldItem.item.tagId == newItem.item.tagId
+        override fun areItemsTheSame(oldItem: MyTagDisplayRow, newItem: MyTagDisplayRow): Boolean = oldItem.item.tagId == newItem.item.tagId
 
-        override fun areContentsTheSame(oldItem: MyTagDisplayRow, newItem: MyTagDisplayRow): Boolean =
-            oldItem == newItem
+        override fun areContentsTheSame(oldItem: MyTagDisplayRow, newItem: MyTagDisplayRow): Boolean = oldItem == newItem
     }
 
     private inner class MyTagsAdapter : ListAdapter<MyTagDisplayRow, MyTagViewHolder>(RowDiffCallback()) {
@@ -1165,8 +1165,7 @@ class MyTagsFragment : BaseFragment() {
 
         override fun getItemId(position: Int): Long = getItem(position).item.tagId.toLong()
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MyTagViewHolder =
-            MyTagViewHolder(layoutInflater.inflate(R.layout.item_my_tag, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MyTagViewHolder = MyTagViewHolder(layoutInflater.inflate(R.layout.item_my_tag, parent, false))
 
         override fun onBindViewHolder(holder: MyTagViewHolder, position: Int) {
             val row = getItem(position)
@@ -1185,10 +1184,14 @@ class MyTagsFragment : BaseFragment() {
 
             val indicatorColor = when {
                 item.color.isNotEmpty() -> runCatching { Color.parseColor(item.color) }.getOrDefault(themePrimaryColor)
+
                 item.watched && renderedTagSetEnabled && renderedTagSetColor.isNotEmpty() ->
                     runCatching { Color.parseColor(renderedTagSetColor) }.getOrDefault(themePrimaryColor)
+
                 item.watched -> themePrimaryColor
+
                 item.hidden -> hideAccentColor
+
                 else -> themeDividerColor
             }
             holder.indicatorDrawable.setColor(indicatorColor)

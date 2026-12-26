@@ -255,13 +255,12 @@ object SearchSyntaxHelper {
         return result
     }
 
-    private fun isPlainContinuationWord(token: String): Boolean =
-        token.isNotEmpty() &&
-            !token.startsWith("-") &&
-            !token.startsWith("~") &&
-            !token.contains(':') &&
-            !token.contains('"') &&
-            !token.contains('$')
+    private fun isPlainContinuationWord(token: String): Boolean = token.isNotEmpty() &&
+        !token.startsWith("-") &&
+        !token.startsWith("~") &&
+        !token.contains(':') &&
+        !token.contains('"') &&
+        !token.contains('$')
 
     private fun isPlainOperatorHead(token: String): Boolean {
         val (op, bare) = splitTagSearchPrefix(token)
@@ -278,15 +277,13 @@ object SearchSyntaxHelper {
         return EhTagIndex.isKnownNamespaceOrPrefix(ns)
     }
 
-    fun qualifiersForMode(mode: SearchSyntaxMode): List<SearchQualifier> =
-        if (mode == SearchSyntaxMode.NONE) emptyList() else QUALIFIERS.filter { mode in it.scopes }
+    fun qualifiersForMode(mode: SearchSyntaxMode): List<SearchQualifier> = if (mode == SearchSyntaxMode.NONE) emptyList() else QUALIFIERS.filter { mode in it.scopes }
 
-    fun splitOperatorPrefix(token: String): Pair<String, String> =
-        if (token.startsWith("-") || token.startsWith("~")) {
-            token.substring(0, 1) to token.substring(1)
-        } else {
-            "" to token
-        }
+    fun splitOperatorPrefix(token: String): Pair<String, String> = if (token.startsWith("-") || token.startsWith("~")) {
+        token.substring(0, 1) to token.substring(1)
+    } else {
+        "" to token
+    }
 
     /**
      * Like [splitOperatorPrefix], but also strips a following `tag:` / `weak:`
@@ -304,8 +301,7 @@ object SearchSyntaxHelper {
     private val NON_TAG_QUALIFIERS = listOf("favnote:", "uploader:", "title:", "comment:", "gid:")
 
     /** True when [token] starts with a qualifier whose value is not a tag. */
-    fun isNonTagQualifierToken(token: String): Boolean =
-        NON_TAG_QUALIFIERS.any { token.startsWith(it, ignoreCase = true) }
+    fun isNonTagQualifierToken(token: String): Boolean = NON_TAG_QUALIFIERS.any { token.startsWith(it, ignoreCase = true) }
 
     /**
      * Wrap a chosen tag suggestion for insertion: append `$` for exact match,

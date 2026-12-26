@@ -33,6 +33,7 @@ import com.hippo.yorozuya.collect.SieveCache
 abstract class GalleryProvider {
     private val mNotifyTaskPool = ConcurrentPool<NotifyTask>(5)
     private val mPendingProgress = mutableMapOf<Int, NotifyTask>()
+
     @Volatile
     private var mImageCacheSizeCap = 1
 

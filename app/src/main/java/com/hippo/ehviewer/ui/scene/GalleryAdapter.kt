@@ -40,10 +40,10 @@ import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.getThumbKey
 import com.hippo.ehviewer.client.thumbUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.hippo.ehviewer.widget.TileThumb
 import com.hippo.widget.recyclerview.AutoStaggeredGridLayoutManager
 import com.hippo.yorozuya.ViewUtils
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.hippo.ehviewer.download.DownloadManager as downloadManager
 
 @SuppressLint("InflateParams")

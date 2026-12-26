@@ -102,5 +102,4 @@ object DownloadThumbInterceptor : Interceptor {
         }
         return best
     }
-
 }

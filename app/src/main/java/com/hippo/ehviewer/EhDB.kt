@@ -607,32 +607,34 @@ object EhDB {
                     }.onFailure { errorList.add("Fallback Filter: " + it.message) }
 
                     // 8. Bookmarks
-                    if (hasTable("BOOKMARKS")) runCatching {
-                        val cursor = rawDB.rawQuery("SELECT * FROM BOOKMARKS", null)
-                        val currentBookmarks = db.bookmarksBao().list()
-                        cursor.use { c ->
-                            while (c.moveToNext()) {
-                                val gid = c.getLongOrNull("GID") ?: continue
-                                if (currentBookmarks.find { current -> current.gid == gid } == null) {
-                                    val thumb = normalizeThumb(c.getStringOrNull("THUMB")) ?: continue
-                                    val info = BookmarkInfo()
-                                    info.gid = gid
-                                    info.token = c.getStringOrNull("TOKEN")
-                                    info.title = c.getStringOrNull("TITLE")
-                                    info.titleJpn = c.getStringOrNull("TITLE_JPN")
-                                    info.thumb = thumb
-                                    info.category = c.getIntOrNull("CATEGORY") ?: 0
-                                    info.posted = c.getStringOrNull("POSTED")
-                                    info.uploader = c.getStringOrNull("UPLOADER")
-                                    info.rating = c.getFloatOrNull("RATING") ?: 0f
-                                    info.simpleLanguage = c.getStringOrNull("SIMPLE_LANGUAGE")
-                                    info.page = c.getIntOrNull("PAGE") ?: 0
-                                    info.time = c.getLongOrNull("TIME") ?: 0L
-                                    db.bookmarksBao().insert(info)
+                    if (hasTable("BOOKMARKS")) {
+                        runCatching {
+                            val cursor = rawDB.rawQuery("SELECT * FROM BOOKMARKS", null)
+                            val currentBookmarks = db.bookmarksBao().list()
+                            cursor.use { c ->
+                                while (c.moveToNext()) {
+                                    val gid = c.getLongOrNull("GID") ?: continue
+                                    if (currentBookmarks.find { current -> current.gid == gid } == null) {
+                                        val thumb = normalizeThumb(c.getStringOrNull("THUMB")) ?: continue
+                                        val info = BookmarkInfo()
+                                        info.gid = gid
+                                        info.token = c.getStringOrNull("TOKEN")
+                                        info.title = c.getStringOrNull("TITLE")
+                                        info.titleJpn = c.getStringOrNull("TITLE_JPN")
+                                        info.thumb = thumb
+                                        info.category = c.getIntOrNull("CATEGORY") ?: 0
+                                        info.posted = c.getStringOrNull("POSTED")
+                                        info.uploader = c.getStringOrNull("UPLOADER")
+                                        info.rating = c.getFloatOrNull("RATING") ?: 0f
+                                        info.simpleLanguage = c.getStringOrNull("SIMPLE_LANGUAGE")
+                                        info.page = c.getIntOrNull("PAGE") ?: 0
+                                        info.time = c.getLongOrNull("TIME") ?: 0L
+                                        db.bookmarksBao().insert(info)
+                                    }
                                 }
                             }
-                        }
-                    }.onFailure { errorList.add("Fallback Bookmarks: " + it.message) }
+                        }.onFailure { errorList.add("Fallback Bookmarks: " + it.message) }
+                    }
                 } // rawDB.use
 
                 // If fallback completed but accumulated some individual errors, report them

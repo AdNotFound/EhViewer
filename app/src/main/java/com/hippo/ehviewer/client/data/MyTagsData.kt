@@ -110,6 +110,7 @@ object MyTagsStateLogic {
         }
         when (sortMode) {
             MyTagSortMode.DEFAULT -> Unit
+
             MyTagSortMode.WEIGHT_DESC -> filtered.sortWith(
                 compareByDescending<MyTagDisplayRow> { it.item.weight }
                     .thenBy { it.item.rawTag.lowercase(Locale.ROOT) },

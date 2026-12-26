@@ -41,6 +41,7 @@ object AdBlockManager {
     private const val CHUNK_BITS = 16
     private const val CHUNK_COUNT = 4
     private const val CHUNK_MASK = 0xFFFFL
+
     // 4-chunk MIH guarantees at least one exact bucket match for Hamming distance <= 3 (pigeonhole principle),
     // absorbing 1-3 bit drift from preview sprite downscaling and JPEG recompression.
     const val DHASH_HAMMING_THRESHOLD = 3
@@ -76,8 +77,7 @@ object AdBlockManager {
         return mutationVersion.get()
     }
 
-    internal fun isLockableSoftwareConfig(bitmap: Bitmap): Boolean =
-        bitmap.config == Bitmap.Config.ARGB_8888 || bitmap.config == Bitmap.Config.RGB_565
+    internal fun isLockableSoftwareConfig(bitmap: Bitmap): Boolean = bitmap.config == Bitmap.Config.ARGB_8888 || bitmap.config == Bitmap.Config.RGB_565
 
     internal inline fun <T> withLockableSoftwareBitmap(bitmap: Bitmap, block: (Bitmap) -> T): T? {
         if (bitmap.isRecycled) return null
@@ -96,8 +96,7 @@ object AdBlockManager {
         }
     }
 
-    fun computeDHash(bitmap: Bitmap): Long =
-        withLockableSoftwareBitmap(bitmap) { getDHash(it) } ?: 0L
+    fun computeDHash(bitmap: Bitmap): Long = withLockableSoftwareBitmap(bitmap) { getDHash(it) } ?: 0L
 
     fun classifyBitmap(
         bitmap: Bitmap,

@@ -136,7 +136,7 @@ class RestoreDownloadPreference(
                 }
                 val fallbackTitle = comicInfoTitle ?: stripGidPrefix(dirname, gid)
                 val localImageCount = if (spiderPages > 0) null else countLocalImages(dir)
-            val fallbackPages = if (spiderPages > 0) spiderPages else (localImageCount ?: 0)
+                val fallbackPages = if (spiderPages > 0) spiderPages else (localImageCount ?: 0)
                 RestoreItem(dir, dirname, fallbackTitle, fallbackPages, localImageCount, needsSpiderInfo, gid, token)
             }.onFailure {
                 it.printStackTrace()

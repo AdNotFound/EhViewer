@@ -455,6 +455,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                             for ((index, mutation) in pendingMutations) {
                                 when (mutation) {
                                     is PendingMutation.Put -> map[index] = mutation.entry
+
                                     is PendingMutation.Remove -> {
                                         val existing = map[index]
                                         if (existing != null && (mutation.expected == null || existing.file === mutation.expected || existing.file.uri == mutation.expected.uri)) {

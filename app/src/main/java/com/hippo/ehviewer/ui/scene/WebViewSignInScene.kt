@@ -56,21 +56,19 @@ class WebViewSignInScene : SolidScene() {
         inflater: LayoutInflater,
         container: ViewGroup?,
         savedInstanceState: Bundle?,
-    ): View {
-        return WebView(requireContext()).apply {
-            setBackgroundColor(theme.resolveColor(android.R.attr.colorBackground))
-            setDefaultSettings()
-            settings.displayZoomControls = true
-            webViewClient = LoginWebViewClient()
-            webChromeClient = DialogWebChromeClient(context)
-            mWebView = this
-            addJavascriptInterface(SniBypassInterface(this), "SniBridge")
-            CookieManager.getInstance().apply {
-                flush()
-                removeAllCookies {
-                    if (isAdded) {
-                        mWebView?.loadUrl(EhUrl.URL_SIGN_IN)
-                    }
+    ): View = WebView(requireContext()).apply {
+        setBackgroundColor(theme.resolveColor(android.R.attr.colorBackground))
+        setDefaultSettings()
+        settings.displayZoomControls = true
+        webViewClient = LoginWebViewClient()
+        webChromeClient = DialogWebChromeClient(context)
+        mWebView = this
+        addJavascriptInterface(SniBypassInterface(this), "SniBridge")
+        CookieManager.getInstance().apply {
+            flush()
+            removeAllCookies {
+                if (isAdded) {
+                    mWebView?.loadUrl(EhUrl.URL_SIGN_IN)
                 }
             }
         }

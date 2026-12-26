@@ -345,8 +345,7 @@ class EhTagIndex private constructor(
 
         fun namespaceToPrefix(namespace: String): String? = NAMESPACE_TO_PREFIX[namespace]
 
-        fun isKnownNamespaceOrPrefix(value: String): Boolean =
-            value in NAMESPACE_TO_PREFIX || value in PREFIX_TO_NAMESPACE
+        fun isKnownNamespaceOrPrefix(value: String): Boolean = value in NAMESPACE_TO_PREFIX || value in PREFIX_TO_NAMESPACE
 
         fun fromTagGroups(tagGroups: Map<String, Map<String, String>>): EhTagIndex {
             val nsLabels = HashMap<String, String>()

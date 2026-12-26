@@ -189,14 +189,11 @@ class ReaderSidebarScrollIndicator @JvmOverloads constructor(
         }
     }
 
-    private fun scrollRange(view: RecyclerView): Int =
-        if (isHorizontal) view.computeHorizontalScrollRange() else view.computeVerticalScrollRange()
+    private fun scrollRange(view: RecyclerView): Int = if (isHorizontal) view.computeHorizontalScrollRange() else view.computeVerticalScrollRange()
 
-    private fun scrollExtent(view: RecyclerView): Int =
-        if (isHorizontal) view.computeHorizontalScrollExtent() else view.computeVerticalScrollExtent()
+    private fun scrollExtent(view: RecyclerView): Int = if (isHorizontal) view.computeHorizontalScrollExtent() else view.computeVerticalScrollExtent()
 
-    private fun scrollOffset(view: RecyclerView): Int =
-        if (isHorizontal) view.computeHorizontalScrollOffset() else view.computeVerticalScrollOffset()
+    private fun scrollOffset(view: RecyclerView): Int = if (isHorizontal) view.computeHorizontalScrollOffset() else view.computeVerticalScrollOffset()
 
     private fun trackLength(): Int = if (isHorizontal) width else height
 

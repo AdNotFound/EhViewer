@@ -78,8 +78,7 @@ object DevDiagnostics {
     private val lock = Any()
     private val events = ArrayDeque<String>(MAX_EVENTS)
     private val galleries = object : LinkedHashMap<Long, GalleryDiagState>(MAX_GALLERIES + 1, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, GalleryDiagState>?): Boolean =
-            size > MAX_GALLERIES
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, GalleryDiagState>?): Boolean = size > MAX_GALLERIES
     }
     private val nativePeakBytes = AtomicLong(0L)
 
@@ -113,7 +112,7 @@ object DevDiagnostics {
         )
         val pageLabel = if (pageIndex >= 0) "#${pageIndex + 1}" else "#?"
         val hashStr = if (dHash != 0L) dHash.toULong().toString(16) else "-"
-        val sizeStr = if (width > 0 && height > 0) " ${width}x${height}" else ""
+        val sizeStr = if (width > 0 && height > 0) " ${width}x$height" else ""
         val line = String.format(
             Locale.US,
             "%s [AD] %s %s %s qr=%.1fms h=%.1fms%s hash=%s",

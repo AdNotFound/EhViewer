@@ -122,6 +122,5 @@ object QuickSearchStore {
         }
     }
 
-    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean =
-        queue.flushBlocking(timeoutMs)
+    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean = queue.flushBlocking(timeoutMs)
 }

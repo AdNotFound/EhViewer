@@ -865,11 +865,9 @@ class ContentLayout @JvmOverloads constructor(
             mLastRequestIndex == index &&
             mLastRequestIsNext == isNext
 
-        private fun canAutoLoadNext(): Boolean =
-            (mNext != null && mNext != mLastRequestIndex) || (mNext == null && mEndPage < pages)
+        private fun canAutoLoadNext(): Boolean = (mNext != null && mNext != mLastRequestIndex) || (mNext == null && mEndPage < pages)
 
-        private fun canAutoLoadPrev(): Boolean =
-            (mPrev != null && mPrev != mLastRequestIndex) || (mPrev == null && mStartPage > 0)
+        private fun canAutoLoadPrev(): Boolean = (mPrev != null && mPrev != mLastRequestIndex) || (mPrev == null && mStartPage > 0)
 
         private fun startAutoLoadNext(fromEmptyView: Boolean) {
             if (fromEmptyView) {
@@ -913,8 +911,7 @@ class ContentLayout @JvmOverloads constructor(
             }
         }
 
-        private fun filteredMoreMessageResId(): Int =
-            if (mHasFilteredItems) R.string.ui_filtered_empty_has_more else R.string.ui_empty_pages_has_more
+        private fun filteredMoreMessageResId(): Int = if (mHasFilteredItems) R.string.ui_filtered_empty_has_more else R.string.ui_empty_pages_has_more
 
         private fun showFilteredMoreSnackbar(forward: Boolean) {
             mErrorSnackbar?.dismiss()
@@ -1218,8 +1215,7 @@ class ContentLayout @JvmOverloads constructor(
             private const val KEY_NEXT = "next"
             private const val MAX_SAVED_DATA = 32
             private val sDataMap = object : LinkedHashMap<Int, Any>(MAX_SAVED_DATA, 0.75f, true) {
-                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Any>?): Boolean =
-                    size > MAX_SAVED_DATA
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Any>?): Boolean = size > MAX_SAVED_DATA
             }
             private val sIdGenerator = IntIdGenerator()
         }

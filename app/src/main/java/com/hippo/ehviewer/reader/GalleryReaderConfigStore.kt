@@ -93,17 +93,14 @@ data class GalleryLayoutOverride(
             ParseResult.Malformed
         }
 
-        fun fromJsonString(raw: String): GalleryLayoutOverride? =
-            (parseJsonString(raw) as? ParseResult.Valid)?.layoutOverride
+        fun fromJsonString(raw: String): GalleryLayoutOverride? = (parseJsonString(raw) as? ParseResult.Valid)?.layoutOverride
 
-        private fun JSONObject.optIntOrNull(key: String): Int? =
-            when (val value = opt(key)) {
-                is Number -> value.toInt()
-                else -> null
-            }
+        private fun JSONObject.optIntOrNull(key: String): Int? = when (val value = opt(key)) {
+            is Number -> value.toInt()
+            else -> null
+        }
 
-        private fun JSONObject.optBooleanOrNull(key: String): Boolean? =
-            opt(key) as? Boolean
+        private fun JSONObject.optBooleanOrNull(key: String): Boolean? = opt(key) as? Boolean
     }
 }
 
@@ -139,7 +136,9 @@ class GalleryReaderConfigStore(
         val raw = kvStore.getString(gid.toString()) ?: return null
         return when (val result = GalleryLayoutOverride.parseJsonString(raw)) {
             is GalleryLayoutOverride.ParseResult.Valid -> result.layoutOverride
+
             GalleryLayoutOverride.ParseResult.Empty -> null
+
             GalleryLayoutOverride.ParseResult.Malformed -> {
                 logger("Ignoring malformed reader config entry for gid=$gid")
                 null

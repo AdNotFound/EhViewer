@@ -438,8 +438,7 @@ object QuickSearchDrawerHelper {
             notifyDataSetChanged()
         }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TagSuggestionHolder =
-            TagSuggestionHolder(inflater.inflate(R.layout.item_search_suggestion, parent, false))
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TagSuggestionHolder = TagSuggestionHolder(inflater.inflate(R.layout.item_search_suggestion, parent, false))
 
         override fun onBindViewHolder(holder: TagSuggestionHolder, position: Int) {
             val item = items[position]
@@ -459,10 +458,12 @@ object QuickSearchDrawerHelper {
             val opLabel = SearchSyntaxHelper.formatOperatorLabel(context, item.operatorPrefix)
             val secondary = when {
                 result.isNamespace -> context.getString(R.string.search_syntax_namespace_desc, result.fullKeyword)
+
                 result.translation != null -> {
                     val syntax = "${item.operatorPrefix}${result.fullKeyword}"
                     if (opLabel != null) "$syntax · $opLabel" else syntax
                 }
+
                 else -> opLabel
             }
             if (secondary == null) {

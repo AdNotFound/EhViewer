@@ -58,8 +58,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewStub
-import android.view.animation.DecelerateInterpolator
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.webkit.MimeTypeMap
 import android.widget.AdapterView
 import android.widget.CompoundButton
@@ -98,23 +98,18 @@ import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdPageAction
-import com.hippo.ehviewer.debug.DevDiagnostics
-import com.hippo.ehviewer.ui.debug.DevHudOverlayView
 import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryDetail
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
-import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
 import com.hippo.ehviewer.coil.saveReaderPreviewCache
+import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.gallery.ArchiveGalleryProvider
 import com.hippo.ehviewer.gallery.EhGalleryProvider
 import com.hippo.ehviewer.gallery.GalleryProvider2
-import com.hippo.ehviewer.ui.reader.ReaderSidebarAdapter
-import com.hippo.ehviewer.ui.reader.ReaderSidebarDock
-import com.hippo.ehviewer.ui.reader.ReaderSidebarToggleController
 import com.hippo.ehviewer.reader.GalleryReaderConfigStore
 import com.hippo.ehviewer.reader.ReaderConfigResolver
 import com.hippo.ehviewer.reader.ReaderContext
@@ -125,7 +120,11 @@ import com.hippo.ehviewer.reader.ReaderMenuCommit
 import com.hippo.ehviewer.reader.ReaderSnapshot
 import com.hippo.ehviewer.reader.ReaderTransition
 import com.hippo.ehviewer.reader.ReaderWriteScope
-import com.hippo.yorozuya.LayoutUtils
+import com.hippo.ehviewer.spider.LocalGalleryPreviews
+import com.hippo.ehviewer.ui.debug.DevHudOverlayView
+import com.hippo.ehviewer.ui.reader.ReaderSidebarAdapter
+import com.hippo.ehviewer.ui.reader.ReaderSidebarDock
+import com.hippo.ehviewer.ui.reader.ReaderSidebarToggleController
 import com.hippo.ehviewer.util.SidebarWidthUtils
 import com.hippo.ehviewer.widget.GalleryGuideView
 import com.hippo.ehviewer.widget.GalleryHeader
@@ -153,6 +152,7 @@ import com.hippo.widget.MaxHeightFrameLayout
 import com.hippo.yorozuya.AnimationUtils
 import com.hippo.yorozuya.ConcurrentPool
 import com.hippo.yorozuya.FileUtils
+import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.MathUtils
 import com.hippo.yorozuya.ResourcesUtils
 import com.hippo.yorozuya.SimpleAnimatorListener
@@ -762,31 +762,31 @@ class GalleryActivity :
                 openDialogOnLongClick = true
                 isHorizontalDivider = mReaderSidebarDock.isHorizontalBar
                 bind(
-                title = R.string.settings_layout_reader_thumbnail_sidebar_width,
-                range = SidebarWidthUtils.READER_MIN_PERCENT..SidebarWidthUtils.READER_MAX_PERCENT,
-                percent = { Settings.layoutReaderThumbnailSidebarWidth + SidebarWidthUtils.READER_MIN_PERCENT },
-                paneWidth = { getReaderSidebarPaneSize() },
-                availableWidth = { getReaderSidebarAvailableAxisSize() },
-                direction = {
-                    if (mReaderSidebarDock.isHorizontalBar) {
-                        -1
-                    } else {
-                        val rtl = mReaderSidebarDivider?.layoutDirection == View.LAYOUT_DIRECTION_RTL
-                        if ((mReaderSidebarDock == ReaderSidebarDock.RIGHT) != rtl) -1 else 1
-                    }
-                },
-                onPreview = { percent ->
-                    mReaderSidebarWidthPreview = percent
-                    updateReaderSidebarVisibility(animated = false, resizing = true)
-                },
-                onCommit = { percent ->
-                    Settings.putLayoutReaderThumbnailSidebarWidth(percent - SidebarWidthUtils.READER_MIN_PERCENT)
-                    mReaderSidebarWidthPreview = null
-                    updateReaderSidebarVisibility(animated = false, resizing = true)
-                    mReaderSidebarRecyclerView?.post {
-                        mReaderSidebarRecyclerView?.let { rv -> mReaderSidebarAdapter?.restoreVisiblePreviews(rv) }
-                    }
-                },
+                    title = R.string.settings_layout_reader_thumbnail_sidebar_width,
+                    range = SidebarWidthUtils.READER_MIN_PERCENT..SidebarWidthUtils.READER_MAX_PERCENT,
+                    percent = { Settings.layoutReaderThumbnailSidebarWidth + SidebarWidthUtils.READER_MIN_PERCENT },
+                    paneWidth = { getReaderSidebarPaneSize() },
+                    availableWidth = { getReaderSidebarAvailableAxisSize() },
+                    direction = {
+                        if (mReaderSidebarDock.isHorizontalBar) {
+                            -1
+                        } else {
+                            val rtl = mReaderSidebarDivider?.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                            if ((mReaderSidebarDock == ReaderSidebarDock.RIGHT) != rtl) -1 else 1
+                        }
+                    },
+                    onPreview = { percent ->
+                        mReaderSidebarWidthPreview = percent
+                        updateReaderSidebarVisibility(animated = false, resizing = true)
+                    },
+                    onCommit = { percent ->
+                        Settings.putLayoutReaderThumbnailSidebarWidth(percent - SidebarWidthUtils.READER_MIN_PERCENT)
+                        mReaderSidebarWidthPreview = null
+                        updateReaderSidebarVisibility(animated = false, resizing = true)
+                        mReaderSidebarRecyclerView?.post {
+                            mReaderSidebarRecyclerView?.let { rv -> mReaderSidebarAdapter?.restoreVisiblePreviews(rv) }
+                        }
+                    },
                 )
             }
             mReaderSidebarToggle?.let { toggleView ->
@@ -1731,8 +1731,7 @@ class GalleryActivity :
         return SidebarWidthUtils.paneWidth(baseWidth, percent, minWidthPx, minContentWidthPx, dividerSize)
     }
 
-    private fun getReaderSidebarAvailableAxisSize(): Int =
-        if (mReaderSidebarDock.isHorizontalBar) getReaderSidebarAvailableHeight() else getReaderSidebarAvailableWidth()
+    private fun getReaderSidebarAvailableAxisSize(): Int = if (mReaderSidebarDock.isHorizontalBar) getReaderSidebarAvailableHeight() else getReaderSidebarAvailableWidth()
 
     private fun getReaderSidebarAvailableWidth(): Int {
         val rootWidth = findViewById<View>(R.id.main)?.width ?: 0
@@ -2730,7 +2729,6 @@ class GalleryActivity :
         private val mDoublePageGap: SeekBar = view.findViewById(R.id.double_page_gap)
         private val mDoublePageGapValue: TextView = view.findViewById(R.id.double_page_gap_value)
 
-
         private val mInitialSnapshot: ReaderSnapshot = mReaderConfigResolver.sync(
             context = buildReaderContext(),
             showDevHud = mShowDevHud,
@@ -2851,7 +2849,6 @@ class GalleryActivity :
                     if (!mBinding) commitNow()
                 }
             })
-
         }
 
         private inner class DisplayTabViews(val root: View) {
@@ -2971,12 +2968,12 @@ class GalleryActivity :
             )
 
             private fun updateWarmTintStrengthLabel(progress: Int) {
-                warmTintStrengthValue.text = "${progress}%"
+                warmTintStrengthValue.text = "$progress%"
             }
 
             private fun updateScreenLightnessLabel(progress: Int) {
                 val delta = progress - 100
-                screenLightnessValue.text = if (delta > 0) "+${delta}%" else "${delta}%"
+                screenLightnessValue.text = if (delta > 0) "+$delta%" else "$delta%"
             }
         }
 
@@ -3067,8 +3064,7 @@ class GalleryActivity :
             }
         }
 
-        fun needsRecreate(): Boolean =
-            Settings.readTheme != mInitialReadTheme || Settings.readingFullscreen != mInitialReadingFullscreen
+        fun needsRecreate(): Boolean = Settings.readTheme != mInitialReadTheme || Settings.readingFullscreen != mInitialReadingFullscreen
 
         private fun activeSnapshot(): ReaderSnapshot = mCurrentReaderSnapshot ?: mInitialSnapshot
 
@@ -3143,9 +3139,8 @@ class GalleryActivity :
         }
 
         private fun updateDoublePageGapLabel(progress: Int) {
-            mDoublePageGapValue.text = "${progress} dp"
+            mDoublePageGapValue.text = "$progress dp"
         }
-
 
         private fun resetToGlobalLayout() {
             val globalLayout = mReaderConfigResolver.sync(
@@ -3241,7 +3236,6 @@ class GalleryActivity :
                 override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
         }
-
     }
 
     private inner class NotifyTask : Runnable {

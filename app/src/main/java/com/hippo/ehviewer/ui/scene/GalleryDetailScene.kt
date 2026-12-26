@@ -31,12 +31,14 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MenuItem
 import android.view.View
@@ -45,6 +47,7 @@ import android.view.ViewAnimationUtils
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -52,16 +55,8 @@ import android.widget.ListView
 import android.widget.MultiAutoCompleteTextView
 import android.widget.RatingBar
 import android.widget.ScrollView
-import android.view.HapticFeedbackConstants
-import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.TextView
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
-import com.google.android.material.textfield.TextInputLayout
-import com.hippo.ehviewer.client.data.MyTagsStateLogic
-import com.hippo.ehviewer.client.parser.MyTagsParser
-import com.hippo.ehviewer.ui.fragment.MyTagDialogHelper
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.annotation.IntDef
@@ -71,6 +66,7 @@ import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
+import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
@@ -79,8 +75,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.transition.TransitionInflater
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.textfield.TextInputLayout
 import com.hippo.app.CheckBoxDialogBuilder
 import com.hippo.ehviewer.AnimationConstants
 import com.hippo.ehviewer.BuildConfig
@@ -92,15 +91,10 @@ import com.hippo.ehviewer.EhApplication.Companion.okHttpClient
 import com.hippo.ehviewer.EhApplication.Companion.thumbCache
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
-import android.graphics.Typeface
-import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.UrlOpener
 import com.hippo.ehviewer.client.EhClient
-import androidx.core.graphics.ColorUtils
-import com.hippo.ehviewer.client.EhEngine
-import com.hippo.ehviewer.client.data.CachedMyTagMatch
-import com.hippo.ehviewer.client.data.MyTagsCache
 import com.hippo.ehviewer.client.EhCookieStore
+import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhFilter
 import com.hippo.ehviewer.client.EhRequest
 import com.hippo.ehviewer.client.EhRequestBuilder
@@ -109,6 +103,7 @@ import com.hippo.ehviewer.client.EhTagDatabase.isTranslatable
 import com.hippo.ehviewer.client.EhTagDatabase.namespaceToPrefix
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils
+import com.hippo.ehviewer.client.data.CachedMyTagMatch
 import com.hippo.ehviewer.client.data.GalleryComment
 import com.hippo.ehviewer.client.data.GalleryCommentList
 import com.hippo.ehviewer.client.data.GalleryDetail
@@ -116,6 +111,8 @@ import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.client.data.GalleryTagGroup
 import com.hippo.ehviewer.client.data.ListUrlBuilder
+import com.hippo.ehviewer.client.data.MyTagsCache
+import com.hippo.ehviewer.client.data.MyTagsStateLogic
 import com.hippo.ehviewer.client.data.PreviewSet
 import com.hippo.ehviewer.client.data.galleryDetailPreviewUpdates
 import com.hippo.ehviewer.client.data.hasAds
@@ -126,11 +123,13 @@ import com.hippo.ehviewer.client.getThumbKey
 import com.hippo.ehviewer.client.parser.ArchiveParser
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.HomeParser
+import com.hippo.ehviewer.client.parser.MyTagsParser
 import com.hippo.ehviewer.client.parser.RateGalleryParser
 import com.hippo.ehviewer.client.parser.TorrentParser
 import com.hippo.ehviewer.client.thumbUrl
 import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.dao.Filter
+import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
 import com.hippo.ehviewer.download.DownloadService
 import com.hippo.ehviewer.spider.AdPageStateStore
@@ -148,6 +147,7 @@ import com.hippo.ehviewer.store.HistoryStore
 import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
+import com.hippo.ehviewer.ui.fragment.MyTagDialogHelper
 import com.hippo.ehviewer.util.SidebarWidthUtils
 import com.hippo.ehviewer.util.WindowSizeUtils
 import com.hippo.ehviewer.widget.GalleryRatingBar
@@ -165,10 +165,6 @@ import com.hippo.util.isAtLeastQ
 import com.hippo.util.isAtLeastS
 import com.hippo.util.launchIO
 import com.hippo.util.launchNonCancellable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
-import java.lang.ref.WeakReference
 import com.hippo.util.loadHtml
 import com.hippo.util.runSuspendCatching
 import com.hippo.util.withIOContext
@@ -183,9 +179,12 @@ import com.hippo.yorozuya.SimpleHandler
 import com.hippo.yorozuya.ViewUtils
 import com.hippo.yorozuya.collect.IntList
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.coroutines.executeAsync
 import rikka.core.res.resolveBoolean
@@ -193,6 +192,7 @@ import rikka.core.res.resolveColor
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -1977,77 +1977,77 @@ class GalleryDetailScene :
                     lifecycleScope.launchIO {
                         var success = false
                         try {
-                        val url = EhUrl.getGalleryDetailUrl(
-                            newerVersion.gid,
-                            newerVersion.token,
-                            0,
-                            false,
-                            GET_FULL_HASH,
-                        )
-                        val request = EhRequestBuilder(url, EhUrl.referer).build()
-                        runCatching {
-                            okHttpClient.newCall(request).executeAsync().use { response ->
-                                val body = response.body.string()
-                                val result = GalleryDetailParser.parse(body)
-                                val spiderInfo = SpiderInfo(
-                                    result.gid,
-                                    result.token,
-                                    result.pages,
-                                    upgradeFrom = gd.gid,
-                                    hasAds = result.hasAds,
-                                    isWebtoon = result.isWebtoon,
-                                )
-                                SpiderQueen.readPreviews(body, 0, spiderInfo)
-                                val dirName = FileUtils.sanitizeFilename("${result.gid}-${EhUtils.getSuitableTitle(result)}")
-                                SpiderDen.perSafeDownloadDir(result.gid, dirName)!!.run {
-                                    createFile(SPIDER_INFO_FILENAME)!!.also {
-                                        spiderInfo.saveToUniFile(it)
-                                    }
-                                }
-                                // Start download
-                                val label = EhDownloadManager.getDownloadInfo(gd.gid)?.label
-                                val intent = Intent(activity, DownloadService::class.java)
-                                intent.action = DownloadService.ACTION_START
-                                intent.putExtra(DownloadService.KEY_LABEL, label)
-                                intent.putExtra(DownloadService.KEY_GALLERY_INFO, result)
-                                runCatching {
-                                    ContextCompat.startForegroundService(activity, intent)
-                                    success = true
-                                }.onFailure {
-                                    if (isAtLeastS && it is ForegroundServiceStartNotAllowedException) {
-                                        // App not in a valid state to start foreground service
-                                        withUIContext {
-                                            dialog.dismiss()
-                                            AlertDialog.Builder(context)
-                                                .setMessage(R.string.download_upgrade_service_failed)
-                                                .setPositiveButton(android.R.string.ok) { _: DialogInterface?, _: Int ->
-                                                    ContextCompat.startForegroundService(activity, intent)
-                                                    success = true
-                                                }
-                                                .show()
+                            val url = EhUrl.getGalleryDetailUrl(
+                                newerVersion.gid,
+                                newerVersion.token,
+                                0,
+                                false,
+                                GET_FULL_HASH,
+                            )
+                            val request = EhRequestBuilder(url, EhUrl.referer).build()
+                            runCatching {
+                                okHttpClient.newCall(request).executeAsync().use { response ->
+                                    val body = response.body.string()
+                                    val result = GalleryDetailParser.parse(body)
+                                    val spiderInfo = SpiderInfo(
+                                        result.gid,
+                                        result.token,
+                                        result.pages,
+                                        upgradeFrom = gd.gid,
+                                        hasAds = result.hasAds,
+                                        isWebtoon = result.isWebtoon,
+                                    )
+                                    SpiderQueen.readPreviews(body, 0, spiderInfo)
+                                    val dirName = FileUtils.sanitizeFilename("${result.gid}-${EhUtils.getSuitableTitle(result)}")
+                                    SpiderDen.perSafeDownloadDir(result.gid, dirName)!!.run {
+                                        createFile(SPIDER_INFO_FILENAME)!!.also {
+                                            spiderInfo.saveToUniFile(it)
                                         }
-                                    } else {
-                                        it.printStackTrace()
+                                    }
+                                    // Start download
+                                    val label = EhDownloadManager.getDownloadInfo(gd.gid)?.label
+                                    val intent = Intent(activity, DownloadService::class.java)
+                                    intent.action = DownloadService.ACTION_START
+                                    intent.putExtra(DownloadService.KEY_LABEL, label)
+                                    intent.putExtra(DownloadService.KEY_GALLERY_INFO, result)
+                                    runCatching {
+                                        ContextCompat.startForegroundService(activity, intent)
+                                        success = true
+                                    }.onFailure {
+                                        if (isAtLeastS && it is ForegroundServiceStartNotAllowedException) {
+                                            // App not in a valid state to start foreground service
+                                            withUIContext {
+                                                dialog.dismiss()
+                                                AlertDialog.Builder(context)
+                                                    .setMessage(R.string.download_upgrade_service_failed)
+                                                    .setPositiveButton(android.R.string.ok) { _: DialogInterface?, _: Int ->
+                                                        ContextCompat.startForegroundService(activity, intent)
+                                                        success = true
+                                                    }
+                                                    .show()
+                                            }
+                                        } else {
+                                            it.printStackTrace()
+                                        }
                                     }
                                 }
+                            }.onFailure {
+                                it.printStackTrace()
                             }
-                        }.onFailure {
-                            it.printStackTrace()
-                        }
-                        withUIContext {
-                            if (dialog.isShowing) {
-                                dialog.dismiss()
+                            withUIContext {
+                                if (dialog.isShowing) {
+                                    dialog.dismiss()
+                                }
+                                if (success) {
+                                    showTip(R.string.added_to_download_list, LENGTH_SHORT)
+                                } else {
+                                    showTip(R.string.download_state_failed, LENGTH_SHORT)
+                                }
                             }
-                            if (success) {
-                                showTip(R.string.added_to_download_list, LENGTH_SHORT)
-                            } else {
-                                showTip(R.string.download_state_failed, LENGTH_SHORT)
+                            if (!success) {
+                                SpiderDen.getGalleryDownloadDir(newerVersion.gid)?.takeIf { it.exists() }?.delete()
+                                EhDownloadManager.removeDownloadDirname(newerVersion.gid)
                             }
-                        }
-                        if (!success) {
-                            SpiderDen.getGalleryDownloadDir(newerVersion.gid)?.takeIf { it.exists() }?.delete()
-                            EhDownloadManager.removeDownloadDirname(newerVersion.gid)
-                        }
                         } finally {
                             withContext(Dispatchers.Main.immediate + NonCancellable) {
                                 if (dialog.isShowing) {
@@ -2182,8 +2182,7 @@ class GalleryDetailScene :
             }.show()
     }
 
-    private fun currentMemberId(): String? =
-        EhUrl.HOST_E.toHttpUrlOrNull()?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
+    private fun currentMemberId(): String? = EhUrl.HOST_E.toHttpUrlOrNull()?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
 
     private fun prefetchMyTagsIfNeeded(memberId: String?, site: Int) {
         if (!MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) return

@@ -26,7 +26,6 @@ import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.adblock.AdBlockManager
-import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.ehviewer.adblock.AdPageAction
 import com.hippo.ehviewer.adblock.AdPageMarkUndo
 import com.hippo.ehviewer.adblock.GalleryAdPageState
@@ -41,6 +40,7 @@ import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
+import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.image.AdDetectedException
 import com.hippo.image.Image
 import com.hippo.unifile.UniFile
@@ -95,8 +95,10 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     private var mOldDownloadDir: UniFile? = null
     private var mOldHashMap: MutableMap<String, Int>? = null
+
     @Volatile
     private var mReadReference = 0
+
     @Volatile
     private var mDownloadReference = 0
     private val mAdState = GalleryAdPageState()
@@ -127,6 +129,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             }
             null
         }
+
         AdPageAction.RESTORE_BLOCKING -> {
             mAdState.restoreBlocking(index, Settings.stripExtraneousAds)
             if (::mSpiderInfo.isInitialized) {
@@ -135,6 +138,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             }
             null
         }
+
         AdPageAction.MARK_AS_AD -> markAsAd(index)
     }
 
@@ -234,7 +238,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
     }
 
-
     private fun markTailAdsFrom(startIndex: Int, downloadMode: Boolean = false) {
         val newlyBlocked = synchronized(mTailAdLock) {
             val bypassedPages = buildSet {
@@ -279,9 +282,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             }
         }
     }
-
-
-
 
     fun addOnSpiderListener(listener: OnSpiderListener) {
         synchronized(mSpiderListeners) { mSpiderListeners.add(listener) }
@@ -467,6 +467,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
     private fun setMode(@Mode mode: Int) {
         when (mode) {
             MODE_READ -> mReadReference++
+
             MODE_DOWNLOAD -> {
                 check(mDownloadReference == 0) { "mDownloadReference can't more than 1" }
                 mDownloadReference++
@@ -480,6 +481,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 check(mReadReference > 0) { "Mode reference < 0" }
                 mReadReference--
             }
+
             MODE_DOWNLOAD -> {
                 check(mDownloadReference > 0) { "Mode reference < 0" }
                 mDownloadReference--
@@ -1187,13 +1189,13 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                 val isAd = try {
                                     src.use {
                                         val img = Image.decode(
-                                    it,
-                                    analyzeFeatures = true,
-                                    blockOnQr = true,
-                                    gid = galleryInfo.gid,
-                                    pageIndex = index,
-                                    diagStage = "dl",
-                                )
+                                            it,
+                                            analyzeFeatures = true,
+                                            blockOnQr = true,
+                                            gid = galleryInfo.gid,
+                                            pageIndex = index,
+                                            diagStage = "dl",
+                                        )
                                         img?.recycle()
                                         false
                                     }
@@ -1401,10 +1403,12 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             val gid = galleryInfo.gid
             var created = false
             val queen = synchronized(sQueenLock) {
-                (sQueenMap[gid] ?: SpiderQueen(galleryInfo).also {
-                    sQueenMap[gid] = it
-                    created = true
-                }).also {
+                (
+                    sQueenMap[gid] ?: SpiderQueen(galleryInfo).also {
+                        sQueenMap[gid] = it
+                        created = true
+                    }
+                    ).also {
                     it.setMode(mode)
                 }
             }

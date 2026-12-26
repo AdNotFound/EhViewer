@@ -82,8 +82,8 @@ import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.scene.Announcer
 import com.hippo.util.getParcelableCompat
 import com.hippo.util.launchIO
-import com.hippo.util.withUIContext
 import com.hippo.util.toEpochMillis
+import com.hippo.util.withUIContext
 import com.hippo.view.ViewTransition
 import com.hippo.widget.ContentLayout
 import com.hippo.widget.FabLayout
@@ -93,18 +93,18 @@ import com.hippo.widget.SearchBarMover
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ObjectUtils
 import com.hippo.yorozuya.SimpleHandler
-import java.lang.ref.WeakReference
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.todayIn
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import rikka.core.res.resolveColor
 import rikka.preference.simplemenu.SimpleMenuPopupWindow
+import java.lang.ref.WeakReference
 import kotlin.time.Clock
 
 @SuppressLint("NotifyDataSetChanged", "RtlHardcoded")
@@ -1565,12 +1565,14 @@ class FavoritesScene :
                             )
                             true
                         }
+
                         R.id.menu_qs_remove -> {
                             QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
                                 QuickSearchStore.delete(quickSearch)
                             }
                             true
                         }
+
                         else -> false
                     }
                 }

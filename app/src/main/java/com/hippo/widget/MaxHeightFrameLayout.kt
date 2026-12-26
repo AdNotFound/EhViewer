@@ -107,10 +107,12 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
                 draggedChild = null
                 ignoreSwipe = hitsVisibleSeekBar(this, ev.x, ev.y)
             }
+
             MotionEvent.ACTION_POINTER_DOWN -> {
                 endSwipeState()
                 ignoreSwipe = true
             }
+
             MotionEvent.ACTION_MOVE -> {
                 if (ignoreSwipe) return false
                 velocityTracker?.addMovement(ev)
@@ -126,6 +128,7 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
                     return true
                 }
             }
+
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 endSwipeState()
             }
@@ -138,12 +141,14 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
         val callback = onHorizontalSwipe ?: return super.onTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> return true
+
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (isSwiping) snapBackDraggedChild()
                 endSwipeState()
                 ignoreSwipe = true
                 return false
             }
+
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(ev)
                 if (!ignoreSwipe && !isSwiping) {
@@ -177,6 +182,7 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
                 }
                 return isSwiping
             }
+
             MotionEvent.ACTION_UP -> {
                 var switched = false
                 if (isSwiping) {
@@ -200,6 +206,7 @@ class MaxHeightFrameLayout @JvmOverloads constructor(
                 endSwipeState()
                 return true
             }
+
             MotionEvent.ACTION_CANCEL -> {
                 if (isSwiping) snapBackDraggedChild()
                 endSwipeState()

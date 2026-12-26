@@ -49,8 +49,7 @@ data class ReaderLayoutConfig(
     val doublePageOffset: Boolean,
     val doublePageGapDp: Int,
 ) {
-    fun effectiveDoublePageMode(isLandscape: Boolean): Boolean =
-        if (doublePageModeLandscape) doublePageMode && isLandscape else doublePageMode
+    fun effectiveDoublePageMode(isLandscape: Boolean): Boolean = if (doublePageModeLandscape) doublePageMode && isLandscape else doublePageMode
 
     /** Sparse layoutOverride: only fields differing from [baseline] are pinned; the rest inherit. */
     fun toOverride(baseline: ReaderLayoutConfig): GalleryLayoutOverride = GalleryLayoutOverride(
@@ -213,9 +212,12 @@ class ReaderConfigResolver(
             nextSessionLayoutMode = if (context.isWebtoon) {
                 when {
                     commit.clearGalleryOverride && commit.layout.readingDirection == GalleryView.LAYOUT_TOP_TO_BOTTOM -> null
+
                     commit.layout.readingDirection != previous.layout.readingDirection ->
                         commit.layout.readingDirection.takeUnless { it == GalleryView.LAYOUT_TOP_TO_BOTTOM }
+
                     commit.clearGalleryOverride -> null
+
                     else -> context.sessionLayoutMode
                 }
             } else {

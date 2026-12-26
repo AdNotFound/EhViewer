@@ -92,11 +92,11 @@ import com.hippo.yorozuya.AnimationUtils
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ResourcesUtils
 import com.hippo.yorozuya.SimpleAnimatorListener
-import java.lang.ref.WeakReference
 import com.hippo.yorozuya.StringUtils
 import com.hippo.yorozuya.ViewUtils
 import com.hippo.yorozuya.collect.IntList
 import rikka.core.res.resolveColor
+import java.lang.ref.WeakReference
 import kotlin.math.hypot
 
 class GalleryCommentsScene :

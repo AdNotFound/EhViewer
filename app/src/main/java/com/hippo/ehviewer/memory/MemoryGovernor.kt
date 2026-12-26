@@ -381,20 +381,26 @@ internal class MemoryGovernorEngine(
         private const val TRIM_MODERATE = 60
         private const val TRIM_COMPLETE = 80
 
-        private fun isLowAvailRatio(reading: RawMemoryReading, divisor: Long): Boolean =
-            reading.totalRamBytes > 0L && reading.availRamBytes in 0L until (reading.totalRamBytes / divisor)
+        private fun isLowAvailRatio(reading: RawMemoryReading, divisor: Long): Boolean = reading.totalRamBytes > 0L && reading.availRamBytes in 0L until (reading.totalRamBytes / divisor)
 
         internal fun classifyTrimLevel(level: Int, reading: RawMemoryReading): PressureLevel? = when {
             level >= TRIM_COMPLETE -> PressureLevel.CRITICAL
+
             level >= TRIM_MODERATE -> PressureLevel.MODERATE
+
             level >= TRIM_BACKGROUND -> when {
                 reading.isLowMemory -> PressureLevel.CRITICAL
+
                 reading.sdkInt >= SDK_U && isLowAvailRatio(reading, 10L) -> PressureLevel.CRITICAL
+
                 reading.sdkInt >= SDK_U && (reading.isLowRamDevice || isLowAvailRatio(reading, 5L)) ->
                     PressureLevel.MODERATE
+
                 else -> PressureLevel.BACKGROUND
             }
+
             level >= TRIM_UI_HIDDEN -> if (reading.isLowMemory) PressureLevel.CRITICAL else PressureLevel.UI_HIDDEN
+
             else -> null
         }
 
@@ -423,18 +429,21 @@ internal class MemoryGovernorEngine(
                     galleryAnimatedBytes = normalAnimatedBytes,
                     evictTransientCaches = false,
                 )
+
                 PressureLevel.UI_HIDDEN, PressureLevel.BACKGROUND -> CacheBudget(
                     pressure = pressure,
                     galleryImageBytes = normalImageBytes / 2L,
                     galleryAnimatedBytes = normalAnimatedBytes / 2L,
                     evictTransientCaches = true,
                 )
+
                 PressureLevel.MODERATE -> CacheBudget(
                     pressure = pressure,
                     galleryImageBytes = normalImageBytes / 4L,
                     galleryAnimatedBytes = normalAnimatedBytes / 4L,
                     evictTransientCaches = true,
                 )
+
                 PressureLevel.CRITICAL -> CacheBudget(
                     pressure = pressure,
                     galleryImageBytes = 0L,

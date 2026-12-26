@@ -10,9 +10,9 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.util.TypedValue
-import androidx.core.content.ContextCompat
 import android.view.View
 import android.view.ViewOutlineProvider
+import androidx.core.content.ContextCompat
 import com.hippo.ehviewer.util.ReaderSidebarLayoutUtils
 
 class ReaderSidebarThumb @JvmOverloads constructor(

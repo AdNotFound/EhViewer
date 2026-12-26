@@ -392,6 +392,7 @@ class ReaderSidebarToggleController(
                 lp.topMargin = marginPx
                 lp.bottomMargin = marginPx
             }
+
             ReaderSidebarDock.RIGHT -> {
                 lp.width = thicknessPx
                 lp.height = FrameLayout.LayoutParams.MATCH_PARENT
@@ -401,6 +402,7 @@ class ReaderSidebarToggleController(
                 lp.topMargin = marginPx
                 lp.bottomMargin = marginPx
             }
+
             ReaderSidebarDock.BOTTOM -> {
                 lp.width = FrameLayout.LayoutParams.MATCH_PARENT
                 lp.height = thicknessPx
@@ -445,8 +447,7 @@ class ReaderSidebarToggleController(
             .start()
     }
 
-    private fun iconRotationFor(dock: ReaderSidebarDock, openProgress: Float): Float =
-        if (dock.isHorizontalBar) 90f + openProgress * 180f else openProgress * 180f
+    private fun iconRotationFor(dock: ReaderSidebarDock, openProgress: Float): Float = if (dock.isHorizontalBar) 90f + openProgress * 180f else openProgress * 180f
 
     private fun handleTouch(view: View, event: MotionEvent): Boolean {
         if (isSuppressed) return false
@@ -558,6 +559,7 @@ class ReaderSidebarToggleController(
                     }
 
                     DragAxis.PRIMARY -> handlePrimaryRelease(view, dock, primaryDelta, primaryVelocity, isCancel)
+
                     DragAxis.CROSS -> handleCrossRelease(view, dock, crossDelta, isCancel)
                 }
                 dragAxis = DragAxis.NONE
@@ -635,6 +637,7 @@ class ReaderSidebarToggleController(
         val canSwitch = when (dock) {
             // From LEFT/RIGHT, pulling downward docks to BOTTOM
             ReaderSidebarDock.LEFT, ReaderSidebarDock.RIGHT -> visible && crossDelta > 0f
+
             // From BOTTOM, pulling left docks to LEFT, right docks to RIGHT
             ReaderSidebarDock.BOTTOM -> visible && crossDelta != 0f
         }
@@ -651,6 +654,7 @@ class ReaderSidebarToggleController(
             if (dist >= dockSwitchThresholdPx) {
                 val targetDock = when (dock) {
                     ReaderSidebarDock.LEFT, ReaderSidebarDock.RIGHT -> ReaderSidebarDock.BOTTOM
+
                     ReaderSidebarDock.BOTTOM ->
                         if (crossDelta < 0f) ReaderSidebarDock.LEFT else ReaderSidebarDock.RIGHT
                 }
@@ -727,6 +731,7 @@ class ReaderSidebarToggleController(
             val targetDock = when (dock) {
                 ReaderSidebarDock.LEFT, ReaderSidebarDock.RIGHT ->
                     if (crossDelta > 0f) ReaderSidebarDock.BOTTOM else null
+
                 ReaderSidebarDock.BOTTOM ->
                     if (crossDelta < 0f) ReaderSidebarDock.LEFT else ReaderSidebarDock.RIGHT
             }
