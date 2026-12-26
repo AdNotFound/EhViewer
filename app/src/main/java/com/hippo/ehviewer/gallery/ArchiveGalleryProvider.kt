@@ -36,12 +36,12 @@ import com.hippo.image.AdDetectedException
 import com.hippo.image.ByteBufferSource
 import com.hippo.image.Image
 import com.hippo.unifile.UniFile
-import com.hippo.util.launchIO
 import com.hippo.yorozuya.FileUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -260,6 +260,7 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
     override fun getImageUrl(index: Int): String? = null
 
     companion object {
+        private val closeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val closeJob = AtomicReference<Job?>(null)
 
         private fun scheduleClose(
@@ -267,7 +268,7 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
             providerJob: Job,
             uri: Uri,
             closePfd: () -> Unit,
-        ): Job = launchIO {
+        ): Job = closeScope.launch {
             prevClose?.join()
             providerJob.join()
             closeArchive()

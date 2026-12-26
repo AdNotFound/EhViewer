@@ -96,8 +96,8 @@ object EhFilter {
     @Volatile
     private var snapshot: FilterSnapshot = FilterSnapshot.EMPTY
 
-    private val _snapshotFlow = MutableStateFlow(FilterSnapshot.EMPTY)
-    internal val snapshotFlow: StateFlow<FilterSnapshot> = _snapshotFlow.asStateFlow()
+    private val mutableSnapshotFlow = MutableStateFlow(FilterSnapshot.EMPTY)
+    internal val snapshotFlow: StateFlow<FilterSnapshot> = mutableSnapshotFlow.asStateFlow()
 
     val titleFilterList: List<Filter>
         get() = currentSnapshot().titleFilters
@@ -122,8 +122,7 @@ object EhFilter {
         queue.enqueue("reload") { reloadFromDb() }
     }
 
-    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean =
-        queue.flushBlocking(timeoutMs)
+    fun flushBlocking(timeoutMs: Long = SerialDbWriteQueue.DEFAULT_FLUSH_TIMEOUT_MS): Boolean = queue.flushBlocking(timeoutMs)
 
     internal fun currentSnapshot(): FilterSnapshot {
         if (!hydrated) {
@@ -375,7 +374,7 @@ object EhFilter {
     private fun publishSnapshotLocked() {
         val next = buildSnapshotLocked()
         snapshot = next
-        _snapshotFlow.value = next
+        mutableSnapshotFlow.value = next
     }
 
     private fun buildSnapshotLocked(): FilterSnapshot {
