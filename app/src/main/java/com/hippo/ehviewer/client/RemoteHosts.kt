@@ -153,11 +153,8 @@ object RemoteHosts {
             if (assetParsed != null && assetParsed.hosts.isNotEmpty()) {
                 val assetVersion = assetParsed.version
                 val assetUpdated = assetParsed.updated
-                val cachedVersion = cachedMetadata?.version
-                val cachedUpdated = cachedMetadata?.updated
                 val useAsset = cachedMetadata == null ||
-                    (assetVersion ?: 0) > (cachedVersion ?: 0) ||
-                    ((assetVersion ?: 0) == (cachedVersion ?: 0) && (assetUpdated ?: "") > (cachedUpdated ?: ""))
+                    isNewerMetadata(assetVersion, assetUpdated, cachedMetadata.version, cachedMetadata.updated)
 
                 if (useAsset) {
                     current = Metadata(assetParsed.hosts, assetVersion, assetUpdated)
@@ -197,7 +194,9 @@ object RemoteHosts {
             return false
         }
         try {
+            ensureLoaded()
             lastFailureSyncTime = now
+            val baseline = current
             for (url in updateUrls) {
                 val body = runCatching {
                     httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
@@ -207,6 +206,9 @@ object RemoteHosts {
 
                 val parsed = runCatching { parse(body) }.getOrNull() ?: continue
                 if (parsed.hosts.isEmpty()) continue
+                if (isNewerMetadata(baseline.version, baseline.updated, parsed.version, parsed.updated)) {
+                    continue
+                }
 
                 writeAtomically(cacheFile, body)
                 current = Metadata(parsed.hosts, parsed.version, parsed.updated)
@@ -238,6 +240,20 @@ object RemoteHosts {
         } catch (_: Exception) {
             tmpFile.delete()
         }
+    }
+
+    internal fun isNewerMetadata(
+        candidateVersion: Int?,
+        candidateUpdated: String?,
+        baselineVersion: Int?,
+        baselineUpdated: String?,
+    ): Boolean {
+        val candidateVer = candidateVersion ?: 0
+        val baselineVer = baselineVersion ?: 0
+        if (candidateVer != baselineVer) {
+            return candidateVer > baselineVer
+        }
+        return (candidateUpdated ?: "") > (baselineUpdated ?: "")
     }
 
     private fun parse(json: String): ParsedHosts {

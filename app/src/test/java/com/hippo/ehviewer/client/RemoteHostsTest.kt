@@ -106,6 +106,16 @@ class RemoteHostsTest {
     }
 
     @Test
+    fun testIsNewerMetadataComparison() {
+        assertTrue(RemoteHosts.isNewerMetadata(2, "2026-12-09", 1, "2026-12-10"))
+        assertFalse(RemoteHosts.isNewerMetadata(1, "2026-12-10", 2, "2026-12-09"))
+        assertTrue(RemoteHosts.isNewerMetadata(2, "2026-12-10", 2, "2026-12-09"))
+        assertFalse(RemoteHosts.isNewerMetadata(2, "2026-12-09", 2, "2026-12-09"))
+        assertTrue(RemoteHosts.isNewerMetadata(1, "2026-12-09", null, null))
+        assertFalse(RemoteHosts.isNewerMetadata(null, null, 1, "2026-12-09"))
+    }
+
+    @Test
     fun testFallbackDnsThrowsUnknownHostExceptionForNonexistentDomain() {
         try {
             getFallbackDns().lookup("nonexistent.invalid.domain.strictly.local")
