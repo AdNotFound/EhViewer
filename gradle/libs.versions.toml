@@ -22,11 +22,11 @@ google-android-material = "1.14.0"
 jsoup = "1.23.2"
 re2j = "1.8"
 junit4 = "4.13.2"
-kotlin = "2.3.21"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-datetime = "0.8.0"
-kotlinx-serialization = "1.11.0"
-ksp = "2.3.12"
+kotlinx-serialization = "1.12.0"
+ksp = "2.3.15"
 ktor-utils = "3.6.0"
 okhttp3 = "5.5.0"
 okio = "3.18.2"
@@ -59,7 +59,7 @@ coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp" }
 
 drawer = { module = "com.drakeet.drawer:drawer", version.ref = "drawer" }
 jsUri = "com.github.salomonbrys.kue:kue-core:1.2.0"
-json = "org.json:json:20240303"
+json = "org.json:json:20261213"
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 re2j = { module = "com.google.re2j:re2j", version.ref = "re2j" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
