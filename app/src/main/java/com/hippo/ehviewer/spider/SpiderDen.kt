@@ -20,6 +20,10 @@ import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhRequestBuilder
 import com.hippo.ehviewer.client.EhUtils.getSuitableTitle
 import com.hippo.ehviewer.client.data.GalleryInfo
+import com.hippo.ehviewer.client.exception.EhException
+import com.hippo.ehviewer.client.exception.InsufficientFundsException
+import com.hippo.ehviewer.client.exception.NotLoggedInException
+import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.getImageKey
 import com.hippo.ehviewer.coil.edit
 import com.hippo.ehviewer.coil.read
@@ -46,6 +50,8 @@ import com.hippo.ehviewer.EhApplication.Companion.imageCache as sCache
 
 class SpiderDen(private val mGalleryInfo: GalleryInfo) {
     private val fileHashRegex = Regex("/h/([0-9a-f]{40})")
+    private val url509Regex = Regex("/509s?\\.gif(?:[?#]|$)")
+    private val urlKokomadeRegex = Regex("/img/kokomade\\.jpg(?:[?#]|$)")
     private val mGid = mGalleryInfo.gid
     private val downloadDirIndex = DownloadDirIndex(mGalleryInfo.gid)
 
@@ -166,7 +172,9 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
     ): UniFile? {
         nonCacheOkHttpClient.newCall(EhRequestBuilder(url, referer).build()).executeAsync().use {
             if (it.code >= 400) return null
-            val ext = it.body.contentType()?.subtype ?: "jpg"
+            val contentType = it.body.contentType()
+            if (contentType != null && contentType.type.equals("text", ignoreCase = true)) return null
+            val ext = contentType?.subtype ?: "jpg"
             val dst = dir.subFile("$filename.$ext") ?: return null
             val contentLength = it.body.contentLength()
             var succeeded = false
@@ -216,8 +224,37 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
 
     private suspend fun saveFromHttpResponse(index: Int, response: Response, notifyProgress: (Long, Long, Int) -> Unit): Boolean {
         val url = response.request.url.toString()
-        val extension = response.body.contentType()?.subtype ?: "jpg"
+        if (url509Regex in url) {
+            throw QuotaExceededException()
+        }
+        if (urlKokomadeRegex in url || url.contains("bounce_login")) {
+            throw NotLoggedInException()
+        }
+        val contentType = response.body.contentType()
+        if (contentType != null && contentType.type.equals("text", ignoreCase = true)) {
+            val snippet = try {
+                response.peekBody(8192).string()
+            } catch (_: IOException) {
+                ""
+            }
+            if (snippet.contains("temporarily banned", ignoreCase = true)) {
+                throw EhException(snippet.trim().ifEmpty { "Your IP address has been temporarily banned" })
+            }
+            if (snippet.contains("image viewing limits", ignoreCase = true) ||
+                snippet.contains("reached the image limit", ignoreCase = true)
+            ) {
+                throw QuotaExceededException()
+            }
+            if (snippet.contains("requires GP", ignoreCase = true)) {
+                throw InsufficientFundsException()
+            }
+            throw IOException("Unexpected text response: ${contentType.type}/${contentType.subtype}")
+        }
+        val extension = contentType?.subtype ?: "jpg"
         val length = response.body.contentLength()
+        if (length == 0L) {
+            throw IOException("Empty image response")
+        }
 
         suspend fun doSave(outFile: UniFile): Long {
             var ret = 0L
@@ -242,31 +279,34 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                 fileHashRegex.find(url)?.let {
                     val expected = it.groupValues[1]
                     val actual = hashing.hash.hex()
-                    check(expected == actual) { "File hash mismatch: expected $expected, but got $actual\nURL: $url" }
+                    if (expected != actual) {
+                        throw FileHashMismatchException("File hash mismatch: expected $expected, but got $actual\nURL: $url")
+                    }
                 }
             }
             return ret
         }
 
-        findDownloadFileForIndex(index, extension)?.runSuspendCatching {
-            val received = doSave(this)
-            return length < 0 || received == length
-        }?.onFailure {
-            it.printStackTrace()
-            return false
+        findDownloadFileForIndex(index, extension)?.let { outFile ->
+            val received = try {
+                doSave(outFile)
+            } catch (e: Throwable) {
+                outFile.delete()
+                downloadDir?.let { downloadDirIndex.remove(it, index, outFile) }
+                throw e
+            }
+            return received > 0 && (length < 0 || received == length)
         }
 
         // Read Mode, allow save to cache
         if (mode == SpiderQueen.MODE_READ) {
             val key = getImageKey(mGid, index)
-            var received: Long = 0
-            val success = runSuspendCatching {
-                sCache.edit(key) {
-                    metadata.toFile().writeText(extension)
-                    received = doSave(UniFile.fromFile(data.toFile())!!)
-                }
-            }.getOrDefault(false)
-            if (success) return length < 0 || received == length
+            var received = 0L
+            val edited = sCache.edit(key) {
+                metadata.toFile().writeText(extension)
+                received = doSave(UniFile.fromFile(data.toFile())!!)
+            }
+            if (edited) return received > 0 && (length < 0 || received == length)
         }
 
         return false
@@ -554,3 +594,5 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         fun perSafeDownloadDir(gid: Long, dirname: String): UniFile? = perDownloadDir(gid, dirname) ?: perDownloadDir(gid, dirname.cleanAsDirname())
     }
 }
+
+internal class FileHashMismatchException(message: String) : IOException(message)

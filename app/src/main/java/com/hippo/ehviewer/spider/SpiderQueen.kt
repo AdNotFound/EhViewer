@@ -30,10 +30,14 @@ import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils.isMPVAvailable
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.data.isWebtoon
+import com.hippo.ehviewer.client.exception.EhException
+import com.hippo.ehviewer.client.exception.InsufficientFundsException
+import com.hippo.ehviewer.client.exception.NotLoggedInException
 import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.image.Image
+import com.hippo.network.StatusCodeException
 import com.hippo.unifile.UniFile
 import com.hippo.util.ExceptionUtils
 import com.hippo.util.LowSpeedException
@@ -45,7 +49,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -57,15 +60,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.coroutines.executeAsync
+import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import com.hippo.ehviewer.EhApplication.Companion.okHttpClient as plainTextOkHttpClient
 
@@ -558,7 +560,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private var showKey: String? = null
         private val showKeyLock = Mutex()
         private val mDownloadDelay = Settings.downloadDelay.milliseconds
-        private val downloadTimeout = Settings.downloadTimeout.seconds
         private var lastRequestTime = TimeSource.Monotonic.markNow()
         private var delayWakeup: CompletableDeferred<Unit>? = null
         private val isDownloadMode get() = scheduler.isDownloadMode
@@ -684,91 +685,141 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
             var errorMessage: String? = null
             var skipHathKey: String? = null
-            var originImageUrl: String? = null
+            val usedSkipHathKeys = HashSet<String>()
+            var baseOriginImageUrl: String? = null
             var forceHtml = false
+            fun appendNl(url: String, nl: String): String = if ("?" in url) "$url&nl=$nl" else "$url?nl=$nl"
+            fun isFatalError(e: Throwable): Boolean = when (e) {
+                is QuotaExceededException,
+                is InsufficientFundsException,
+                is NotLoggedInException,
+                -> true
+                is EhException -> {
+                    val msg = e.message.orEmpty()
+                    msg.contains("has been banned", ignoreCase = true) ||
+                        msg.contains("temporarily banned", ignoreCase = true) ||
+                        msg.contains("Sad Panda", ignoreCase = true) ||
+                        msg == "Invalid page."
+                }
+                else -> false
+            }
+            fun shouldRetrySameUrl(e: Throwable, receivedBytes: Long): Boolean {
+                if (isFatalError(e)) return false
+                return when (e) {
+                    is LowSpeedException,
+                    is FileHashMismatchException,
+                    -> false
+                    is StatusCodeException -> e.responseCode >= 500
+                    is SocketTimeoutException -> receivedBytes > 0L
+                    is IOException -> true
+                    else -> false
+                }
+            }
             suspend fun fetchPageViaHtml(): String {
                 var pageUrl = EhUrl.getPageUrl(mSpiderInfo.gid, index, pToken)
                 // Skipping H@H costs 50 points, only use it as last resort
-                if (skipHathKey != null) {
-                    pageUrl += if ("?" in pageUrl) {
-                        "&nl=$skipHathKey"
-                    } else {
-                        "?nl=$skipHathKey"
-                    }
+                val nl = skipHathKey
+                if (nl != null) {
+                    usedSkipHathKeys.add(nl)
+                    pageUrl = appendNl(pageUrl, nl)
                 }
                 return EhEngine.getGalleryPage(pageUrl, mSpiderInfo.gid, mSpiderInfo.token)
                     .let { result ->
                         check509(result.imageUrl)
                         skipHathKey = result.skipHathKey
-                        originImageUrl = result.originImageUrl
+                        baseOriginImageUrl = result.originImageUrl
                         showKey = result.showKey
                         result.imageUrl
                     }
             }
             runSuspendCatching {
-                repeat(3) { retries ->
-                    var imageUrl: String? = null
-                    var localShowKey = showKey
-                    if (localShowKey == null) {
-                        showKeyLock.withLock {
-                            localShowKey = showKey
-                            if (localShowKey == null) {
-                                imageUrl = fetchPageViaHtml()
-                                localShowKey = showKey
-                            }
-                        }
-                    } else if (forceHtml) {
-                        imageUrl = fetchPageViaHtml()
-                        localShowKey = showKey
+                for (retries in 0 until 3) {
+                    if (retries > 0 && skipHathKey != null && skipHathKey in usedSkipHathKeys) {
+                        Log.d(WORKER_DEBUG_TAG, "Download image $index: duplicate skipHathKey $skipHathKey, stopping retries")
+                        break
                     }
-
-                    if (imageUrl == null) {
-                        runSuspendCatching {
-                            EhEngine.getGalleryPageApi(
-                                mSpiderInfo.gid,
-                                index,
-                                pToken,
-                                localShowKey,
-                                previousPToken,
-                            )
-                        }.onSuccess {
-                            check509(it.imageUrl)
-                            imageUrl = it.imageUrl
-                            skipHathKey = it.skipHathKey
-                            originImageUrl = it.originImageUrl
-                        }.onFailure {
-                            errorMessage = ExceptionUtils.getReadableString(it)
-                            forceHtml = true
-                            runSuspendCatching {
-                                imageUrl = fetchPageViaHtml()
-                            }.onFailure { htmlError ->
-                                if (htmlError is QuotaExceededException || retries >= 2) {
-                                    throw htmlError
+                    var imageUrl: String? = null
+                    var usedNlInHtmlThisRound = false
+                    val wantOrigin = Settings.getDownloadOriginImage(mSpiderDen.downloadDir != null)
+                    if (!(retries > 0 && wantOrigin && baseOriginImageUrl != null && !forceHtml)) {
+                        var localShowKey = showKey
+                        if (localShowKey == null) {
+                            showKeyLock.withLock {
+                                localShowKey = showKey
+                                if (localShowKey == null) {
+                                    usedNlInHtmlThisRound = skipHathKey != null
+                                    imageUrl = fetchPageViaHtml()
+                                    localShowKey = showKey
                                 }
-                                errorMessage = ExceptionUtils.getReadableString(htmlError)
-                                return@repeat
+                            }
+                        } else if (forceHtml) {
+                            usedNlInHtmlThisRound = skipHathKey != null
+                            imageUrl = fetchPageViaHtml()
+                            localShowKey = showKey
+                        }
+
+                        if (imageUrl == null) {
+                            runSuspendCatching {
+                                EhEngine.getGalleryPageApi(
+                                    mSpiderInfo.gid,
+                                    index,
+                                    pToken,
+                                    localShowKey,
+                                    previousPToken,
+                                )
+                            }.onSuccess {
+                                check509(it.imageUrl)
+                                imageUrl = it.imageUrl
+                                skipHathKey = it.skipHathKey
+                                baseOriginImageUrl = it.originImageUrl
+                            }.onFailure {
+                                if (isFatalError(it)) throw it
+                                if (it.message?.contains("Key mismatch", ignoreCase = true) == true) {
+                                    showKey = null
+                                }
+                                errorMessage = ExceptionUtils.getReadableString(it)
+                                forceHtml = true
+                                runSuspendCatching {
+                                    usedNlInHtmlThisRound = skipHathKey != null
+                                    imageUrl = fetchPageViaHtml()
+                                }.onFailure { htmlError ->
+                                    if (isFatalError(htmlError) || retries >= 2) {
+                                        throw htmlError
+                                    }
+                                    errorMessage = ExceptionUtils.getReadableString(htmlError)
+                                    continue
+                                }
                             }
                         }
                     }
 
                     if (retries == 0 && skipHath) {
                         forceHtml = true
-                        return@repeat
+                        continue
                     }
 
                     val targetImageUrl: String?
                     val referer: String?
 
-                    if (Settings.getDownloadOriginImage(mSpiderDen.downloadDir != null) && originImageUrl != null) {
-                        if (retries == 1 && skipHathKey != null) {
-                            originImageUrl += if ("?" in originImageUrl!!) {
-                                "&nl=$skipHathKey"
-                            } else {
-                                "?nl=$skipHathKey"
-                            }
+                    val originUrl = baseOriginImageUrl
+                    if (wantOrigin && originUrl != null) {
+                        val requestOriginUrl = if (retries > 0 && !usedNlInHtmlThisRound && skipHathKey != null) {
+                            usedSkipHathKeys.add(skipHathKey!!)
+                            appendNl(originUrl, skipHathKey!!)
+                        } else {
+                            originUrl
                         }
                         val pageUrl = EhUrl.getPageUrl(mSpiderInfo.gid, index, pToken)
-                        targetImageUrl = EhEngine.getOriginalImageUrl(originImageUrl!!, pageUrl)
+                        val resolvedOrigin = runSuspendCatching {
+                            EhEngine.getOriginalImageUrl(requestOriginUrl, pageUrl)
+                        }.onFailure { originErr ->
+                            if (isFatalError(originErr) || retries >= 2) {
+                                throw originErr
+                            }
+                            errorMessage = ExceptionUtils.getReadableString(originErr)
+                            delay(SAME_URL_RETRY_DELAY_MS)
+                        }.getOrNull() ?: continue
+                        targetImageUrl = resolvedOrigin
                         referer = EhUrl.referer
                     } else {
                         // Original image url won't change, so only set forceHtml in this case
@@ -781,56 +832,56 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         mImageUrls[index.toLong()] = targetImageUrl
                     }
 
-                    runCatching {
-                        Log.d(WORKER_DEBUG_TAG, "Start download image $index attempt #$retries")
-                        coroutineScope {
-                            val received = AtomicLong(0)
-                            val watchdog = launch {
-                                val startTime = System.nanoTime()
-                                var lastReceived = 0L
-                                var lastCheck = startTime
-                                var prevBytesDelta = 0L
-                                var lowSpeedCounter = 0
-                                delay(2000) // Initial grace period
-                                while (isActive) {
-                                    delay(1000)
-                                    val currentReceived = received.get()
-                                    val now = System.nanoTime()
-                                    if (currentReceived == 0L) {
-                                        if (now - startTime >= FIRST_BYTE_TIMEOUT_NANOS) {
-                                            Log.d(WORKER_DEBUG_TAG, "Download image $index: first byte timeout")
-                                            throw SocketTimeoutException("First byte timeout")
-                                        }
-                                        lastCheck = now
-                                        continue
-                                    }
-                                    val interval = now - lastCheck
-                                    if (interval >= 1_000_000_000) {
-                                        val currentBytesDelta = currentReceived - lastReceived
-                                        val windowBytes = prevBytesDelta + currentBytesDelta
-                                        val windowSeconds = (interval + 1_000_000_000).coerceAtMost(2_000_000_000) / 1_000_000_000.0
-                                        val speed = (windowBytes / windowSeconds).toLong()
-                                        val minSpeed = Settings.timeoutSpeed.toLong() * 1024
-                                        if (minSpeed > 0 && speed < minSpeed) {
-                                            lowSpeedCounter++
-                                            if (lowSpeedCounter >= 3) {
-                                                val msg = "Speed: ${speed / 1024} KB/s < ${minSpeed / 1024} KB/s"
-                                                Log.d(WORKER_DEBUG_TAG, "Download image $index: $msg")
-                                                throw LowSpeedException(targetImageUrl, speed)
+                    for (sameUrlAttempt in 0..1) {
+                        val received = AtomicLong(0)
+                        val downloadResult = runCatching {
+                            Log.d(WORKER_DEBUG_TAG, "Start download image $index attempt #$retries.$sameUrlAttempt")
+                            coroutineScope {
+                                val watchdog = launch {
+                                    val startTime = System.nanoTime()
+                                    var lastReceived = 0L
+                                    var lastCheck = startTime
+                                    var prevBytesDelta = 0L
+                                    var lowSpeedCounter = 0
+                                    delay(2000) // Initial grace period
+                                    while (isActive) {
+                                        delay(1000)
+                                        val currentReceived = received.get()
+                                        val now = System.nanoTime()
+                                        if (currentReceived == 0L) {
+                                            if (now - startTime >= FIRST_BYTE_TIMEOUT_NANOS) {
+                                                Log.d(WORKER_DEBUG_TAG, "Download image $index: first byte timeout")
+                                                throw SocketTimeoutException("First byte timeout")
                                             }
-                                        } else {
-                                            lowSpeedCounter = 0
+                                            lastCheck = now
+                                            continue
                                         }
-                                        prevBytesDelta = currentBytesDelta
-                                        lastReceived = currentReceived
-                                        lastCheck = now
+                                        val interval = now - lastCheck
+                                        if (interval >= 1_000_000_000) {
+                                            val currentBytesDelta = currentReceived - lastReceived
+                                            val windowBytes = prevBytesDelta + currentBytesDelta
+                                            val windowSeconds = (interval + 1_000_000_000).coerceAtMost(2_000_000_000) / 1_000_000_000.0
+                                            val speed = (windowBytes / windowSeconds).toLong()
+                                            val minSpeed = Settings.timeoutSpeed.toLong() * 1024
+                                            if (minSpeed > 0 && speed < minSpeed) {
+                                                lowSpeedCounter++
+                                                if (lowSpeedCounter >= 3) {
+                                                    val msg = "Speed: ${speed / 1024} KB/s < ${minSpeed / 1024} KB/s"
+                                                    Log.d(WORKER_DEBUG_TAG, "Download image $index: $msg")
+                                                    throw LowSpeedException(targetImageUrl, speed)
+                                                }
+                                            } else {
+                                                lowSpeedCounter = 0
+                                            }
+                                            prevBytesDelta = currentBytesDelta
+                                            lastReceived = currentReceived
+                                            lastCheck = now
+                                        }
                                     }
                                 }
-                            }
 
-                            try {
-                                val success = withTimeout(downloadTimeout) {
-                                    mSpiderDen.makeHttpCallAndSaveImage(
+                                try {
+                                    val success = mSpiderDen.makeHttpCallAndSaveImage(
                                         index,
                                         targetImageUrl,
                                         referer,
@@ -838,25 +889,34 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                         received.set(receivedSize)
                                         notifyPageDownload(index, contentLength, receivedSize, bytesRead)
                                     }
+                                    check(success)
+                                } finally {
+                                    watchdog.cancel()
                                 }
-                                check(success)
-                            } finally {
-                                watchdog.cancel()
                             }
                         }
 
-                        Log.d(WORKER_DEBUG_TAG, "Download image $index succeed")
-                        updatePageState(index, STATE_FINISHED)
-                        return
-                    }.onFailure {
-                        mSpiderDen.remove(index)
-                        Log.d(WORKER_DEBUG_TAG, "Download image $index attempt #$retries failed")
-                        errorMessage = when (it) {
-                            is TimeoutCancellationException -> ERROR_TIMEOUT
-                            is CancellationException -> throw it
-                            is LowSpeedException -> "Too slow: ${it.speed / 1024} KB/s"
-                            else -> ExceptionUtils.getReadableString(it)
+                        if (downloadResult.isSuccess) {
+                            Log.d(WORKER_DEBUG_TAG, "Download image $index succeed")
+                            updatePageState(index, STATE_FINISHED)
+                            return
                         }
+
+                        val err = downloadResult.exceptionOrNull()!!
+                        mSpiderDen.remove(index)
+                        Log.d(WORKER_DEBUG_TAG, "Download image $index attempt #$retries.$sameUrlAttempt failed: ${err.javaClass.simpleName}")
+                        if (err is CancellationException || isFatalError(err)) {
+                            throw err
+                        }
+                        errorMessage = when (err) {
+                            is LowSpeedException -> "Too slow: ${err.speed / 1024} KB/s"
+                            else -> ExceptionUtils.getReadableString(err)
+                        }
+                        if (sameUrlAttempt == 0 && shouldRetrySameUrl(err, received.get())) {
+                            delay(SAME_URL_RETRY_DELAY_MS)
+                            continue
+                        }
+                        break
                     }
                 }
             }.onFailure {
@@ -964,11 +1024,11 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private val sQueenLock = Any()
         private val sQueenMap = LongSparseArray<SpiderQueen>()
         private val PTOKEN_FAILED_MESSAGE get() = GetText.getString(R.string.error_get_ptoken_error)
-        private val ERROR_TIMEOUT get() = GetText.getString(R.string.error_timeout)
         private val DECODE_ERROR get() = GetText.getString(R.string.error_decoding_failed)
         private val URL_509_PATTERN = Regex("\\.org/.+/509s?\\.gif")
         private const val FORCE_RETRY = PageFetcherScheduler.FORCE_RETRY
         private const val FIRST_BYTE_TIMEOUT_NANOS = 10_000_000_000L
+        private const val SAME_URL_RETRY_DELAY_MS = 300L
         private const val WORKER_DEBUG_TAG = "SpiderQueenWorker"
 
         fun reset(gid: Long) {
