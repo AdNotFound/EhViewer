@@ -84,6 +84,7 @@ import com.hippo.app.CheckBoxDialogBuilder
 import com.hippo.ehviewer.AnimationConstants
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.EhApplication
+import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.EhApplication.Companion.galleryDetailCache
 import com.hippo.ehviewer.EhApplication.Companion.imageCache
 import com.hippo.ehviewer.EhApplication.Companion.nonCacheOkHttpClient
@@ -139,7 +140,6 @@ import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderInfo
 import com.hippo.ehviewer.spider.SpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.GET_FULL_HASH
-import com.hippo.ehviewer.spider.SpiderQueen.Companion.MODE_READ
 import com.hippo.ehviewer.spider.SpiderQueen.Companion.SPIDER_INFO_FILENAME
 import com.hippo.ehviewer.spider.ThumbnailAdScanner
 import com.hippo.ehviewer.spider.saveToUniFile
@@ -437,11 +437,9 @@ class GalleryDetailScene :
             // Other Actions
             viewLifecycleOwner.lifecycleScope.launchIO {
                 runSuspendCatching {
-                    val startPage = SpiderQueen.withQueen(it, MODE_READ) { queen ->
-                        queen.awaitStartPage()
-                    }
+                    val startPage = EhDB.getReadProgress(it.gid)
                     withUIContext {
-                        mRead!!.text = if (startPage == 0) {
+                        mRead?.text = if (startPage == 0) {
                             getString(R.string.read)
                         } else {
                             getString(R.string.read_from, startPage + 1)

@@ -581,12 +581,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         return isReady
     }
 
-    suspend fun awaitStartPage(): Int {
-        prepareJob.join()
-        if (!isReady) return 0
-        return mSpiderInfo.startPage
-    }
-
     private fun stop() {
         mThumbnailScanJob?.cancel()
         mAdBlockJob?.cancel()
@@ -699,13 +693,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         } else {
             mSpiderDen.getExtension(index)
         }
-    }
-
-    val startPage: Int
-        get() = mSpiderInfo.startPage
-
-    fun putStartPage(page: Int) {
-        mSpiderInfo.startPage = page
     }
 
     private fun readSpiderInfoFromLocal(): SpiderInfo? = mSpiderDen.downloadDir?.run {

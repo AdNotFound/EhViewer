@@ -15,6 +15,7 @@
  */
 package com.hippo.ehviewer.gallery
 
+import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.adblock.AdPageAction
@@ -47,8 +48,7 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
         SimpleHandler.getInstance().postDelayed(ReleaseTask(mSpiderQueen), 3000)
     }
 
-    override val startPage
-        get() = mSpiderQueen.startPage
+    override suspend fun awaitStartPage(): Int = EhDB.getReadProgress(mGalleryInfo.gid)
 
     override fun getImageFilename(index: Int): String = String.format(
         Locale.US,
@@ -85,9 +85,7 @@ class EhGalleryProvider(private val mGalleryInfo: GalleryInfo) :
 
     override suspend fun downloadOriginal(index: Int, dir: UniFile, filename: String): UniFile? = mSpiderQueen.downloadOriginal(index, dir, filename)
 
-    override fun putStartPage(page: Int) {
-        mSpiderQueen.putStartPage(page)
-    }
+    override fun putStartPage(page: Int) = EhDB.putReadProgress(mGalleryInfo.gid, page)
 
     override val size: Int
         get() = mSpiderQueen.size

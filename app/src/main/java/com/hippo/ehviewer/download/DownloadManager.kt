@@ -18,17 +18,13 @@ package com.hippo.ehviewer.download
 import android.util.Log
 import android.util.SparseLongArray
 import androidx.collection.LongSparseArray
-import androidx.collection.keyIterator
 import androidx.core.util.size
 import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.dao.DownloadLabel
-import com.hippo.ehviewer.spider.SpiderDen
 import com.hippo.ehviewer.spider.SpiderQueen
 import com.hippo.ehviewer.spider.SpiderQueen.OnSpiderListener
-import com.hippo.ehviewer.spider.readFromUniFile
-import com.hippo.ehviewer.spider.saveToUniFile
 import com.hippo.ehviewer.store.HistoryStore
 import com.hippo.image.Image
 import com.hippo.yorozuya.ConcurrentPool
@@ -36,8 +32,6 @@ import com.hippo.yorozuya.MathUtils
 import com.hippo.yorozuya.ObjectUtils
 import com.hippo.yorozuya.SimpleHandler
 import com.hippo.yorozuya.collect.LongList
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
 
@@ -652,25 +646,7 @@ object DownloadManager : OnSpiderListener {
         }
     }
 
-    suspend fun resetAllReadingProgress() = coroutineScope {
-        mAllInfoMap.keyIterator().forEach { gid ->
-            launch {
-                runCatching {
-                    resetReadingProgress(gid)
-                }.onFailure {
-                    Log.e(TAG, "Can't write SpiderInfo", it)
-                }
-            }
-        }
-    }
-
-    private fun resetReadingProgress(gid: Long) {
-        val downloadDir = SpiderDen.getGalleryDownloadDir(gid) ?: return
-        val file = downloadDir.findFile(SpiderQueen.SPIDER_INFO_FILENAME) ?: return
-        val spiderInfo = readFromUniFile(file) ?: return
-        spiderInfo.startPage = 0
-        spiderInfo.saveToUniFile(file)
-    }
+    suspend fun resetAllReadingProgress() = EhDB.clearProgressInfo()
 
     // Update in DB
     // Update listener

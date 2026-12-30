@@ -32,11 +32,13 @@ import com.hippo.ehviewer.dao.EhDatabase
 import com.hippo.ehviewer.dao.Filter
 import com.hippo.ehviewer.dao.HistoryInfo
 import com.hippo.ehviewer.dao.LocalFavoriteInfo
+import com.hippo.ehviewer.dao.ProgressInfo
 import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.store.HistoryStore
 import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.ehviewer.store.QuickSearchStore
+import com.hippo.ehviewer.store.SerialDbWriteQueue
 import com.hippo.unifile.UniFile
 import com.hippo.util.sendTo
 import java.util.concurrent.locks.ReentrantLock
@@ -45,6 +47,7 @@ import kotlin.concurrent.withLock
 object EhDB {
     private val db = ehDatabase
     private val dbLock = ReentrantLock()
+    private val progressQueue = SerialDbWriteQueue("ProgressStore")
 
     private inline fun <T> accessDb(crossinline block: () -> T): T = dbLock.withLock { block() }
 
@@ -268,6 +271,22 @@ object EhDB {
         }
     }
 
+    suspend fun getReadProgress(gid: Long): Int = progressQueue.runSerialized {
+        accessDb { db.progressDao().getPage(gid) ?: 0 }
+    }
+
+    fun putReadProgress(gid: Long, page: Int) {
+        progressQueue.enqueue("putReadProgress") {
+            accessDb { db.progressDao().upsert(ProgressInfo(gid, page)) }
+        }
+    }
+
+    suspend fun clearProgressInfo() {
+        progressQueue.runSerialized {
+            accessDb { db.progressDao().deleteAll() }
+        }
+    }
+
     private fun <T> copyDao(from: BasicDao<T>, to: BasicDao<T>) {
         val list = from.list()
         for (item in list) to.insert(item)
@@ -279,6 +298,7 @@ object EhDB {
         HistoryStore.flushBlocking()
         QuickSearchStore.flushBlocking()
         EhFilter.flushBlocking()
+        progressQueue.flushBlocking()
         return accessDb {
             val ehExportName = "eh.export.db"
             runCatching {
@@ -296,6 +316,7 @@ object EhDB {
                     copyDao(db.localFavoritesDao(), newDb.localFavoritesDao())
                     copyDao(db.filterDao(), newDb.filterDao())
                     copyDao(db.bookmarksBao(), newDb.bookmarksBao())
+                    copyDao(db.progressDao(), newDb.progressDao())
                 } finally {
                     // Close export db so we can copy it
                     newDb.close()
@@ -314,7 +335,9 @@ object EhDB {
     /**
      * @return error string, null for no error
      */
-    fun importDB(context: Context, uri: Uri): String? = accessDb {
+    fun importDB(context: Context, uri: Uri): String? {
+        progressQueue.flushBlocking()
+        return accessDb {
         val tmpDBName = "tmp.db"
         val errorList = mutableListOf<String>()
         var oldDB: EhDatabase? = null
@@ -386,6 +409,11 @@ object EhDB {
                     }
                 }
             }.onFailure { errorList.add("Bookmarks: " + it.message) }
+
+            // Progress
+            runCatching {
+                db.progressDao().insertOrIgnore(importDb.progressDao().list())
+            }.onFailure { errorList.add("Progress: " + it.message) }
             importDb.close()
             context.deleteDatabase(tmpDBName)
         }.onFailure { originalException ->
@@ -635,6 +663,23 @@ object EhDB {
                             }
                         }.onFailure { errorList.add("Fallback Bookmarks: " + it.message) }
                     }
+
+                    // Fallback Progress
+                    if (hasTable("PROGRESS")) {
+                        runCatching {
+                            rawDB.rawQuery("SELECT * FROM PROGRESS", null).use { c ->
+                                val progressList = mutableListOf<ProgressInfo>()
+                                while (c.moveToNext()) {
+                                    val gid = c.getLongOrNull("GID") ?: continue
+                                    val page = c.getIntOrNull("PAGE") ?: 0
+                                    progressList.add(ProgressInfo(gid, page))
+                                }
+                                if (progressList.isNotEmpty()) {
+                                    db.progressDao().insertOrIgnore(progressList)
+                                }
+                            }
+                        }.onFailure { errorList.add("Fallback Progress: " + it.message) }
+                    }
                 } // rawDB.use
 
                 // If fallback completed but accumulated some individual errors, report them
@@ -657,9 +702,10 @@ object EhDB {
             null
         }
     }.also {
-        DownloadManager.flushPersistence()
-        LocalFavoritesStore.invalidateAndReload()
-        QuickSearchStore.invalidateAndReload()
-        EhFilter.invalidateAndReload()
+            DownloadManager.flushPersistence()
+            LocalFavoritesStore.invalidateAndReload()
+            QuickSearchStore.invalidateAndReload()
+            EhFilter.invalidateAndReload()
+        }
     }
 }
