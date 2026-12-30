@@ -57,7 +57,7 @@
         app:singleLineTitle="false" />
 
     <com.hippo.ehviewer.preference.SpeedSeekBarPreference
-        android:defaultValue="64"
+        android:defaultValue="16"
         android:key="timeout_speed"
         android:summary="@string/settings_download_timeout_speed_summary"
         android:title="@string/settings_download_timeout_speed"

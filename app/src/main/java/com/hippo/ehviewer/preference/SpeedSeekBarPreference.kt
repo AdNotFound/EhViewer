@@ -10,7 +10,7 @@ import com.hippo.ehviewer.R
 
 class SpeedSeekBarPreference(context: Context, attrs: AttributeSet?) : Preference(context, attrs) {
 
-    private var mValue = 64
+    private var mValue = 16
     private var mValueTextView: TextView? = null
 
     init {
@@ -47,7 +47,7 @@ class SpeedSeekBarPreference(context: Context, attrs: AttributeSet?) : Preferenc
     }
 
     override fun onSetInitialValue(defaultValue: Any?) {
-        val defaultInt = if (defaultValue is Int) defaultValue else 64
+        val defaultInt = if (defaultValue is Int) defaultValue else 16
         mValue = getPersistedInt(defaultInt)
     }
 
@@ -60,7 +60,7 @@ class SpeedSeekBarPreference(context: Context, attrs: AttributeSet?) : Preferenc
 
         private fun valueToProgress(value: Int): Int {
             val idx = VALUES.indexOf(value)
-            return if (idx >= 0) idx else 7
+            return if (idx >= 0) idx else 5
         }
 
         private fun progressToValue(progress: Int): Int = VALUES[progress.coerceIn(0, VALUES.size - 1)]
