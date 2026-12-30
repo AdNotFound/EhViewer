@@ -68,7 +68,10 @@ fun readFromUniFile(file: UniFile): SpiderInfo? = runCatching {
 }.getOrNull()
 
 fun SpiderInfo.saveToUniFile(file: UniFile) = runSuspendCatching {
-    file.openOutputStream().use { it.write(cbor.encodeToByteArray(this@saveToUniFile)) }
+    file.openOutputStream().use {
+        it.write(cbor.encodeToByteArray(this@saveToUniFile))
+        runCatching { it.fd.sync() }
+    }
 }.onFailure {
     it.printStackTrace()
 }

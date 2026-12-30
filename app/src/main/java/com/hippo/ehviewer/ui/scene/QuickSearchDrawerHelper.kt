@@ -23,7 +23,6 @@ import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.LayoutInflater
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -54,24 +53,20 @@ import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import rikka.core.res.resolveColor
 
-@SuppressLint("ClickableViewAccessibility")
 class QuickSearchDrawerHolder(
     itemView: View,
     private val itemTouchHelperProvider: () -> ItemTouchHelper?,
-) : RecyclerView.ViewHolder(itemView),
-    View.OnTouchListener {
+) : RecyclerView.ViewHolder(itemView) {
     val key: TextView = ViewUtils.`$$`(itemView, R.id.tv_key) as TextView
     val option: ImageView = ViewUtils.`$$`(itemView, R.id.iv_option) as ImageView
 
     init {
-        option.setOnTouchListener(this)
-    }
-
-    override fun onTouch(v: View, event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN) {
-            itemTouchHelperProvider()?.startDrag(this)
+        option.setOnLongClickListener {
+            val helper = itemTouchHelperProvider() ?: return@setOnLongClickListener false
+            if (bindingAdapterPosition == RecyclerView.NO_POSITION) return@setOnLongClickListener false
+            helper.startDrag(this)
+            true
         }
-        return false
     }
 }
 

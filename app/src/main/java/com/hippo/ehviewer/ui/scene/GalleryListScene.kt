@@ -93,6 +93,7 @@ import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
+import com.hippo.ehviewer.store.HistoryStore
 import com.hippo.ehviewer.store.QuickSearchStore
 import com.hippo.ehviewer.ui.CommonOperations
 import com.hippo.ehviewer.ui.GalleryActivity
@@ -1030,6 +1031,7 @@ class GalleryListScene :
             ) { _: DialogInterface?, which: Int ->
                 when (actionList.getOrNull(which)) {
                     0 -> {
+                        HistoryStore.recordHistory(gi)
                         val intent = Intent(activity, GalleryActivity::class.java)
                         intent.action = GalleryActivity.ACTION_EH
                         intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, gi)

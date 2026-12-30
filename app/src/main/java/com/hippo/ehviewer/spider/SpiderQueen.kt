@@ -963,9 +963,9 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         const val GET_FULL_HASH = true
         private val sQueenLock = Any()
         private val sQueenMap = LongSparseArray<SpiderQueen>()
-        private val PTOKEN_FAILED_MESSAGE = GetText.getString(R.string.error_get_ptoken_error)
-        private val ERROR_TIMEOUT = GetText.getString(R.string.error_timeout)
-        private val DECODE_ERROR = GetText.getString(R.string.error_decoding_failed)
+        private val PTOKEN_FAILED_MESSAGE get() = GetText.getString(R.string.error_get_ptoken_error)
+        private val ERROR_TIMEOUT get() = GetText.getString(R.string.error_timeout)
+        private val DECODE_ERROR get() = GetText.getString(R.string.error_decoding_failed)
         private val URL_509_PATTERN = Regex("\\.org/.+/509s?\\.gif")
         private const val FORCE_RETRY = PageFetcherScheduler.FORCE_RETRY
         private const val FIRST_BYTE_TIMEOUT_NANOS = 10_000_000_000L

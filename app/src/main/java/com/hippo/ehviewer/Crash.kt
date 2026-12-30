@@ -26,9 +26,10 @@ import java.io.PrintWriter
 
 private fun joinIfStringArray(any: Any?): String = if (any is Array<*>) any.joinToString() else any.toString()
 
-private fun collectClassStaticInfo(clazz: Class<*>): String = clazz.declaredFields.joinToString("\n") {
-    "${it.name}=${joinIfStringArray(it.get(null))}"
-}
+// Some fields can't be read on older versions, such as private Build fields; never abort crash logging
+private fun collectClassStaticInfo(clazz: Class<*>): String = clazz.declaredFields.mapNotNull {
+    runCatching { "${it.name}=${joinIfStringArray(it.get(null))}" }.getOrNull()
+}.joinToString("\n")
 
 private fun formatBytesOrUnknown(bytes: Long): String = if (bytes >= 0L) {
     FileUtils.humanReadableByteCount(bytes, false)

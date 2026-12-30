@@ -35,6 +35,16 @@
 
 static char tile_buffer[IMAGE_TILE_MAX_SIZE * 8];
 
+// Sized internal formats such as GL_RGBA8 are not part of OpenGL ES 2.0
+static bool is_es3_context() {
+    static int cached = -1;
+    if (cached < 0) {
+        const char *version = (const char *) glGetString(GL_VERSION);
+        cached = version != NULL && strstr(version, "OpenGL ES 3") != NULL;
+    }
+    return cached;
+}
+
 bool copy_pixels(const void *src, int src_w, int src_h, int src_x, int src_y,
                  void *dst, int dst_w, int dst_h, int dst_x, int dst_y,
                  int width, int height, int stride) {
@@ -138,8 +148,9 @@ Java_com_hippo_ehviewer_jni_ImageKt_nativeTexImage(JNIEnv *env, jclass clazz, jo
     memset(tile_buffer, 0, (size_t) width * height * stride);
     copy_pixels(pixels, info.width, info.height, offset_x, offset_y, tile_buffer, width, height, 0, 0, width, height, stride);
     AndroidBitmap_unlockPixels(env, bitmap);
+    GLint internal_format = is_f16 ? GL_RGBA16F : (is_es3_context() ? GL_RGBA8 : GL_RGBA);
     if (init) {
-        glTexImage2D(GL_TEXTURE_2D, 0, is_f16 ? GL_RGBA16F : GL_RGBA8, width, height, 0, GL_RGBA,
+        glTexImage2D(GL_TEXTURE_2D, 0, internal_format, width, height, 0, GL_RGBA,
                      is_f16 ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, tile_buffer);
     } else {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA,

@@ -15,12 +15,11 @@
  */
 package com.hippo.network
 
-import android.util.SparseArray
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.R
 
 class StatusCodeException(val responseCode: Int) : Exception() {
-    override val message: String = ERROR_MESSAGE_ARRAY[responseCode, DEFAULT_ERROR_MESSAGE]
+    override val message: String = messageForCode(responseCode)
 
     val isIdentifiedResponseCode: Boolean
         get() = DEFAULT_ERROR_MESSAGE != message
@@ -28,35 +27,38 @@ class StatusCodeException(val responseCode: Int) : Exception() {
     override fun getLocalizedMessage(): String = message
 
     companion object {
-        private val ERROR_MESSAGE_ARRAY = SparseArray<String>(24)
         private const val DEFAULT_ERROR_MESSAGE = "Error response code"
 
-        init {
-            val resources = EhApplication.application.resources
-            ERROR_MESSAGE_ARRAY.append(400, resources.getString(R.string.error_status_code_400))
-            ERROR_MESSAGE_ARRAY.append(401, resources.getString(R.string.error_status_code_401))
-            ERROR_MESSAGE_ARRAY.append(402, resources.getString(R.string.error_status_code_402))
-            ERROR_MESSAGE_ARRAY.append(403, resources.getString(R.string.error_status_code_403))
-            ERROR_MESSAGE_ARRAY.append(404, resources.getString(R.string.error_status_code_404))
-            ERROR_MESSAGE_ARRAY.append(405, resources.getString(R.string.error_status_code_405))
-            ERROR_MESSAGE_ARRAY.append(406, resources.getString(R.string.error_status_code_406))
-            ERROR_MESSAGE_ARRAY.append(407, resources.getString(R.string.error_status_code_407))
-            ERROR_MESSAGE_ARRAY.append(408, resources.getString(R.string.error_status_code_408))
-            ERROR_MESSAGE_ARRAY.append(409, resources.getString(R.string.error_status_code_409))
-            ERROR_MESSAGE_ARRAY.append(410, resources.getString(R.string.error_status_code_410))
-            ERROR_MESSAGE_ARRAY.append(411, resources.getString(R.string.error_status_code_411))
-            ERROR_MESSAGE_ARRAY.append(412, resources.getString(R.string.error_status_code_412))
-            ERROR_MESSAGE_ARRAY.append(413, resources.getString(R.string.error_status_code_413))
-            ERROR_MESSAGE_ARRAY.append(414, resources.getString(R.string.error_status_code_414))
-            ERROR_MESSAGE_ARRAY.append(415, resources.getString(R.string.error_status_code_415))
-            ERROR_MESSAGE_ARRAY.append(416, resources.getString(R.string.error_status_code_416))
-            ERROR_MESSAGE_ARRAY.append(417, resources.getString(R.string.error_status_code_417))
-            ERROR_MESSAGE_ARRAY.append(500, resources.getString(R.string.error_status_code_500))
-            ERROR_MESSAGE_ARRAY.append(501, resources.getString(R.string.error_status_code_501))
-            ERROR_MESSAGE_ARRAY.append(502, resources.getString(R.string.error_status_code_502))
-            ERROR_MESSAGE_ARRAY.append(503, resources.getString(R.string.error_status_code_503))
-            ERROR_MESSAGE_ARRAY.append(504, resources.getString(R.string.error_status_code_504))
-            ERROR_MESSAGE_ARRAY.append(505, resources.getString(R.string.error_status_code_505))
+        // Resolved on demand so in-process language changes take effect immediately
+        private fun messageForCode(code: Int): String {
+            val resId = when (code) {
+                400 -> R.string.error_status_code_400
+                401 -> R.string.error_status_code_401
+                402 -> R.string.error_status_code_402
+                403 -> R.string.error_status_code_403
+                404 -> R.string.error_status_code_404
+                405 -> R.string.error_status_code_405
+                406 -> R.string.error_status_code_406
+                407 -> R.string.error_status_code_407
+                408 -> R.string.error_status_code_408
+                409 -> R.string.error_status_code_409
+                410 -> R.string.error_status_code_410
+                411 -> R.string.error_status_code_411
+                412 -> R.string.error_status_code_412
+                413 -> R.string.error_status_code_413
+                414 -> R.string.error_status_code_414
+                415 -> R.string.error_status_code_415
+                416 -> R.string.error_status_code_416
+                417 -> R.string.error_status_code_417
+                500 -> R.string.error_status_code_500
+                501 -> R.string.error_status_code_501
+                502 -> R.string.error_status_code_502
+                503 -> R.string.error_status_code_503
+                504 -> R.string.error_status_code_504
+                505 -> R.string.error_status_code_505
+                else -> return DEFAULT_ERROR_MESSAGE
+            }
+            return EhApplication.application.getString(resId)
         }
     }
 }

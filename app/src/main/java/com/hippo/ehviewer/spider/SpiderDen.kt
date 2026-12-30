@@ -29,7 +29,6 @@ import com.hippo.image.UniFileSource
 import com.hippo.network.StatusCodeException
 import com.hippo.unifile.UniFile
 import com.hippo.unifile.openOutputStream
-import com.hippo.unifile.sha1
 import com.hippo.util.runInterruptibleOkio
 import com.hippo.util.runSuspendCatching
 import com.hippo.util.sendTo
@@ -37,6 +36,7 @@ import com.hippo.yorozuya.FileUtils
 import com.hippo.yorozuya.cleanAsDirname
 import okhttp3.Response
 import okhttp3.coroutines.executeAsync
+import okio.HashingSource
 import okio.buffer
 import okio.sink
 import java.io.IOException
@@ -173,7 +173,8 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             return runSuspendCatching {
                 var ret = 0L
                 runInterruptibleOkio {
-                    dst.openOutputStream().sink().buffer().use { sink ->
+                    val output = dst.openOutputStream()
+                    output.sink().buffer().use { sink ->
                         it.body.source().use { source ->
                             while (true) {
                                 val bytesRead = source.read(sink.buffer, 65536)
@@ -182,6 +183,8 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                                 sink.emitCompleteSegments()
                             }
                         }
+                        sink.flush()
+                        runCatching { output.fd.sync() }
                     }
                 }
                 succeeded = ret > 0 && (contentLength < 0 || ret == contentLength)
@@ -219,8 +222,11 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         suspend fun doSave(outFile: UniFile): Long {
             var ret = 0L
             runInterruptibleOkio {
-                outFile.openOutputStream().sink().buffer().use { sink ->
-                    response.body.source().use { source ->
+                // Hash received bytes directly instead of re-reading from slow/proxied storage
+                val hashing = HashingSource.sha1(response.body.source())
+                val output = outFile.openOutputStream()
+                output.sink().buffer().use { sink ->
+                    hashing.buffer().use { source ->
                         while (true) {
                             val bytesRead = source.read(sink.buffer, 65536)
                             if (bytesRead == -1L) break
@@ -229,10 +235,13 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                             notifyProgress(length, ret, bytesRead.toInt())
                         }
                     }
+                    // Ensure data reaches storage before decoding on slow SD cards
+                    sink.flush()
+                    runCatching { output.fd.sync() }
                 }
                 fileHashRegex.find(url)?.let {
                     val expected = it.groupValues[1]
-                    val actual = outFile.sha1()
+                    val actual = hashing.hash.hex()
                     check(expected == actual) { "File hash mismatch: expected $expected, but got $actual\nURL: $url" }
                 }
             }
