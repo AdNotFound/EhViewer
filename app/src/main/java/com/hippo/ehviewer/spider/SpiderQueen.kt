@@ -457,7 +457,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     private suspend fun getPTokenFromInternet(index: Int): String? {
         // Check previewIndex
-        val previewIndex = if (mSpiderInfo.previewPerPage >= 0) {
+        val previewIndex = if (mSpiderInfo.previewPerPage > 0) {
             (index / mSpiderInfo.previewPerPage).coerceAtMost(mSpiderInfo.previewPages.takeIf { it > 0 }?.minus(1) ?: Int.MAX_VALUE)
         } else {
             0

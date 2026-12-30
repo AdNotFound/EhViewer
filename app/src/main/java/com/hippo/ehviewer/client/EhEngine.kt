@@ -739,8 +739,9 @@ object EhEngine {
         gid: Long,
         token: String?,
     ): GalleryPageParser.Result {
+        val url = url ?: throw EhException("Invalid URL")
         val referer = EhUrl.getGalleryDetailUrl(gid, token)
-        Log.d(TAG, url!!)
+        Log.d(TAG, url)
         return EhRequestBuilder(url, referer).executeAndParsingWith(GalleryPageParser::parse)
     }
 
@@ -775,7 +776,8 @@ object EhEngine {
         token: String?,
         sha1: Boolean = false,
     ): List<String> {
-        val url = EhUrl.getGalleryMultiPageViewerUrl(gid, token!!, sha1)
+        val token = token ?: throw EhException("Invalid token")
+        val url = EhUrl.getGalleryMultiPageViewerUrl(gid, token, sha1)
         val referer = EhUrl.getGalleryDetailUrl(gid, token)
         val parser = if (sha1) GalleryMultiPageViewerParser::parseSha1 else GalleryMultiPageViewerParser::parsePToken
         Log.d(TAG, url)
