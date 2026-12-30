@@ -42,7 +42,7 @@ class ClearSearchHistoryPreference(
     }
 
     companion object {
-        private val JOB_TITLE_CLEAR_SEARCH_HISTORY = GetText.getString(R.string.settings_privacy_clear_search_history)
-        private val SEARCH_HISTORY_CLEARED = GetText.getString(R.string.settings_privacy_clear_search_history_cleared)
+        private val JOB_TITLE_CLEAR_SEARCH_HISTORY get() = GetText.getString(R.string.settings_privacy_clear_search_history)
+        private val SEARCH_HISTORY_CLEARED get() = GetText.getString(R.string.settings_privacy_clear_search_history_cleared)
     }
 }

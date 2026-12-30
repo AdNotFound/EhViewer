@@ -42,6 +42,8 @@ private fun sendFileTotally(from: FileDescriptor, to: FileDescriptor): Long {
 
 infix fun ParcelFileDescriptor.sendTo(fd: ParcelFileDescriptor) {
     sendFileTotally(fileDescriptor, fd.fileDescriptor)
+    // Slow or proxied storage like an SD card may otherwise miss the tail on immediate readback
+    runCatching { fd.fileDescriptor.sync() }
 }
 
 infix fun UniFile.sendTo(file: UniFile) = openFileDescriptor("r").use { src ->

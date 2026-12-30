@@ -136,7 +136,10 @@ fun readFromUniFile(file: UniFile): SpiderInfo? = (
 
 fun SpiderInfo.saveToUniFile(file: UniFile) = runSuspendCatching {
     syncAdBlockEpoch(currentAdBlockEpoch())
-    file.openOutputStream().use { it.write(SpiderInfo.encode(this@saveToUniFile)) }
+    file.openOutputStream().use {
+        it.write(SpiderInfo.encode(this@saveToUniFile))
+        runCatching { it.fd.sync() }
+    }
 }.onFailure {
     it.printStackTrace()
 }

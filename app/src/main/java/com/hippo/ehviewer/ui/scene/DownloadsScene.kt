@@ -24,7 +24,6 @@ import android.text.TextUtils
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.MenuItem
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -64,6 +63,7 @@ import com.hippo.ehviewer.dao.DownloadInfo
 import com.hippo.ehviewer.download.DownloadManager
 import com.hippo.ehviewer.download.DownloadManager.DownloadInfoListener
 import com.hippo.ehviewer.download.DownloadService
+import com.hippo.ehviewer.store.HistoryStore
 import com.hippo.ehviewer.download.DownloadService.Companion.clear
 import com.hippo.ehviewer.spider.DownloadInfoMagics.encodeMagicRequest
 import com.hippo.ehviewer.spider.SpiderDen
@@ -83,6 +83,7 @@ import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ObjectUtils
 import com.hippo.yorozuya.ViewUtils
 import com.hippo.yorozuya.collect.LongList
+import kotlin.math.abs
 import rikka.core.res.resolveColor
 import java.util.LinkedList
 
@@ -831,23 +832,19 @@ class DownloadsScene :
         holder.speed.text = FileUtils.humanReadableByteCount(speed, false) + "/S"
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private inner class DownloadLabelHolder(
         itemView: View,
-    ) : RecyclerView.ViewHolder(itemView),
-        View.OnTouchListener {
+    ) : RecyclerView.ViewHolder(itemView) {
         val label: TextView = ViewUtils.`$$`(itemView, R.id.tv_key) as TextView
         val option: ImageView = ViewUtils.`$$`(itemView, R.id.iv_option) as ImageView
 
         init {
-            option.setOnTouchListener(this)
-        }
-
-        override fun onTouch(v: View, event: MotionEvent): Boolean {
-            if (mLabelItemTouchHelper != null && event.action == MotionEvent.ACTION_DOWN) {
-                mLabelItemTouchHelper!!.startDrag(this)
+            option.setOnLongClickListener {
+                val helper = mLabelItemTouchHelper ?: return@setOnLongClickListener false
+                if (bindingAdapterPosition < LABEL_OFFSET) return@setOnLongClickListener false
+                helper.startDrag(this)
+                true
             }
-            return false
         }
     }
 
@@ -1017,8 +1014,7 @@ class DownloadsScene :
     @SuppressLint("ClickableViewAccessibility")
     private inner class DownloadHolder(itemView: View) :
         RecyclerView.ViewHolder(itemView),
-        View.OnClickListener,
-        View.OnTouchListener {
+        View.OnClickListener {
         val thumb: LoadImageView = itemView.findViewById(R.id.thumb)
         val title: TextView = itemView.findViewById(R.id.title)
         val uploader: TextView = itemView.findViewById(R.id.uploader)
@@ -1036,7 +1032,13 @@ class DownloadsScene :
             thumb.setOnClickListener(this)
             start.setOnClickListener(this)
             stop.setOnClickListener(this)
-            move.setOnTouchListener(this)
+            move.setOnLongClickListener {
+                if (mRecyclerView?.isInCustomChoice == true) return@setOnLongClickListener false
+                val helper = mItemTouchHelper ?: return@setOnLongClickListener false
+                if (bindingAdapterPosition == RecyclerView.NO_POSITION) return@setOnLongClickListener false
+                helper.startDrag(this)
+                true
+            }
             move.setOnClickListener {
                 val recyclerView = mRecyclerView ?: return@setOnClickListener
                 if (recyclerView.isInCustomChoice) {
@@ -1100,13 +1102,6 @@ class DownloadsScene :
             return true
         }
 
-        override fun onTouch(v: View, event: MotionEvent): Boolean {
-            if (mRecyclerView?.isInCustomChoice == true) return false
-            if (mItemTouchHelper != null && event.action == MotionEvent.ACTION_DOWN) {
-                mItemTouchHelper!!.startDrag(this)
-            }
-            return false
-        }
     }
 
     private inner class DownloadAdapter : RecyclerView.Adapter<DownloadHolder>() {
@@ -1176,9 +1171,11 @@ class DownloadsScene :
                         mRecyclerView!!.toggleItemChecked(index)
                     } else {
                         if (index in 0 until mList!!.size) {
+                            val info = mList!![index]
+                            HistoryStore.recordHistory(info)
                             val intent = Intent(mainActivity!!, GalleryActivity::class.java)
                             intent.action = GalleryActivity.ACTION_EH
-                            intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, mList!![index])
+                            intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, info)
                             startActivity(intent)
                         }
                     }
@@ -1375,6 +1372,15 @@ class DownloadsScene :
 
         override fun isLongPressDragEnabled(): Boolean = false
 
+        override fun canDropOver(
+            recyclerView: RecyclerView,
+            current: RecyclerView.ViewHolder,
+            target: RecyclerView.ViewHolder,
+        ): Boolean {
+            // Keep the staggered grid's first child as its anchor until scrolling reveals the previous row.
+            return target.itemView !== recyclerView.layoutManager?.getChildAt(0) || !recyclerView.canScrollVertically(-1)
+        }
+
         override fun onMove(
             recyclerView: RecyclerView,
             viewHolder: RecyclerView.ViewHolder,
@@ -1395,6 +1401,35 @@ class DownloadsScene :
         ) {
             super.clearView(recyclerView, viewHolder)
             DownloadManager.commitDownloadOrder()
+        }
+
+        override fun onMoved(
+            recyclerView: RecyclerView,
+            viewHolder: RecyclerView.ViewHolder,
+            fromPos: Int,
+            target: RecyclerView.ViewHolder,
+            toPos: Int,
+            x: Int,
+            y: Int,
+        ) {
+            // Keep edge scrolling incremental instead of jumping to the swap target.
+        }
+
+        override fun interpolateOutOfBoundsScroll(
+            recyclerView: RecyclerView,
+            viewSize: Int,
+            viewSizeOutOfBounds: Int,
+            totalSize: Int,
+            msSinceStartScroll: Long,
+        ): Int {
+            if (viewSizeOutOfBounds == 0 || viewSize == 0) return 0
+            val direction = if (viewSizeOutOfBounds > 0) 1 else -1
+            val outOfBoundsRatio = (abs(viewSizeOutOfBounds).toFloat() / viewSize).coerceAtMost(1f)
+            val edgeFactor = outOfBoundsRatio * (2f - outOfBoundsRatio)
+            val timeFactor = (msSinceStartScroll / 2000f).coerceIn(0.25f, 1f)
+            val baseSpeed = if (direction < 0) 2f * (edgeFactor * 4f).coerceAtMost(1f) else 2f
+            val speed = baseSpeed + 7f * edgeFactor * timeFactor
+            return direction * LayoutUtils.dp2pix(recyclerView.context, speed).coerceAtLeast(1)
         }
 
         override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {}
