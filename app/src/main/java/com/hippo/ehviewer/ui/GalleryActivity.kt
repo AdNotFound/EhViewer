@@ -509,9 +509,12 @@ class GalleryActivity :
             lifecycleScope.launchIO {
                 it.start()
                 if (it.awaitReady()) {
+                    val startPage = if (mPage < 0) it.awaitStartPage() else 0
                     withUIContext {
-                        mCurrentIndex = 0
-                        setGallery()
+                        if (mGalleryProvider === it) {
+                            mCurrentIndex = if (mPage >= 0) mPage else startPage
+                            setGallery()
+                        }
                     }
                 }
             }
@@ -594,7 +597,17 @@ class GalleryActivity :
             initializeGallery()
             lifecycleScope.launchIO {
                 it.start()
-                if (it.awaitReady()) withUIContext { setGallery() }
+                if (it.awaitReady()) {
+                    val startPage = if (mCurrentIndex == 0 && mPage < 0) it.awaitStartPage() else 0
+                    withUIContext {
+                        if (mGalleryProvider === it) {
+                            if (mCurrentIndex == 0) {
+                                mCurrentIndex = if (mPage >= 0) mPage else startPage
+                            }
+                            setGallery()
+                        }
+                    }
+                }
             }
         }
     }
@@ -967,7 +980,7 @@ class GalleryActivity :
         mGLLoading?.visibility = View.GONE
         mGLRootView?.visibility = View.VISIBLE
         // Get start page
-        if (mCurrentIndex == 0) mCurrentIndex = if (mPage >= 0) mPage else mGalleryProvider!!.startPage
+        if (mCurrentIndex == 0 && mPage >= 0) mCurrentIndex = mPage
         mGalleryAdapter = GalleryAdapter(mGLRootView!!, mGalleryProvider!!)
         resetReaderPreviewState()
         val resources = resources

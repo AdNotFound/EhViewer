@@ -19,8 +19,7 @@ import com.hippo.glgallery.GalleryProvider
 import com.hippo.unifile.UniFile
 
 abstract class GalleryProvider2 : GalleryProvider() {
-    open val startPage: Int
-        get() = 0
+    open suspend fun awaitStartPage(): Int = 0
 
     open fun putStartPage(page: Int) {}
 
