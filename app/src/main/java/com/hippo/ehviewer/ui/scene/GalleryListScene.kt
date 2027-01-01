@@ -257,14 +257,20 @@ class GalleryListScene :
     // Double click to exit
     private var mPressBackTime: Long = 0
     private var mHasFirstRefresh = false
+    private var mPendingResetRefresh = false
     private var mIsTopList = false
 
-    override fun getNavCheckedItem(): Int = when (mUrlBuilder.mode) {
-        ListUrlBuilder.MODE_NORMAL -> if (EhUtils.NONE == mUrlBuilder.category && mUrlBuilder.keyword.isNullOrEmpty()) R.id.nav_homepage else 0
-        MODE_SUBSCRIPTION -> R.id.nav_subscription
-        MODE_WHATS_HOT -> R.id.nav_whats_hot
-        MODE_TOPLIST -> R.id.nav_toplist
-        else -> 0
+    override fun getNavCheckedItem(): Int {
+        if (!::mUrlBuilder.isInitialized) {
+            return 0
+        }
+        return when (mUrlBuilder.mode) {
+            ListUrlBuilder.MODE_NORMAL -> if (EhUtils.NONE == mUrlBuilder.category && mUrlBuilder.keyword.isNullOrEmpty()) R.id.nav_homepage else 0
+            MODE_SUBSCRIPTION -> R.id.nav_subscription
+            MODE_WHATS_HOT -> R.id.nav_whats_hot
+            MODE_TOPLIST -> R.id.nav_toplist
+            else -> 0
+        }
     }
 
     private fun handleArgs(args: Bundle?) {
@@ -287,10 +293,25 @@ class GalleryListScene :
 
     override fun onNewArguments(args: Bundle) {
         handleArgs(args)
+        if (mHelper == null || mRecyclerView == null) {
+            mPendingResetRefresh = true
+            mState = STATE_NORMAL
+            return
+        }
+        mPendingResetRefresh = false
         onUpdateUrlBuilder()
         mHelper?.refresh()
         setState(STATE_NORMAL)
         mSearchBarMover?.showSearchBar()
+    }
+
+    override fun onViewStateRestored(savedInstanceState: Bundle?) {
+        super.onViewStateRestored(savedInstanceState)
+        if (mPendingResetRefresh) {
+            mPendingResetRefresh = false
+            mHasFirstRefresh = true
+            mHelper?.firstRefresh()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -572,7 +593,7 @@ class GalleryListScene :
         updateBackHandling()
 
         // Only refresh for the first time
-        if (!mHasFirstRefresh) {
+        if (!mHasFirstRefresh && !mPendingResetRefresh) {
             mHasFirstRefresh = true
             mHelper!!.firstRefresh()
         }

@@ -192,7 +192,158 @@ abstract class StageActivity : EhActivity() {
         throw IllegalStateException(clazz.getName() + " can not cast to scene", e)
     }
 
-    fun startScene(announcer: Announcer, horizontal: Boolean = false, matches: ((SceneFragment) -> Boolean)? = null) {
+    fun navigateToFixedRoot(
+        target: Announcer,
+        root: Announcer,
+        isRootTarget: Boolean,
+        rootMatches: (SceneFragment) -> Boolean,
+        targetMatches: (SceneFragment) -> Boolean = { it.javaClass == target.clazz },
+        horizontal: Boolean = false,
+    ) {
+        finishPreview()
+        val fragmentManager = supportFragmentManager
+        val entries = mSceneTagList.mapNotNull { tag ->
+            tag ?: return@mapNotNull null
+            val fragment = fragmentManager.findFragmentByTag(tag)
+            if (fragment !is SceneFragment) {
+                if (fragment == null) {
+                    Log.e(TAG, "Can't find fragment with tag: $tag")
+                }
+                FixedRootStackEntry(
+                    tag = tag,
+                    isRootClass = false,
+                    matchesRoot = false,
+                    matchesTarget = false,
+                    isDetached = true,
+                    isMissing = fragment == null,
+                )
+            } else {
+                FixedRootStackEntry(
+                    tag = tag,
+                    isRootClass = root.clazz.isInstance(fragment),
+                    matchesRoot = root.clazz.isInstance(fragment) && rootMatches(fragment),
+                    matchesTarget = target.clazz.isInstance(fragment) && targetMatches(fragment),
+                    isDetached = fragment.isDetached,
+                )
+            }
+        }
+
+        val plan = FixedRootStackPlanner.plan(
+            entries = entries,
+            nextId = mIdGenerator.get(),
+            isRootTarget = isRootTarget,
+        )
+        if (plan is FixedRootPlan.NoOp) {
+            return
+        }
+
+        val transaction = fragmentManager.beginTransaction()
+        if (horizontal) {
+            transaction.setCustomAnimations(
+                R.anim.scene_open_enter_horizontal,
+                R.anim.scene_open_exit,
+            )
+        } else {
+            transaction.setCustomAnimations(
+                R.anim.scene_open_enter,
+                R.anim.scene_open_exit,
+            )
+        }
+
+        fun removeTags(tags: List<String>) {
+            for (tag in tags) {
+                val fragment = fragmentManager.findFragmentByTag(tag)
+                if (fragment == null) {
+                    Log.e(TAG, "Can't find fragment with tag: $tag")
+                    continue
+                }
+                fragment.clearTransitions()
+                transaction.remove(fragment)
+            }
+        }
+
+        var rootToReset: SceneFragment? = null
+        when (plan) {
+            is FixedRootPlan.NoOp -> return
+
+            is FixedRootPlan.PopToRoot -> {
+                removeTags(plan.removeTags)
+                val rootFragment = fragmentManager.findFragmentByTag(plan.rootTag) as? SceneFragment
+                if (rootFragment != null) {
+                    if (plan.attachRoot && rootFragment.isDetached) {
+                        rootFragment.clearTransitions()
+                        transaction.attach(rootFragment)
+                    }
+                    if (plan.resetRootArgs) {
+                        rootToReset = rootFragment
+                    }
+                }
+                mSceneTagList.clear()
+                mSceneTagList.addAll(plan.nextStackTags)
+            }
+
+            is FixedRootPlan.PopToExistingTarget -> {
+                removeTags(plan.removeTags)
+                val targetFragment = fragmentManager.findFragmentByTag(plan.targetTag) as? SceneFragment
+                if (targetFragment != null && plan.attachTarget && targetFragment.isDetached) {
+                    targetFragment.clearTransitions()
+                    transaction.attach(targetFragment)
+                }
+                mSceneTagList.clear()
+                mSceneTagList.addAll(plan.nextStackTags)
+            }
+
+            is FixedRootPlan.ReplaceAboveRoot -> {
+                if (plan.detachRoot) {
+                    val rootFragment = fragmentManager.findFragmentByTag(plan.rootTag)
+                    if (rootFragment != null && !rootFragment.isDetached) {
+                        rootFragment.clearTransitions()
+                        transaction.detach(rootFragment)
+                    }
+                }
+                removeTags(plan.removeTags)
+                val newTarget = newSceneInstance(target.clazz).apply {
+                    arguments = target.args
+                    clearTransitions()
+                }
+                mSceneTagList.clear()
+                mSceneTagList.addAll(plan.nextStackTags)
+                mDelaySceneTagList.add(plan.newTargetTag)
+                mIdGenerator.set(plan.nextId)
+                transaction.add(containerViewId, newTarget, plan.newTargetTag)
+            }
+
+            is FixedRootPlan.RebuildRoot -> {
+                removeTags(plan.removeTags)
+                val newRoot = newSceneInstance(root.clazz).apply {
+                    arguments = root.args
+                    clearTransitions()
+                }
+                transaction.add(containerViewId, newRoot, plan.newRootTag)
+                mDelaySceneTagList.add(plan.newRootTag)
+                if (plan.newTargetTag != null) {
+                    transaction.detach(newRoot)
+                    val newTarget = newSceneInstance(target.clazz).apply {
+                        arguments = target.args
+                        clearTransitions()
+                    }
+                    transaction.add(containerViewId, newTarget, plan.newTargetTag)
+                    mDelaySceneTagList.add(plan.newTargetTag)
+                }
+                mSceneTagList.clear()
+                mSceneTagList.addAll(plan.nextStackTags)
+                mIdGenerator.set(plan.nextId)
+            }
+        }
+
+        transaction.commitAllowingStateLoss()
+        onTransactScene()
+        if (rootToReset != null && root.args != null) {
+            rootToReset.onNewArguments(root.args!!)
+        }
+    }
+
+    fun startScene(announcer: Announcer, horizontal: Boolean = false) {
         finishPreview()
         val clazz = announcer.clazz
         val args = announcer.args
@@ -201,7 +352,7 @@ abstract class StageActivity : EhActivity() {
         val launchMode = getSceneLaunchMode(clazz)
 
         // Check LAUNCH_MODE_SINGLE_TASK
-        if (matches != null || launchMode == SceneFragment.LAUNCH_MODE_SINGLE_TASK) {
+        if (launchMode == SceneFragment.LAUNCH_MODE_SINGLE_TASK) {
             var i = 0
             val n = mSceneTagList.size
             while (i < n) {
@@ -212,7 +363,7 @@ abstract class StageActivity : EhActivity() {
                     i++
                     continue
                 }
-                if (fragment is SceneFragment && clazz.isInstance(fragment) && (matches == null || matches(fragment))) { // Get it
+                if (fragment is SceneFragment && clazz.isInstance(fragment)) { // Get it
                     val transaction = fragmentManager.beginTransaction()
 
                     // Use default animation
@@ -255,7 +406,7 @@ abstract class StageActivity : EhActivity() {
                     onTransactScene()
 
                     // New arguments
-                    if (matches == null && args != null) {
+                    if (args != null) {
                         // TODO Call onNewArguments when view created ?
                         fragment.onNewArguments(args)
                     }
@@ -277,7 +428,7 @@ abstract class StageActivity : EhActivity() {
             }
         }
 
-        if (matches == null && clazz.isInstance(currentScene) && launchMode == SceneFragment.LAUNCH_MODE_SINGLE_TOP) {
+        if (clazz.isInstance(currentScene) && launchMode == SceneFragment.LAUNCH_MODE_SINGLE_TOP) {
             if (args != null) {
                 currentScene!!.onNewArguments(args)
             }
@@ -424,7 +575,7 @@ abstract class StageActivity : EhActivity() {
         fragmentManager.beginTransaction().attach(fragment).commitAllowingStateLoss()
     }
 
-    private val topScene: SceneFragment?
+    protected val topScene: SceneFragment?
         get() = mSceneTagList.lastOrNull()?.let(::findSceneByTag)
             ?: supportFragmentManager.fragments.lastOrNull {
                 it is SceneFragment && !it.isDetached && it.isAdded && !it.isBackPreview
