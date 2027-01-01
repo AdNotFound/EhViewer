@@ -20,39 +20,22 @@ import androidx.annotation.Nullable;
 
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
-import org.jsoup.select.Elements;
+import org.jsoup.select.Collector;
+import org.jsoup.select.Evaluator;
 
 public final class JsoupUtils {
     @Nullable
     public static Element getElementByClass(Document doc, String className) {
-        Elements elements = doc.getElementsByClass(className);
-        if (!elements.isEmpty()) {
-            //noinspection SequencedCollectionMethodCanBeUsed
-            return elements.get(0);
-        } else {
-            return null;
-        }
+        return Collector.findFirst(new Evaluator.Class(className), doc);
     }
 
     @Nullable
     public static Element getElementByClass(Element element, String className) {
-        Elements elements = element.getElementsByClass(className);
-        if (!elements.isEmpty()) {
-            //noinspection SequencedCollectionMethodCanBeUsed
-            return elements.get(0);
-        } else {
-            return null;
-        }
+        return Collector.findFirst(new Evaluator.Class(className), element);
     }
 
     @Nullable
     public static Element getElementByTag(Element element, String tagName) {
-        Elements elements = element.getElementsByTag(tagName);
-        if (!elements.isEmpty()) {
-            //noinspection SequencedCollectionMethodCanBeUsed
-            return elements.get(0);
-        } else {
-            return null;
-        }
+        return Collector.findFirst(new Evaluator.Tag(tagName), element);
     }
 }
