@@ -630,7 +630,8 @@ class SearchBar @JvmOverloads constructor(
         mHelper?.onSearchEditTextClick()
     }
 
-    override fun shouldInterceptSearchBack(): Boolean = mState == STATE_SEARCH_LIST && mListContainer.isVisible
+    override fun shouldInterceptSearchBack(): Boolean =
+        mState == STATE_SEARCH_LIST && mListContainer.isVisible && (mHelper?.canHandleSearchBack() == true)
 
     override fun onSearchBack() {
         finishBackPreviewOnCommit()
@@ -676,6 +677,7 @@ class SearchBar @JvmOverloads constructor(
         fun onSearchEditTextClick()
         fun onApplySearch(query: String)
         fun onSearchEditTextBackPressed()
+        fun canHandleSearchBack(): Boolean = true
         fun onReceiveContent(uri: Uri?)
     }
 

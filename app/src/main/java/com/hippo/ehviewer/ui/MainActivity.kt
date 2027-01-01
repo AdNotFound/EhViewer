@@ -658,7 +658,7 @@ class MainActivity :
         showTip(getString(id), length)
     }
 
-    private val isDrawerOpen
+    internal val isDrawerOpen
         get() = mDrawerLayout?.run { isDrawerVisible(GravityCompat.START) || isDrawerVisible(GravityCompat.END) } == true
 
     /**

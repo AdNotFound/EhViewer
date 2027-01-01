@@ -1486,6 +1486,11 @@ class GalleryListScene :
         navigateBack()
     }
 
+    override fun canHandleSearchBack(): Boolean =
+        mainActivity?.isDrawerOpen != true &&
+            mFabLayout?.isExpanded != true &&
+            (mState == STATE_SIMPLE_SEARCH || mState == STATE_SEARCH_SHOW_LIST)
+
     override fun onReceiveContent(uri: Uri?) {
         if (null == mSearchLayout || null == uri) {
             return
