@@ -224,7 +224,7 @@ object GalleryDetailParser {
                     }
                 }
             }
-            if (gd.favoriteSlot == -2 && LocalFavoritesStore.contains(gd.gid)) {
+            if (gd.favoriteSlot == -2 && LocalFavoritesStore.containsWithDbFallback(gd.gid)) {
                 gd.favoriteSlot = -1
             }
         } catch (e: Throwable) {

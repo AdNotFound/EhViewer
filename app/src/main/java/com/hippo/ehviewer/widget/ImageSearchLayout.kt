@@ -34,6 +34,7 @@ import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.unifile.UniFile
 import com.hippo.unifile.sha1
 import com.hippo.yorozuya.ViewUtils
+import java.io.File
 
 class ImageSearchLayout @JvmOverloads constructor(
     context: Context,
@@ -105,7 +106,7 @@ class ImageSearchLayout @JvmOverloads constructor(
         val ss = state as SavedState
         super.onRestoreInstanceState(ss.superState)
         ss.imagePath?.takeIf { it.isNotEmpty() && it != "null" }?.let {
-            setImageUri(it.toUri())
+            setImageUri(if (it.startsWith("/")) File(it).toUri() else it.toUri())
         }
     }
 

@@ -207,7 +207,7 @@ object GalleryListParser {
             gi.favoriteSlot = parseFavoriteSlot(posted.attr("style"))
         }
         if (gi.favoriteSlot < 0) {
-            gi.favoriteSlot = if (LocalFavoritesStore.contains(gi.gid)) -1 else -2
+            gi.favoriteSlot = if (LocalFavoritesStore.containsWithDbFallback(gi.gid)) -1 else -2
         }
 
         // Rating

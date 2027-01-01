@@ -146,8 +146,12 @@ Java_com_hippo_ehviewer_jni_ImageKt_nativeTexImage(JNIEnv *env, jclass clazz, jo
     if (AndroidBitmap_getInfo(env, bitmap, &info) < 0)
         return;
     if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 &&
-        info.format != ANDROID_BITMAP_FORMAT_RGBA_F16)
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_F16) {
+        __android_log_print(ANDROID_LOG_WARN, TAG,
+                            "nativeTexImage: unsupported bitmap format %d, tile not uploaded",
+                            info.format);
         return;
+    }
     void *pixels = NULL;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0 || !pixels)
         return;

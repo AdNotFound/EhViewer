@@ -778,9 +778,14 @@ class ContentLayout @JvmOverloads constructor(
                         onRemoveData(toRemove)
                         toRemove.clear()
                         val pageData = removeDuplicateData(
-                            data,
-                            oldIndexStart - CHECK_DUPLICATE_RANGE,
+                            removeDuplicateData(
+                                data,
+                                oldIndexStart - CHECK_DUPLICATE_RANGE,
+                                oldIndexStart,
+                            ),
+                            oldIndexStart,
                             oldIndexStart + CHECK_DUPLICATE_RANGE,
+                            fromEnd = true,
                         )
                         val newIndexEnd = oldIndexStart + pageData.size
                         mData.addAll(oldIndexStart, pageData)

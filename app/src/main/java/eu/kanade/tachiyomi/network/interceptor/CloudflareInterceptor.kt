@@ -325,10 +325,17 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
     }
 
     private suspend fun withManualVerification(call: Call, verify: suspend () -> Boolean): Boolean {
-        while (!manualCheck.compareAndSet(expect = false, update = true)) {
-            if (call.isCanceled()) return false
-            delay(100)
+        // Bound only the queue wait; the holder may legitimately take
+        // minutes solving the challenge, but a stuck holder must not
+        // block every later request forever.
+        val acquired = withTimeoutOrNull(MANUAL_VERIFICATION_QUEUE_TIMEOUT_MS) {
+            while (!manualCheck.compareAndSet(expect = false, update = true)) {
+                if (call.isCanceled()) return@withTimeoutOrNull false
+                delay(100)
+            }
+            true
         }
+        if (acquired != true) return false
         if (call.isCanceled()) {
             manualCheck.value = false
             return false
@@ -482,6 +489,7 @@ private val ERROR_CODES = listOf(403, 503)
 private val SERVER_CHECK = setOf("cloudflare-nginx", "cloudflare")
 private const val CHALLENGE_BODY_PEEK_BYTES = 128 * 1024L
 private const val SILENT_VERIFICATION_TIMEOUT_MS = 15_000L
+private const val MANUAL_VERIFICATION_QUEUE_TIMEOUT_MS = 180_000L
 private const val NO_CHALLENGE_DELAY_MS = 500L
 private const val CANCEL_POLL_INTERVAL_MS = 500L
 
