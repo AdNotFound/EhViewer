@@ -22,19 +22,9 @@ import android.text.Spanned
 import com.hippo.text.URLImageGetter
 import com.hippo.widget.ObservedTextView
 
-@Suppress("DEPRECATION")
-fun loadHtml(source: String): Spanned = if (isAtLeastN) {
-    Html.fromHtml(source, Html.FROM_HTML_MODE_LEGACY)
-} else {
-    Html.fromHtml(source)
-}
+fun loadHtml(source: String): Spanned = Html.fromHtml(source, Html.FROM_HTML_MODE_LEGACY)
 
-@Suppress("DEPRECATION")
 fun loadHtml(source: String?, textView: ObservedTextView): Spanned {
     textView.clearOnWindowAttachListeners()
-    return if (isAtLeastN) {
-        Html.fromHtml(source, Html.FROM_HTML_MODE_LEGACY, URLImageGetter(textView), null)
-    } else {
-        Html.fromHtml(source, URLImageGetter(textView), null)
-    }
+    return Html.fromHtml(source, Html.FROM_HTML_MODE_LEGACY, URLImageGetter(textView), null)
 }

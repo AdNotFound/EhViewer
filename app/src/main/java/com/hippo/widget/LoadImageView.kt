@@ -19,7 +19,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.DrawableRes
@@ -333,7 +332,7 @@ open class LoadImageView @JvmOverloads constructor(
     fun extractDisplayedBitmap(): Bitmap? {
         if (mIsAdBlocked) return null
         val raw = (drawable as? BitmapDrawable)?.bitmap?.takeUnless { it.isRecycled } ?: return null
-        val src = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && raw.config == Bitmap.Config.HARDWARE) {
+        val src = if (raw.config == Bitmap.Config.HARDWARE) {
             raw.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         } else {
             raw
