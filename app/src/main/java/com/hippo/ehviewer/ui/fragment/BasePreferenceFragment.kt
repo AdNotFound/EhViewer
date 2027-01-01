@@ -93,7 +93,6 @@ open class BasePreferenceFragment :
         } else {
             val containerId = if (activity.isTwoPaneLayout) R.id.fragment_detail else R.id.fragment
             val existing = fragmentManager.fragments.lastOrNull { it.id == containerId && it.isAdded && !it.isHidden }
-                ?: takeIf { id == containerId && isAdded && !isHidden }
             if (existing != null) {
                 transaction.hide(existing).setMaxLifecycle(existing, Lifecycle.State.STARTED)
             }

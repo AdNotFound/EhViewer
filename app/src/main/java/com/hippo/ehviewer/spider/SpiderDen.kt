@@ -17,13 +17,10 @@ package com.hippo.ehviewer.spider
 
 import com.hippo.ehviewer.EhApplication.Companion.nonCacheOkHttpClient
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.client.EhImageResponsePolicy
 import com.hippo.ehviewer.client.EhRequestBuilder
 import com.hippo.ehviewer.client.EhUtils.getSuitableTitle
 import com.hippo.ehviewer.client.data.GalleryInfo
-import com.hippo.ehviewer.client.exception.EhException
-import com.hippo.ehviewer.client.exception.InsufficientFundsException
-import com.hippo.ehviewer.client.exception.NotLoggedInException
-import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.getImageKey
 import com.hippo.ehviewer.coil.edit
 import com.hippo.ehviewer.coil.read
@@ -50,8 +47,6 @@ import com.hippo.ehviewer.EhApplication.Companion.imageCache as sCache
 
 class SpiderDen(private val mGalleryInfo: GalleryInfo) {
     private val fileHashRegex = Regex("/h/([0-9a-f]{40})")
-    private val url509Regex = Regex("/509s?\\.gif(?:[?#]|$)")
-    private val urlKokomadeRegex = Regex("/img/kokomade\\.jpg(?:[?#]|$)")
     private val mGid = mGalleryInfo.gid
     private val downloadDirIndex = DownloadDirIndex(mGalleryInfo.gid)
 
@@ -224,12 +219,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
 
     private suspend fun saveFromHttpResponse(index: Int, response: Response, notifyProgress: (Long, Long, Int) -> Unit): Boolean {
         val url = response.request.url.toString()
-        if (url509Regex in url) {
-            throw QuotaExceededException()
-        }
-        if (urlKokomadeRegex in url || url.contains("bounce_login")) {
-            throw NotLoggedInException()
-        }
+        EhImageResponsePolicy.classifyUrlError(url)?.let { throw it }
         val contentType = response.body.contentType()
         if (contentType != null && contentType.type.equals("text", ignoreCase = true)) {
             val snippet = try {
@@ -237,17 +227,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             } catch (_: IOException) {
                 ""
             }
-            if (snippet.contains("temporarily banned", ignoreCase = true)) {
-                throw EhException(snippet.trim().ifEmpty { "Your IP address has been temporarily banned" })
-            }
-            if (snippet.contains("image viewing limits", ignoreCase = true) ||
-                snippet.contains("reached the image limit", ignoreCase = true)
-            ) {
-                throw QuotaExceededException()
-            }
-            if (snippet.contains("requires GP", ignoreCase = true)) {
-                throw InsufficientFundsException()
-            }
+            EhImageResponsePolicy.classifyTextError(snippet)?.let { throw it }
             throw IOException("Unexpected text response: ${contentType.type}/${contentType.subtype}")
         }
         val extension = contentType?.subtype ?: "jpg"

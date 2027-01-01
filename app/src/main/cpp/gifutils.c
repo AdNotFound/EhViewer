@@ -48,7 +48,7 @@ static inline bool isGif(void *addr) {
 }
 
 static void doRewrite(byte *addr, size_t size) {
-    if (addr == NULL || size < 9 || !isGif(addr)) return;
+    if (size < 9 || !isGif(addr)) return;
     for (size_t i = 0; i < size - 8; i++) {
         // TODO: Optimize this hex find with SIMD?
         if (addr[i] == FRAME_DELAY_START_MARKER[3] && addr[i + 1] == FRAME_DELAY_START_MARKER[2] &&

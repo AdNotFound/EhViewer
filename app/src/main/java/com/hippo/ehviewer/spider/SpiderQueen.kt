@@ -30,6 +30,7 @@ import com.hippo.ehviewer.adblock.AdPageAction
 import com.hippo.ehviewer.adblock.AdPageMarkUndo
 import com.hippo.ehviewer.adblock.GalleryAdPageState
 import com.hippo.ehviewer.client.EhEngine
+import com.hippo.ehviewer.client.EhImageResponsePolicy
 import com.hippo.ehviewer.client.EhRequestBuilder
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.EhUtils.isMPVAvailable
@@ -1036,7 +1037,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 }
                 return EhEngine.getGalleryPage(pageUrl, mSpiderInfo.gid, mSpiderInfo.token)
                     .let { result ->
-                        check509(result.imageUrl)
+                        EhImageResponsePolicy.classifyUrlError(result.imageUrl)?.let { throw it }
                         skipHathKey = result.skipHathKey
                         baseOriginImageUrl = result.originImageUrl
                         showKey = result.showKey
@@ -1082,7 +1083,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                                     previousPToken,
                                 )
                             }.onSuccess {
-                                check509(it.imageUrl)
+                                EhImageResponsePolicy.classifyUrlError(it.imageUrl)?.let { err -> throw err }
                                 imageUrl = it.imageUrl
                                 skipHathKey = it.skipHathKey
                                 baseOriginImageUrl = it.originImageUrl
@@ -1419,7 +1420,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         private val DECODE_ERROR get() = GetText.getString(R.string.error_decoding_failed)
         private const val MAX_RETAINED_BLOCKED_IMAGES = 4
         private val AD_DETECTED_ERROR get() = GetText.getString(R.string.error_ad_detected)
-        private val URL_509_PATTERN = Regex("\\.org/.+/509s?\\.gif")
         private const val FORCE_RETRY = PageFetcherScheduler.FORCE_RETRY
         private const val FIRST_BYTE_TIMEOUT_NANOS = 10_000_000_000L
         private const val SAME_URL_RETRY_DELAY_MS = 300L
@@ -1439,10 +1439,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 }
             }
             queens.forEach { it.clearAdBlocksInternal() }
-        }
-
-        private fun check509(url: String) {
-            if (URL_509_PATTERN in url) throw QuotaExceededException()
         }
 
         fun obtainSpiderQueen(galleryInfo: GalleryInfo, @Mode mode: Int): SpiderQueen {

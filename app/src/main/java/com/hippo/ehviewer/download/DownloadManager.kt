@@ -1144,12 +1144,12 @@ object DownloadManager : OnSpiderListener {
 
         override fun run() {
             try {
-                if (mCurrentTask?.gid != mGid) {
+                val info = mCurrentTask ?: return
+                if (info.gid != mGid) {
                     return
                 }
                 when (mType) {
                     TYPE_ON_GET_PAGES -> {
-                        val info = mCurrentTask ?: return
                         info.total = mPages
                         val list: List<DownloadInfo>? = getInfoListForLabel(info.label)
                         if (list != null) {
@@ -1174,7 +1174,6 @@ object DownloadManager : OnSpiderListener {
 
                     TYPE_ON_PAGE_SUCCESS -> {
                         mSpeedReminder.onDone(mIndex)
-                        val info = mCurrentTask ?: return
                         info.finished = mFinished
                         info.downloaded = mDownloaded
                         info.total = mTotal
@@ -1191,7 +1190,6 @@ object DownloadManager : OnSpiderListener {
 
                     TYPE_ON_PAGE_FAILURE -> {
                         mSpeedReminder.onDone(mIndex)
-                        val info = mCurrentTask ?: return
                         info.finished = mFinished
                         info.downloaded = mDownloaded
                         info.total = mTotal
@@ -1206,7 +1204,6 @@ object DownloadManager : OnSpiderListener {
                     TYPE_ON_FINISH -> {
                         mSpeedReminder.onFinish()
                         // Download done
-                        val info = mCurrentTask
                         mCurrentTask = null
                         val spider = mCurrentSpider
                         mCurrentSpider = null
@@ -1216,7 +1213,7 @@ object DownloadManager : OnSpiderListener {
                             SpiderQueen.releaseSpiderQueen(spider, SpiderQueen.MODE_DOWNLOAD)
                         }
                         // Check null
-                        if (info == null || spider == null) {
+                        if (spider == null) {
                             Log.e(TAG, "Current stuff is null, but it should not be")
                         } else {
                             // Stop speed count
