@@ -32,7 +32,10 @@ import java.lang.ref.WeakReference
 import java.net.URLDecoder
 import java.util.Locale
 
-class SniBypassInterface(webView: WebView) {
+class SniBypassInterface(
+    webView: WebView,
+    private val userAgent: String = Settings.userAgent,
+) {
     private val webViewRef = WeakReference(webView)
 
     companion object {
@@ -68,7 +71,7 @@ class SniBypassInterface(webView: WebView) {
 
                 val request = Request.Builder()
                     .url(httpUrl)
-                    .header("User-Agent", Settings.userAgent)
+                    .header("User-Agent", userAgent)
                     .header("Referer", url)
                     .apply {
                         if (!cookieHeader.isNullOrEmpty()) {

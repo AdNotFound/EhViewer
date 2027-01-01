@@ -236,7 +236,7 @@ object Settings {
     private const val DEFAULT_APP_LANGUAGE = "system"
 
     private const val KEY_USER_AGENT = "user_agent"
-    val DEFAULT_USER_AGENT: String get() = UAPresets.WEBVIEW_ANDROID
+    val DEFAULT_USER_AGENT: String get() = UAPresets.CHROME_PC
     private const val KEY_PROXY_TYPE = "proxy_type"
     private const val DEFAULT_PROXY_TYPE = EhProxySelector.TYPE_SYSTEM
     private const val KEY_PROXY_IP = "proxy_ip"
@@ -1024,7 +1024,10 @@ object Settings {
         get() = getString(KEY_APP_LANGUAGE, DEFAULT_APP_LANGUAGE)
 
     val userAgent: String
-        get() = getString(KEY_USER_AGENT, DEFAULT_USER_AGENT) ?: DEFAULT_USER_AGENT
+        get() = UAPresets.resolve(getString(KEY_USER_AGENT, null))
+
+    val userAgentPresetIndex: Int
+        get() = UAPresets.presetKeys.indexOf(UAPresets.presetKeyOf(getString(KEY_USER_AGENT, null)))
 
     fun putUserAgent(value: String?) {
         putString(KEY_USER_AGENT, value)
