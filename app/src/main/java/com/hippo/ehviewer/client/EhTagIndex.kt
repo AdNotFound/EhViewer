@@ -32,7 +32,9 @@ class EhTagIndex private constructor(
     private val namespaceLabels: Map<String, String>,
     private val buckets: Map<String, List<TagEntry>>,
     private val allEntries: List<TagEntry>,
+    private val prefixRanges: Map<String, IntRange>,
 ) {
+    private val charIndex = CharBitIndex(allEntries)
     private data class TagEntry(
         val prefix: String,
         val tag: String,
@@ -86,7 +88,7 @@ class EhTagIndex private constructor(
                 return if (rawTagQuery.isEmpty()) {
                     suggestNamespaceBrowse(bucket, translate, limit)
                 } else {
-                    suggestScored(bucket, rawTagQuery, translate, limit, contiguousOnly)
+                    suggestScored(resolvedPrefix, rawTagQuery, translate, limit, contiguousOnly)
                 }
             }
         }
@@ -100,7 +102,7 @@ class EhTagIndex private constructor(
         }
         val remaining = limit - results.size
         if (remaining > 0) {
-            results.addAll(suggestScored(allEntries, cleanQuery, translate, remaining, contiguousOnly))
+            results.addAll(suggestScored(null, cleanQuery, translate, remaining, contiguousOnly))
         }
         return results
     }
@@ -145,7 +147,7 @@ class EhTagIndex private constructor(
     }
 
     private fun suggestScored(
-        entries: List<TagEntry>,
+        prefix: String?,
         query: String,
         translate: Boolean,
         limit: Int,
@@ -160,15 +162,29 @@ class EhTagIndex private constructor(
         val termNorms = if (multiTerm) terms.map(::normalize).filter { it.isNotEmpty() } else emptyList()
 
         val heap = PriorityQueue<ScoredEntry>(limit + 1)
-        for (entry in entries) {
+        fun consider(entry: TagEntry) {
             val matchScore = when {
                 contiguousOnly -> scoreContiguous(entry, qLower, qNorm, translate)
                 multiTerm -> scoreMultiTerm(entry, terms, termNorms, qNorm, translate)
                 else -> scoreSingleTerm(entry, qLower, qNorm, translate)
             }
-            if (matchScore <= 0) continue
+            if (matchScore <= 0) return
             val totalScore = matchScore + entry.namespaceWeight + entry.curatedBoost - entry.tag.length * 4
             offerTopK(heap, ScoredEntry(entry, totalScore), limit)
+        }
+        // Every scoring path implies the entry contains all query characters in
+        // its normalized tag, translation, or aliases, so the bitset only
+        // prunes entries that would score 0. Scoring itself is unchanged.
+        // Small namespaces keep the original bucket scan; larger ones AND
+        // only the words covering their contiguous range in allEntries.
+        val bucket = prefix?.let { buckets[it].orEmpty() }
+        if (bucket != null && bucket.size <= SMALL_BUCKET_LIMIT) {
+            bucket.forEach(::consider)
+        } else {
+            val range = prefix?.let { prefixRanges[it] }
+            if (prefix == null || range != null) {
+                charIndex.forEachCandidate(qNorm, range) { consider(allEntries[it]) }
+            }
         }
         return drainTopK(heap, translate)
     }
@@ -289,6 +305,67 @@ class EhTagIndex private constructor(
         }
     }
 
+    // One bit per entry, grouped by the low byte of each character in the
+    // normalized tag, translation, and aliases. Low-byte collisions only add
+    // candidates; scoring still checks the complete fields. Adapted from the
+    // upstream search-suggestion refactor.
+    private class CharBitIndex(entries: List<TagEntry>) {
+        private val blocks = (entries.size + 63) / 64
+        private val index = LongArray(256 * blocks)
+
+        init {
+            entries.forEachIndexed { i, entry ->
+                indexKey(i, entry.normalizedTag)
+                indexKey(i, entry.normalizedTranslation)
+                entry.aliases.forEach { indexKey(i, it) }
+            }
+        }
+
+        private fun indexKey(i: Int, key: String) {
+            for (char in key) {
+                val offset = (char.code and 255) * blocks + i / 64
+                index[offset] = index[offset] or (1L shl (i % 64))
+            }
+        }
+
+        inline fun forEachCandidate(key: String, range: IntRange?, action: (Int) -> Unit) {
+            if (blocks == 0 || range?.isEmpty() == true) return
+            // AND every distinct low byte: discriminating characters late in
+            // a long query prune most, and a zero word breaks out early.
+            val buckets = IntArray(minOf(key.length, 256))
+            var bucketCount = 0
+            val seen = BooleanArray(256)
+            for (char in key) {
+                val bucket = char.code and 255
+                if (!seen[bucket]) {
+                    seen[bucket] = true
+                    buckets[bucketCount++] = bucket
+                    if (bucketCount == 256) break
+                }
+            }
+            if (bucketCount == 0) return
+            val firstBlock = (range?.first ?: 0) / 64
+            val lastBlock = (range?.last ?: (blocks * 64 - 1)) / 64
+            for (block in firstBlock..lastBlock) {
+                var bits = -1L
+                if (range != null) {
+                    if (block == firstBlock) bits = bits and (-1L shl (range.first % 64))
+                    if (block == lastBlock && range.last % 64 != 63) {
+                        bits = bits and ((1L shl (range.last % 64 + 1)) - 1)
+                    }
+                }
+                for (j in 0 until bucketCount) {
+                    bits = bits and index[buckets[j] * blocks + block]
+                    if (bits == 0L) break
+                }
+                while (bits != 0L) {
+                    action(block * 64 + bits.countTrailingZeroBits())
+                    bits = bits and (bits - 1)
+                }
+            }
+        }
+    }
+
     data class NamespaceSpec(
         val prefix: String,
         val fullName: String,
@@ -299,12 +376,13 @@ class EhTagIndex private constructor(
         const val NAMESPACE_META_PREFIX = "n"
         private const val DEFAULT_LIMIT = 40
         private const val MAX_NAMESPACE_SUGGESTIONS = 3
+        private const val SMALL_BUCKET_LIMIT = 1024
         private const val SCORE_EXACT = 10_000
         private const val SCORE_PREFIX = 5_000
         private const val SCORE_WORD_BOUNDARY = 3_200
         private const val SCORE_CONTAIN = 1_200
 
-        val EMPTY = EhTagIndex(emptyMap(), emptyMap(), emptyList())
+        val EMPTY = EhTagIndex(emptyMap(), emptyMap(), emptyList(), emptyMap())
 
         val NAMESPACES = listOf(
             NamespaceSpec("f", "female", 60),
@@ -358,11 +436,13 @@ class EhTagIndex private constructor(
 
             val buckets = HashMap<String, MutableList<TagEntry>>()
             val allEntries = ArrayList<TagEntry>(65_536)
+            val prefixRanges = HashMap<String, IntRange>()
 
             for ((prefix, group) in tagGroups) {
                 if (prefix == NAMESPACE_META_PREFIX) continue
                 val weight = PREFIX_TO_NAMESPACE[prefix]?.weight ?: 10
                 val bucket = buckets.getOrPut(prefix) { ArrayList(group.size) }
+                val rangeStart = allEntries.size
                 for ((tag, rawHint) in group) {
                     val translation = rawHint.trim()
                     val lowerTag = tag.lowercase(Locale.ROOT)
@@ -380,8 +460,13 @@ class EhTagIndex private constructor(
                     bucket.add(entry)
                     allEntries.add(entry)
                 }
+                // Entries are appended per prefix, so each namespace occupies
+                // one contiguous range the bitset query can restrict to.
+                if (allEntries.size > rangeStart) {
+                    prefixRanges[prefix] = rangeStart until allEntries.size
+                }
             }
-            return EhTagIndex(nsLabels, buckets, allEntries)
+            return EhTagIndex(nsLabels, buckets, allEntries, prefixRanges)
         }
 
         private fun normalize(text: String): String {
