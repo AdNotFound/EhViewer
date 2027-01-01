@@ -288,11 +288,17 @@ static int archive_get_ctx(archive_ctx **ctxptr, int idx) {
                 victimIdx = i;
             }
         }
-        if (replace) {
+        if (replace && victimCtx) {
             ctx_pool[victimIdx] = ctx;
             pool_idx = victimIdx;
         }
         pthread_mutex_unlock(&ctx_pool_mutex);
+        if (replace && !victimCtx) {
+            // Pool is full and every ctx is in use; fail instead of
+            // overwriting ctx_pool[0] and orphaning a live ctx.
+            archive_release_ctx(ctx);
+            return -1;
+        }
         if (replace) archive_release_ctx(victimCtx);
     }
     ret = archive_skip_to_index(ctx, idx);
@@ -401,15 +407,15 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_extractToByteBuffer(JNIEnv *env, jclass th
                 return NULL;
             }
             ssize_t bytes = archive_read_data(ctx->arc, addr, (size_t) size);
+            if (bytes < 0) {
+                const char *err = archive_error_string(ctx->arc);
+                LOGE("%s%s", "Archive read failed: ", err ? err : "unknown error");
+            }
             archive_release_ctx_in_use(ctx);
             if (bytes == size) {
                 return (*env)->NewDirectByteBuffer(env, addr, size);
-            } else {
-                if (bytes < 0) {
-                    LOGE("%s%s", "Archive read failed: ", archive_error_string(ctx->arc));
-                } else {
-                    LOGE("%s", "No enough data read, WTF?");
-                }
+            } else if (bytes >= 0) {
+                LOGE("%s", "No enough data read, WTF?");
             }
             release_decode_buffer(addr);
         }

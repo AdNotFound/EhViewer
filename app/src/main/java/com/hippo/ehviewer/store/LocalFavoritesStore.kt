@@ -63,6 +63,18 @@ object LocalFavoritesStore {
         return gidSet.contains(gid)
     }
 
+    // For background parser threads only: before hydration completes
+    // (cold start, import reload) the in-memory set can false-negative,
+    // so fall back to one DB query. UI callers keep using contains()
+    // to stay off the DB on the main thread.
+    fun containsWithDbFallback(gid: Long): Boolean {
+        if (hydrated) {
+            return gidSet.contains(gid)
+        }
+        warmAsync()
+        return EhDB.containLocalFavorites(gid)
+    }
+
     suspend fun query(keyword: String?): LocalFavoritesSnapshot = queue.runSerialized {
         if (keyword.isNullOrEmpty()) {
             val items = EhDB.allLocalFavorites
@@ -133,6 +145,7 @@ object LocalFavoritesStore {
     }
 
     fun invalidateAndReload() {
+        hydrated = false
         warmStarted.set(true)
         queue.enqueue("reload") { reloadFromDb() }
     }

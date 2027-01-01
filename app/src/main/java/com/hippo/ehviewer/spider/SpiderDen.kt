@@ -311,7 +311,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
         if (mode == SpiderQueen.MODE_READ) {
             val key = getImageKey(mGid, index)
             var received = 0L
-            val edited = runCatching {
+            val edited = runSuspendCatching {
                 sCache.edit(key) {
                     metadata.toFile().writeText(extension)
                     received = doSave(UniFile.fromFile(data.toFile())!!, sync = false)
