@@ -18,6 +18,7 @@ plugins {
 
 @Suppress("UnstableApiUsage")
 android {
+    compileSdkMinor = 1
     androidResources {
         localeFilters += listOf(
             "zh",

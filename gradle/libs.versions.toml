@@ -16,7 +16,7 @@ androidx-room = "2.8.5"
 androidx-swiperefreshlayout = "1.2.0"
 #noinspection GradleDependency
 androidx-webkit = "1.15.0"
-coil = "3.5.0"
+coil = "3.7.0"
 drawer = "1.0.3"
 google-android-material = "1.14.0"
 jsoup = "1.24.1"
