@@ -70,10 +70,9 @@ class SetSecurityFragment :
         mPatternView = null
     }
 
-    @Suppress("DEPRECATION")
     override fun onClick(v: View) {
         if (v == mCancel) {
-            requireActivity().onBackPressed()
+            requireActivity().onBackPressedDispatcher.onBackPressed()
         } else if (v == mSet) {
             if (null != mPatternView && null != mFingerprint) {
                 val security = if (mPatternView!!.cellSize <= 1) {
@@ -88,7 +87,7 @@ class SetSecurityFragment :
                         security.isNotEmpty(),
                 )
             }
-            requireActivity().onBackPressed()
+            requireActivity().onBackPressedDispatcher.onBackPressed()
         }
     }
 

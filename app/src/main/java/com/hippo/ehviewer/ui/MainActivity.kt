@@ -252,6 +252,11 @@ class MainActivity :
         mRightDrawer = ViewUtils.`$$`(this, R.id.right_drawer) as DrawerView
         if (mDrawerLayout != null) {
             mDrawerLayout!!.setStatusBarBackgroundColor(0)
+            mDrawerLayout!!.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
+                override fun onDrawerOpened(drawerView: View) = updateBackHandling()
+
+                override fun onDrawerClosed(drawerView: View) = updateBackHandling()
+            })
         }
         if (mNavView != null) {
             val headerLayout = mNavView!!.getHeaderView(0)
@@ -536,7 +541,7 @@ class MainActivity :
 
     @SuppressLint("RtlHardcoded")
     fun createDrawerView(scene: SceneFragment?) {
-        if (scene is BaseScene && mRightDrawer != null && mDrawerLayout != null) {
+        if (scene is BaseScene && !scene.isBackPreview && mRightDrawer != null && mDrawerLayout != null) {
             mRightDrawer!!.removeAllViews()
             val drawerView = scene.createDrawerView(
                 scene.layoutInflater,
@@ -633,8 +638,7 @@ class MainActivity :
     }
 
     private val isDrawerOpen
-        get() = mDrawerLayout?.isDrawerOpen(GravityCompat.START) == true ||
-            mDrawerLayout?.isDrawerOpen(GravityCompat.END) == true
+        get() = mDrawerLayout?.run { isDrawerVisible(GravityCompat.START) || isDrawerVisible(GravityCompat.END) } == true
 
     /**
      * If activity is running, show snack bar, otherwise show toast
@@ -655,14 +659,10 @@ class MainActivity :
         }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (isDrawerOpen) {
-            mDrawerLayout!!.closeDrawers()
-        } else {
-            @Suppress("DEPRECATION")
-            super.onBackPressed()
-        }
+    override fun localBackAction(): (() -> Unit)? = if (isDrawerOpen) {
+        { mDrawerLayout?.closeDrawers() }
+    } else {
+        super.localBackAction()
     }
 
     override fun onNavigationItemSelected(item: MenuItem): Boolean {
@@ -672,40 +672,18 @@ class MainActivity :
         }
         val id = item.itemId
         when (id) {
-            R.id.nav_homepage -> {
-                val args = Bundle()
-                args.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_HOMEPAGE)
-                startSceneFirstly(
-                    Announcer(GalleryListScene::class.java)
-                        .setArgs(args),
-                )
-            }
-
-            R.id.nav_subscription -> {
-                val args = Bundle()
-                args.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_SUBSCRIPTION)
-                startSceneFirstly(
-                    Announcer(GalleryListScene::class.java)
-                        .setArgs(args),
-                )
-            }
-
-            R.id.nav_whats_hot -> {
-                val args = Bundle()
-                args.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_WHATS_HOT)
-                startSceneFirstly(
-                    Announcer(GalleryListScene::class.java)
-                        .setArgs(args),
-                )
-            }
-
-            R.id.nav_toplist -> {
-                val args = Bundle()
-                args.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_TOP_LIST)
-                startSceneFirstly(
-                    Announcer(GalleryListScene::class.java)
-                        .setArgs(args),
-                )
+            R.id.nav_homepage, R.id.nav_subscription, R.id.nav_whats_hot, R.id.nav_toplist -> {
+                val action = when (id) {
+                    R.id.nav_homepage -> GalleryListScene.ACTION_HOMEPAGE
+                    R.id.nav_subscription -> GalleryListScene.ACTION_SUBSCRIPTION
+                    R.id.nav_whats_hot -> GalleryListScene.ACTION_WHATS_HOT
+                    else -> GalleryListScene.ACTION_TOP_LIST
+                }
+                val args = Bundle().apply { putString(GalleryListScene.KEY_ACTION, action) }
+                // Different drawer destinations share the same fragment class, not the same stack entry.
+                startScene(Announcer(GalleryListScene::class.java).setArgs(args)) {
+                    it is GalleryListScene && it.getNavCheckedItem() == id
+                }
             }
 
             R.id.nav_favourite -> {

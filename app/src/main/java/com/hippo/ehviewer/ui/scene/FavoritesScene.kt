@@ -143,6 +143,10 @@ class FavoritesScene :
     private var mLastHighlightMyTagsMode = Settings.highlightMyTagsListMode
     private var mFavSortOrder: String? = null
     private var mPrevFavCat: Int? = null
+        set(value) {
+            field = value
+            updateBackHandling()
+        }
     private var mPrevKeyword: String? = null
     private var mClient: EhClient? = null
     private var mFavCatArray: Array<String>? = Settings.favCat
@@ -686,14 +690,11 @@ class FavoritesScene :
         mDrawerRecyclerView = null
     }
 
-    override fun onBackPressed() {
-        if (mRecyclerView != null && mRecyclerView!!.isInCustomChoice) {
-            mRecyclerView!!.outOfCustomChoiceMode()
-        } else if (mFabLayout != null && mFabLayout!!.isExpanded) {
-            mFabLayout!!.toggle()
-        } else if (mSearchMode) {
-            exitSearchMode()
-        } else if (mPrevFavCat != null && mUrlBuilder != null && mHelper != null) {
+    override fun localBackAction(): (() -> Unit)? = when {
+        mRecyclerView?.isInCustomChoice == true -> ({ mRecyclerView?.outOfCustomChoiceMode() })
+        mFabLayout?.isExpanded == true -> ({ mFabLayout?.toggle() })
+        mSearchMode -> ::exitSearchMode
+        mPrevFavCat != null && mUrlBuilder != null && mHelper != null -> ({
             mUrlBuilder!!.favCat = mPrevFavCat!!
             mUrlBuilder!!.keyword = mPrevKeyword
             mPrevFavCat = null
@@ -701,9 +702,8 @@ class FavoritesScene :
             updateSearchBar()
             updateJumpFab()
             mHelper!!.refresh()
-        } else {
-            finish()
-        }
+        })
+        else -> null
     }
 
     override fun onStartDragHandler() {
@@ -849,13 +849,14 @@ class FavoritesScene :
 
     // SearchBar.Helper
     override fun onSearchEditTextBackPressed() {
-        onBackPressed()
+        navigateBack()
     }
 
     // SearchBar.Helper
     override fun onReceiveContent(uri: Uri?) {}
 
     override fun onExpand(expanded: Boolean) {
+        updateBackHandling()
         mFabLayout?.primaryFab?.contentDescription = getString(
             when {
                 mRecyclerView?.isInCustomChoice == true -> R.string.ui_end_selection
@@ -1043,6 +1044,7 @@ class FavoritesScene :
     }
 
     override fun onIntoCustomChoice(view: EasyRecyclerView) {
+        updateBackHandling()
         if (mFabLayout != null) {
             showSelectionFabs()
             mFabLayout!!.setAutoCancel(false)
@@ -1056,6 +1058,7 @@ class FavoritesScene :
     }
 
     override fun onOutOfCustomChoice(view: EasyRecyclerView) {
+        updateBackHandling()
         if (mFabLayout != null) {
             showNormalFabs()
             mFabLayout!!.setAutoCancel(true)
@@ -1085,6 +1088,7 @@ class FavoritesScene :
             return
         }
         mSearchMode = true
+        updateBackHandling()
         mSearchBar!!.setState(SearchBar.STATE_SEARCH_LIST, animation)
         mSearchBarMover!!.returnSearchBarPosition(animation)
         mLeftDrawable!!.setArrow(ANIMATE_TIME)
@@ -1095,6 +1099,7 @@ class FavoritesScene :
             return
         }
         mSearchMode = false
+        updateBackHandling()
         mSearchBar!!.setState(SearchBar.STATE_NORMAL, true)
         mSearchBarMover!!.returnSearchBarPosition()
         mLeftDrawable!!.setMenu(ANIMATE_TIME)

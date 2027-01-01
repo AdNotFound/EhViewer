@@ -155,6 +155,7 @@ import com.hippo.ehviewer.widget.GalleryRatingBar.OnUserRateListener
 import com.hippo.ehviewer.widget.SidebarResizeHandle
 import com.hippo.ehviewer.widget.TagSuggestionAdapter
 import com.hippo.scene.Announcer
+import com.hippo.scene.SceneFragment
 import com.hippo.scene.TransitionHelper
 import com.hippo.util.AppHelper
 import com.hippo.util.ExceptionUtils
@@ -307,6 +308,7 @@ class GalleryDetailScene :
         val container = mRightOverlayContainer ?: return@Runnable
         if (childFragmentManager.findFragmentById(R.id.right_overlay_container) == null) {
             container.visibility = View.GONE
+            updateBackHandling()
         }
     }
 
@@ -894,20 +896,7 @@ class GalleryDetailScene :
 
     private fun finishDetailScene() {
         mRightOverlayContainer?.removeCallbacks(mHideDetailOverlayRunnable)
-        if (mViewTransition != null &&
-            mThumb != null &&
-            mViewTransition!!.shownViewIndex == 0 &&
-            mThumb!!.isShown
-        ) {
-            val location = IntArray(2)
-            mThumb!!.getLocationInWindow(location)
-            if (location[1] + mThumb!!.height > 0) {
-                setTransitionName()
-                finish(ExitTransaction(mThumb!!))
-                return
-            }
-        }
-        finish()
+        finish(backTransition())
     }
 
     private fun showDetailOverlay(fragment: Fragment, tag: String) {
@@ -924,6 +913,7 @@ class GalleryDetailScene :
             )
             .replace(R.id.right_overlay_container, fragment, tag)
             .commitAllowingStateLoss()
+        updateBackHandling()
     }
 
     override fun closeDetailOverlay() {
@@ -942,6 +932,7 @@ class GalleryDetailScene :
         }
         container.removeCallbacks(mHideDetailOverlayRunnable)
         container.postDelayed(mHideDetailOverlayRunnable, DETAIL_OVERLAY_CLOSE_DURATION)
+        updateBackHandling()
     }
 
     override fun onDetailOverlayCommentsUpdated(comments: GalleryCommentList?) {
@@ -1681,7 +1672,7 @@ class GalleryDetailScene :
                 if (isDetailOverlayVisible) {
                     finishDetailScene()
                 } else {
-                    onBackPressed()
+                    navigateBack()
                 }
             }
 
@@ -2520,12 +2511,24 @@ class GalleryDetailScene :
         return false
     }
 
-    override fun onBackPressed() {
-        if (isDetailOverlayVisible) {
-            closeDetailOverlay()
-            return
+    override fun localBackAction(): (() -> Unit)? {
+        if (!isDetailOverlayVisible) return null
+        val overlayScene = childFragmentManager.findFragmentById(R.id.right_overlay_container) as? SceneFragment
+        return overlayScene?.localBackAction() ?: ::closeDetailOverlay
+    }
+
+    override fun backTransition(): TransitionHelper? {
+        val thumb = mThumb
+        if (mViewTransition?.shownViewIndex == 0 && thumb != null && thumb.isShown) {
+            val location = IntArray(2)
+            thumb.getLocationInWindow(location)
+            // Only show transaction when thumb can be seen
+            if (location[1] + thumb.height > 0) {
+                setTransitionName()
+                return ExitTransaction(thumb)
+            }
         }
-        finishDetailScene()
+        return null
     }
 
     override fun onSceneResult(requestCode: Int, resultCode: Int, data: Bundle?) {
@@ -2717,21 +2720,20 @@ class GalleryDetailScene :
     private annotation class State
 
     private class ExitTransaction(
-        private val mThumb: View,
+        private val mThumb: ImageView,
     ) : TransitionHelper {
+        override fun sharedImage(enter: Fragment): ImageView? = when (enter) {
+            is GalleryListScene, is DownloadsScene, is FavoritesScene, is HistoryScene -> mThumb
+            else -> null
+        }
+
         override fun onTransition(
             context: Context,
             transaction: FragmentTransaction,
             exit: Fragment,
             enter: Fragment,
         ): Boolean {
-            if (!mThumb.isAttachedToWindow || (
-                    enter !is GalleryListScene &&
-                        enter !is DownloadsScene &&
-                        enter !is FavoritesScene &&
-                        enter !is HistoryScene
-                    )
-            ) {
+            if (!mThumb.isAttachedToWindow || sharedImage(enter) == null) {
                 return false
             }
             val transitionName = ViewCompat.getTransitionName(mThumb) ?: return false

@@ -549,13 +549,7 @@ class DownloadsScene :
         mLabelAdapter = null
     }
 
-    override fun onBackPressed() {
-        if (mRecyclerView != null && mRecyclerView!!.isInCustomChoice) {
-            mRecyclerView!!.outOfCustomChoiceMode()
-        } else {
-            super.onBackPressed()
-        }
-    }
+    override fun localBackAction(): (() -> Unit)? = mRecyclerView?.takeIf { it.isInCustomChoice }?.let { it::outOfCustomChoiceMode }
 
     override fun onStartDragHandler() {
         // Lock right drawer
@@ -1210,6 +1204,7 @@ class DownloadsScene :
 
     private inner class DownloadChoiceListener : CustomChoiceListener {
         override fun onIntoCustomChoice(view: EasyRecyclerView) {
+            updateBackHandling()
             if (mFabLayout != null) {
                 mFabLayout!!.isExpanded = true
             }
@@ -1219,6 +1214,7 @@ class DownloadsScene :
         }
 
         override fun onOutOfCustomChoice(view: EasyRecyclerView) {
+            updateBackHandling()
             if (mFabLayout != null) {
                 mFabLayout!!.isExpanded = false
             }

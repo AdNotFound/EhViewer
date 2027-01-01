@@ -45,13 +45,7 @@ class WebViewSignInScene : SolidScene() {
 
     override fun needShowLeftDrawer(): Boolean = false
 
-    override fun onBackPressed() {
-        if (mWebView?.canGoBack() == true) {
-            mWebView?.goBack()
-        } else {
-            finish()
-        }
-    }
+    override fun localBackAction(): (() -> Unit)? = mWebView?.takeIf { it.canGoBack() }?.let { { it.goBack() } }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -116,7 +110,13 @@ class WebViewSignInScene : SolidScene() {
             request: WebResourceRequest,
         ): WebResourceResponse? = EhWebViewClientHelper.shouldInterceptRequest(view, request)
 
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            updateBackHandling()
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
+            updateBackHandling()
             EhWebViewClientHelper.injectJavascript(view)
             val httpUrl = url.toHttpUrlOrNull() ?: return
             val cookieString = CookieManager.getInstance().getCookie(EhUrl.HOST_E)

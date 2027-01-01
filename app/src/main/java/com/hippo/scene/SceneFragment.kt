@@ -72,8 +72,21 @@ open class SceneFragment : Fragment() {
             }
         }
 
-    open fun onBackPressed() {
-        finish()
+    internal var isBackPreview = false
+
+    // Resolve without changing state: a cancelled gesture must not execute the action.
+    open fun localBackAction(): (() -> Unit)? = null
+
+    open fun backTransition(): TransitionHelper? = null
+
+    open fun onPreviewCommitted() {}
+
+    protected fun navigateBack() {
+        requireActivity().onBackPressedDispatcher.onBackPressed()
+    }
+
+    protected fun updateBackHandling() {
+        (activity as? StageActivity)?.updateBackHandling()
     }
 
     open fun onProvideAssistContent(outContent: AssistContent) {}

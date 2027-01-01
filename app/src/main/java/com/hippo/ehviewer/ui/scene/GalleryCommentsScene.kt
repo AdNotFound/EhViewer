@@ -121,6 +121,10 @@ class GalleryCommentsScene :
     private var mPencilDrawable: Drawable? = null
     private var mCommentId: Long = 0
     private var mInAnimation = false
+        set(value) {
+            field = value
+            updateBackHandling()
+        }
     private var mRevealAnimator: Animator? = null
     private var mShowAllComments = false
     private var mRefreshingComments = false
@@ -412,7 +416,12 @@ class GalleryCommentsScene :
     }
 
     override fun onNavigationClick() {
-        onBackPressed()
+        val overlayHost = parentFragment as? GalleryDetailOverlayHost
+        if (overlayHost != null) {
+            localBackAction()?.invoke() ?: overlayHost.closeDetailOverlay()
+        } else {
+            navigateBack()
+        }
     }
 
     private fun dispatchCommentListResult(result: GalleryCommentList?) {
@@ -826,15 +835,10 @@ class GalleryCommentsScene :
         }
     }
 
-    override fun onBackPressed() {
-        if (mInAnimation) {
-            return
-        }
-        if (null != mEditPanel && mEditPanel!!.isVisible) {
-            hideEditPanel()
-        } else {
-            (parentFragment as? GalleryDetailOverlayHost)?.closeDetailOverlay() ?: finish()
-        }
+    override fun localBackAction(): (() -> Unit)? = when {
+        mInAnimation -> ({})
+        mEditPanel?.isVisible == true -> ::hideEditPanel
+        else -> null
     }
 
     @SuppressLint("NotifyDataSetChanged")

@@ -65,6 +65,7 @@ abstract class BaseScene : SceneFragment() {
     }
 
     fun setDrawerLockMode(lockMode: Int, edgeGravity: Int) {
+        if (isBackPreview) return
         val activity = activity
         if (activity is MainActivity) {
             activity.setDrawerLockMode(lockMode, edgeGravity)
@@ -114,6 +115,7 @@ abstract class BaseScene : SceneFragment() {
      * @param resId 0 for clear
      */
     fun setNavCheckedItem(@IdRes resId: Int) {
+        if (isBackPreview) return
         val activity = activity
         if (activity is MainActivity) {
             activity.setNavCheckedItem(resId)
@@ -160,6 +162,8 @@ abstract class BaseScene : SceneFragment() {
 
     @Suppress("DEPRECATION")
     fun setLightStatusBar(set: Boolean) {
+        needWhiteStatusBar = set
+        if (isBackPreview) return
         val activity = requireActivity()
         val decorView = activity.window.decorView
         val isLight = set && (activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_YES) <= 0
@@ -174,7 +178,6 @@ abstract class BaseScene : SceneFragment() {
                 flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
             }
         }
-        needWhiteStatusBar = set
     }
 
     open fun onDestroyDrawerView() {}
@@ -182,6 +185,7 @@ abstract class BaseScene : SceneFragment() {
     @SuppressLint("RtlHardcoded")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (isBackPreview) return
         if (sharedElementEnterTransition != null) {
             postponeEnterTransition(300L, TimeUnit.MILLISECONDS)
             OneShotPreDrawListener.add(view) {
@@ -189,6 +193,16 @@ abstract class BaseScene : SceneFragment() {
             }
         }
 
+        applySceneUi()
+    }
+
+    override fun onPreviewCommitted() {
+        recreateDrawerView()
+        applySceneUi()
+    }
+
+    @SuppressLint("RtlHardcoded")
+    private fun applySceneUi() {
         // Update left drawer locked state
         if (needShowLeftDrawer()) {
             setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.START)
