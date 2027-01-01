@@ -51,6 +51,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -121,7 +122,7 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
     }
 
     private val mJobMap = hashMapOf<Int, Job>()
-    private val mWorkerMutex by lazy { (0 until size).map { Mutex() } }
+    private val mWorkerMutex = ConcurrentHashMap<Int, Mutex>()
     private val mSemaphore = Semaphore(4)
 
     override fun onRequest(index: Int) {
@@ -130,7 +131,7 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
             val current = mJobMap[index]
             if (current?.isActive != true) {
                 val job = launch {
-                    mWorkerMutex[index].withLock {
+                    mWorkerMutex.computeIfAbsent(index) { Mutex() }.withLock {
                         mSemaphore.withPermit {
                             doRealWork(index)
                         }

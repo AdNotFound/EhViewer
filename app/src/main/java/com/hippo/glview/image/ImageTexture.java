@@ -403,9 +403,8 @@ public class ImageTexture implements Texture, Animatable {
             return true;
         }
 
-        if (mUploadIndex == mTiles.length) return true;
-
         synchronized (mTiles) {
+            if (mUploadIndex == mTiles.length) return true;
             Tile next = mTiles[mUploadIndex++];
 
             // Make sure tile has not already been recycled by the time
@@ -420,8 +419,8 @@ public class ImageTexture implements Texture, Animatable {
                 // been uploaded.
                 if (!hasBeenLoad) next.draw(canvas, 0, 0);
             }
+            return mUploadIndex == mTiles.length;
         }
-        return mUploadIndex == mTiles.length;
     }
 
     @Override
@@ -619,14 +618,15 @@ public class ImageTexture implements Texture, Animatable {
             }
             mSingleAnimTexture.recycle();
         } else {
-            for (Tile mTile : mTiles) {
-                mTile.free();
+            synchronized (mTiles) {
+                for (Tile mTile : mTiles) {
+                    mTile.free();
+                }
             }
         }
 
-        if (!mReleased.get()) {
+        if (mReleased.compareAndSet(false, true)) {
             mImage.release();
-            mReleased.lazySet(true);
         }
     }
 

@@ -183,13 +183,18 @@ object EhCookieStore : CookieJar {
     }
 
     fun deleteCookie(url: HttpUrl, name: String) {
-        val deletedCookie = Cookie.Builder()
-            .name(name)
-            .value("deleted")
-            .domain(url.host)
-            .expiresAt(0)
-            .build()
-        addCookie(deletedCookie)
+        synchronized(this) {
+            for ((domain, cookieSet) in map) {
+                if (!domainMatch(url, domain)) continue
+                for (removed in cookieSet.removeByName(name)) {
+                    if (removed.persistent) {
+                        persistenceQueue.submit {
+                            db.remove(removed)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun addCookie(cookie: Cookie) {

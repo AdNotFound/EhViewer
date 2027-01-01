@@ -82,6 +82,7 @@ public class SimpleRatingView extends View {
         int step = mRatingSize + mRatingInterval;
         int numStar = ratingInt / 2;
         int numStarHalf = ratingInt % 2;
+        int numOutline = 5 - numStar - numStarHalf;
         int saved = canvas.save();
         while (numStar-- > 0) {
             mStarDrawable.draw(canvas);
@@ -91,7 +92,6 @@ public class SimpleRatingView extends View {
             mStarHalfDrawable.draw(canvas);
             canvas.translate(step, 0);
         }
-        int numOutline = 5 - numStar - numStarHalf;
         while (numOutline-- > 0) {
             mStarOutlineDrawable.draw(canvas);
             canvas.translate(step, 0);

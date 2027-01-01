@@ -295,18 +295,28 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
                 downloadDir?.let { downloadDirIndex.remove(it, index, outFile) }
                 throw e
             }
-            return received > 0 && (length < 0 || received == length)
+            val valid = received > 0 && (length < 0 || received == length)
+            if (!valid) {
+                outFile.delete()
+                downloadDir?.let { downloadDirIndex.remove(it, index, outFile) }
+            }
+            return valid
         }
 
         // Read Mode, allow save to cache
         if (mode == SpiderQueen.MODE_READ) {
             val key = getImageKey(mGid, index)
             var received = 0L
-            val edited = sCache.edit(key) {
-                metadata.toFile().writeText(extension)
-                received = doSave(UniFile.fromFile(data.toFile())!!)
-            }
-            if (edited) return received > 0 && (length < 0 || received == length)
+            val edited = runCatching {
+                sCache.edit(key) {
+                    metadata.toFile().writeText(extension)
+                    received = doSave(UniFile.fromFile(data.toFile())!!)
+                    if (received <= 0 || (length >= 0 && received != length)) {
+                        throw IOException("Incomplete image download: $received / $length")
+                    }
+                }
+            }.getOrDefault(false)
+            if (edited) return true
         }
 
         return false

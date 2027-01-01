@@ -16,6 +16,7 @@ import com.hippo.ehviewer.ui.dialog.showManualVerification
 import com.hippo.ehviewer.util.EhWebViewClientHelper
 import com.hippo.ehviewer.util.SniBypassInterface
 import com.hippo.ehviewer.util.setDefaultSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -117,7 +118,9 @@ private class CloudflareChallengeCoordinator(
             candidate.complete(null)
             Outcome.SOLVED
         } catch (t: Throwable) {
-            lastFailureTimeMs[host] = clock()
+            if (!isCancelled() && t !is CancellationException) {
+                lastFailureTimeMs[host] = clock()
+            }
             candidate.complete(t)
             throw t
         } finally {
@@ -322,8 +325,14 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
     }
 
     private suspend fun withManualVerification(call: Call, verify: suspend () -> Boolean): Boolean {
-        if (call.isCanceled()) return false
-        if (!manualCheck.compareAndSet(expect = false, update = true)) return false
+        while (!manualCheck.compareAndSet(expect = false, update = true)) {
+            if (call.isCanceled()) return false
+            delay(100)
+        }
+        if (call.isCanceled()) {
+            manualCheck.value = false
+            return false
+        }
         return try {
             verify()
         } finally {

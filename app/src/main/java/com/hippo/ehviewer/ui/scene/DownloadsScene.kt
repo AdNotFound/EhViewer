@@ -847,6 +847,9 @@ class DownloadsScene :
             val holder = DownloadLabelHolder(mInflater.inflate(R.layout.item_drawer_list, parent, false))
             holder.itemView.setOnClickListener {
                 val index = holder.bindingAdapterPosition
+                if (index == RecyclerView.NO_POSITION || index >= mLabels.size) {
+                    return@setOnClickListener
+                }
                 val label1: String? = if (index == 0) {
                     null
                 } else {
@@ -861,48 +864,52 @@ class DownloadsScene :
             }
             holder.itemView.setOnLongClickListener {
                 val index = holder.bindingAdapterPosition
-                if (index >= LABEL_OFFSET) {
-                    val popupMenu = PopupMenu(requireContext(), holder.option)
-                    popupMenu.inflate(R.menu.download_label_option)
-                    popupMenu.show()
-                    popupMenu.setOnMenuItemClickListener(
-                        object : PopupMenu.OnMenuItemClickListener {
-                            override fun onMenuItemClick(item: MenuItem): Boolean {
-                                val label = mLabels[index]
-                                when (item.itemId) {
-                                    R.id.menu_label_rename -> {
-                                        val builder = EditTextDialogBuilder(
-                                            requireContext(),
-                                            label,
-                                            getString(R.string.download_labels),
-                                        )
-                                        builder.setTitle(R.string.rename_label_title)
-                                        builder.setPositiveButton(android.R.string.ok, null)
-                                        val dialog = builder.show()
-                                        RenameLabelDialogHelper(builder, dialog, label)
-                                        return true
-                                    }
-
-                                    R.id.menu_label_remove -> {
-                                        AlertDialog.Builder(requireContext())
-                                            .setTitle(R.string.delete_label_title)
-                                            .setMessage(getString(R.string.delete_label_message, label))
-                                            .setPositiveButton(R.string.delete) { _: DialogInterface?, _: Int ->
-                                                // DownloadManager Actions
-                                                DownloadManager.deleteLabel(label)
-                                                mLabels.removeAt(index)
-                                                notifyItemRemoved(index)
-                                            }
-                                            .setNegativeButton(android.R.string.cancel, null)
-                                            .show()
-                                        return true
-                                    }
-                                }
-                                return false
-                            }
-                        },
-                    )
+                if (index == RecyclerView.NO_POSITION || index < LABEL_OFFSET || index >= mLabels.size) {
+                    return@setOnLongClickListener false
                 }
+                val label = mLabels[index]
+                val popupMenu = PopupMenu(requireContext(), holder.option)
+                popupMenu.inflate(R.menu.download_label_option)
+                popupMenu.show()
+                popupMenu.setOnMenuItemClickListener(
+                    object : PopupMenu.OnMenuItemClickListener {
+                        override fun onMenuItemClick(item: MenuItem): Boolean {
+                            when (item.itemId) {
+                                R.id.menu_label_rename -> {
+                                    val builder = EditTextDialogBuilder(
+                                        requireContext(),
+                                        label,
+                                        getString(R.string.download_labels),
+                                    )
+                                    builder.setTitle(R.string.rename_label_title)
+                                    builder.setPositiveButton(android.R.string.ok, null)
+                                    val dialog = builder.show()
+                                    RenameLabelDialogHelper(builder, dialog, label)
+                                    return true
+                                }
+
+                                R.id.menu_label_remove -> {
+                                    AlertDialog.Builder(requireContext())
+                                        .setTitle(R.string.delete_label_title)
+                                        .setMessage(getString(R.string.delete_label_message, label))
+                                        .setPositiveButton(R.string.delete) { _: DialogInterface?, _: Int ->
+                                            // DownloadManager Actions
+                                            DownloadManager.deleteLabel(label)
+                                            val removeIndex = mLabels.indexOf(label)
+                                            if (removeIndex >= LABEL_OFFSET) {
+                                                mLabels.removeAt(removeIndex)
+                                                notifyItemRemoved(removeIndex)
+                                            }
+                                        }
+                                        .setNegativeButton(android.R.string.cancel, null)
+                                        .show()
+                                    return true
+                                }
+                            }
+                            return false
+                        }
+                    },
+                )
                 return@setOnLongClickListener true
             }
             return holder
@@ -910,7 +917,8 @@ class DownloadsScene :
 
         @SuppressLint("SetTextI18n")
         override fun onBindViewHolder(holder: DownloadLabelHolder, position: Int) {
-            val index = holder.bindingAdapterPosition
+            val index = holder.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: position
+            if (index !in mLabels.indices) return
             val label = mLabels[index]
             val list = when (position) {
                 0 -> {

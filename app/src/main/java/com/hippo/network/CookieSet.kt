@@ -35,6 +35,19 @@ internal class CookieSet {
      */
     fun remove(cookie: Cookie): Cookie? = map.remove(Key(cookie))
 
+    fun removeByName(name: String): List<Cookie> {
+        val removed = ArrayList<Cookie>()
+        val iterator = map.entries.iterator()
+        while (iterator.hasNext()) {
+            val cookie = iterator.next().value
+            if (cookie.name == name) {
+                iterator.remove()
+                removed.add(cookie)
+            }
+        }
+        return removed
+    }
+
     /**
      * Get cookies for the url. Fill `accepted` and `expired`.
      */

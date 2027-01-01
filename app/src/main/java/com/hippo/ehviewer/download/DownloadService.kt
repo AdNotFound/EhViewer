@@ -116,6 +116,13 @@ class DownloadService :
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Foreground service timeout reached (fgsType=$fgsType), stopping service")
+        mDownloadManager?.stopAllDownload()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
+    }
+
     private fun handleIntent(intent: Intent?) {
         var action: String? = null
         intent?.action?.let {
@@ -232,7 +239,7 @@ class DownloadService :
         }
         m509dBuilder = NotificationCompat.Builder(applicationContext, mChannelID!!)
             .setSmallIcon(R.drawable.ic_baseline_warning_24)
-            .setContentText(getString(R.string.stat_509_alert_title))
+            .setContentTitle(getString(R.string.stat_509_alert_title))
             .setContentText(getString(R.string.stat_509_alert_text))
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(getString(R.string.stat_509_alert_text)),
@@ -454,7 +461,7 @@ class DownloadService :
             if (mPosted) {
                 mOps = OPS_NOTIFY
             } else {
-                val now = SystemClock.currentThreadTimeMillis()
+                val now = SystemClock.elapsedRealtime()
                 if (now - mLastTime > DELAY) {
                     // Wait long enough, do it now
                     if (ActivityCompat.checkSelfPermission(
@@ -465,13 +472,13 @@ class DownloadService :
                         return
                     }
                     mNotifyManager.notify(mId, mBuilder.build())
+                    mLastTime = now
                 } else {
                     // Too quick, post delay
                     mOps = OPS_NOTIFY
                     mPosted = true
-                    SimpleHandler.getInstance().postDelayed(this, DELAY)
+                    SimpleHandler.getInstance().postDelayed(this, (DELAY - (now - mLastTime)).coerceAtLeast(1L))
                 }
-                mLastTime = now
             }
         }
 
@@ -479,15 +486,16 @@ class DownloadService :
             if (mPosted) {
                 mOps = OPS_CANCEL
             } else {
-                val now = SystemClock.currentThreadTimeMillis()
+                val now = SystemClock.elapsedRealtime()
                 if (now - mLastTime > DELAY) {
                     // Wait long enough, do it now
                     mNotifyManager.cancel(mId)
+                    mLastTime = now
                 } else {
                     // Too quick, post delay
                     mOps = OPS_CANCEL
                     mPosted = true
-                    SimpleHandler.getInstance().postDelayed(this, DELAY)
+                    SimpleHandler.getInstance().postDelayed(this, (DELAY - (now - mLastTime)).coerceAtLeast(1L))
                 }
             }
         }
@@ -496,15 +504,16 @@ class DownloadService :
             if (mPosted) {
                 mOps = OPS_START_FOREGROUND
             } else {
-                val now = SystemClock.currentThreadTimeMillis()
+                val now = SystemClock.elapsedRealtime()
                 if (now - mLastTime > DELAY) {
                     // Wait long enough, do it now
                     mService.startForeground(mId, mBuilder.build())
+                    mLastTime = now
                 } else {
                     // Too quick, post delay
                     mOps = OPS_START_FOREGROUND
                     mPosted = true
-                    SimpleHandler.getInstance().postDelayed(this, DELAY)
+                    SimpleHandler.getInstance().postDelayed(this, (DELAY - (now - mLastTime)).coerceAtLeast(1L))
                 }
             }
         }
@@ -516,6 +525,7 @@ class DownloadService :
 
         override fun run() {
             mPosted = false
+            mLastTime = SystemClock.elapsedRealtime()
             when (mOps) {
                 OPS_NOTIFY -> {
                     if (ActivityCompat.checkSelfPermission(
