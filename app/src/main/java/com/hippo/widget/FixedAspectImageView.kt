@@ -102,12 +102,15 @@ open class FixedAspectImageView @JvmOverloads constructor(
         get() = mAspect
 
         set(aspect) {
-            mAspect = if (aspect > 0) {
+            val next = if (aspect > 0) {
                 aspect
             } else {
                 -1f
             }
-            requestLayout()
+            if (mAspect != next) {
+                mAspect = next
+                requestLayout()
+            }
         }
 
     private fun resolveAdjustedSize(
