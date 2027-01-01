@@ -28,7 +28,7 @@ import javax.net.ssl.SSLSocketFactory
 
 object EhSSLSocketFactory : SSLSocketFactory() {
     private val sslSocketFactory: SSLSocketFactory
-        get() = EhApplication.handshakeCertificates.sslSocketFactory()
+        get() = EhApplication.defaultSslSocketFactory
 
     override fun getDefaultCipherSuites(): Array<String> = sslSocketFactory.defaultCipherSuites
 
