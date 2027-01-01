@@ -21,14 +21,25 @@ import android.os.Build
 import android.util.Log
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.Settings
+import com.hippo.util.isAtLeastO
+import org.conscrypt.Conscrypt
 import java.net.InetAddress
 import java.net.Socket
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 object EhSSLSocketFactory : SSLSocketFactory() {
-    private val sslSocketFactory: SSLSocketFactory
-        get() = EhApplication.handshakeCertificates.sslSocketFactory()
+    private val sslSocketFactory: SSLSocketFactory by lazy {
+        if (!isAtLeastO) {
+            // Android 6/7's TLS provider can reject the site's P-384 leaf before checking trust.
+            SSLContext.getInstance("TLS", Conscrypt.newProvider()).apply {
+                init(null, arrayOf(EhApplication.handshakeCertificates.trustManager), null)
+            }.socketFactory
+        } else {
+            EhApplication.handshakeCertificates.sslSocketFactory()
+        }
+    }
 
     override fun getDefaultCipherSuites(): Array<String> = sslSocketFactory.defaultCipherSuites
 

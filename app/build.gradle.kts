@@ -175,6 +175,7 @@ dependencies {
     implementation(libs.okhttp.dnsoverhttps)
     implementation(libs.okhttp.coroutines)
     implementation(libs.okhttp.tls)
+    implementation(libs.conscrypt)
 
     implementation(libs.okio.jvm)
 

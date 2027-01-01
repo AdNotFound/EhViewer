@@ -70,6 +70,7 @@ ktlint = "com.pinterest.ktlint:ktlint-cli:1.8.0"
 ktor-utils = { module = "io.ktor:ktor-utils", version.ref = "ktor-utils" }
 material = { module = "com.google.android.material:material", version.ref = "google-android-material" }
 
+conscrypt = "org.conscrypt:conscrypt-android:2.10.0"
 desugar = "com.android.tools:desugar_jdk_libs:2.1.5"
 
 okhttp-bom = { module = "com.squareup.okhttp3:okhttp-bom", version.ref = "okhttp3" }
