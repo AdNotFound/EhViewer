@@ -30,8 +30,8 @@ open class BasePreferenceFragment :
     PreferenceFragmentCompat(),
     Preference.OnPreferenceClickListener,
     Preference.OnPreferenceChangeListener {
-    override fun onStart() {
-        super.onStart()
+    override fun onResume() {
+        super.onResume()
         setTitle(fragmentTitle)
     }
 
@@ -65,6 +65,7 @@ open class BasePreferenceFragment :
         val fragmentManager = requireActivity().supportFragmentManager
         val transaction = fragmentManager
             .beginTransaction()
+            .setReorderingAllowed(true)
             .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
         if (activity.isTwoPaneLayout) {
             if (this is SettingsFragment) {

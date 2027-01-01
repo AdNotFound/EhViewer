@@ -19,12 +19,15 @@ package com.hippo.ehviewer.widget;
 import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.Context;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.view.ContentInfo;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -52,9 +55,55 @@ public class SearchEditText extends AppCompatEditText {
         mListener = listener;
     }
 
+    @Nullable
+    private Runnable mUnregisterBack;
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateBackCallback(isFocused());
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        updateBackCallback(false);
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onFocusChanged(boolean focused, int direction, @Nullable Rect previouslyFocusedRect) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect);
+        updateBackCallback(focused);
+    }
+
+    private void updateBackCallback(boolean focused) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (mUnregisterBack != null) {
+            mUnregisterBack.run();
+            mUnregisterBack = null;
+        }
+        if (!focused || !isAttachedToWindow()) {
+            return;
+        }
+        // Close suggestions and the IME together, as onKeyPreIme did before Android 13.
+        OnBackInvokedDispatcher dispatcher = findOnBackInvokedDispatcher();
+        if (dispatcher == null) {
+            return;
+        }
+        OnBackInvokedCallback callback = () -> {
+            if (mListener != null) {
+                mListener.onSearchBack();
+            }
+        };
+        dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
+        mUnregisterBack = () -> dispatcher.unregisterOnBackInvokedCallback(callback);
+    }
+
     @Override
     public boolean onKeyPreIme(int keyCode, @NonNull KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && keyCode == KeyEvent.KEYCODE_BACK) {
             // special case for the back key, we do not even try to send it
             // to the drop down list but instead, consume it immediately
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
@@ -71,7 +120,7 @@ public class SearchEditText extends AppCompatEditText {
                 if (event.isTracking() && !event.isCanceled()) {
                     // TODO stopSelectionActionMode
                     if (mListener != null) {
-                        mListener.onBackPressed();
+                        mListener.onSearchBack();
                         return true;
                     }
                 }
@@ -120,7 +169,7 @@ public class SearchEditText extends AppCompatEditText {
     public interface SearchEditTextListener {
         void onClick();
 
-        void onBackPressed();
+        void onSearchBack();
 
         void onReceiveContent(Uri uri);
 

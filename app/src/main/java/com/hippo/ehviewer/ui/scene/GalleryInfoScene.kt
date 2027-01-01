@@ -191,7 +191,7 @@ class GalleryInfoScene : ToolbarScene() {
     }
 
     override fun onNavigationClick() {
-        (parentFragment as? GalleryDetailOverlayHost)?.closeDetailOverlay() ?: onBackPressed()
+        (parentFragment as? GalleryDetailOverlayHost)?.closeDetailOverlay() ?: navigateBack()
     }
 
     private class InfoHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {

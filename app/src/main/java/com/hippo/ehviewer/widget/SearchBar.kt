@@ -552,7 +552,7 @@ class SearchBar @JvmOverloads constructor(
         mHelper?.onSearchEditTextClick()
     }
 
-    override fun onBackPressed() {
+    override fun onSearchBack() {
         mHelper?.onSearchEditTextBackPressed()
     }
 
