@@ -273,12 +273,16 @@ class EhApplication :
 
         val handshakeCertificates: HandshakeCertificates by lazy {
             val cf = CertificateFactory.getInstance("X.509")
-            val cert = application.resources.openRawResource(R.raw.isrgrootx1).use {
+            val isrgRootX1 = application.resources.openRawResource(R.raw.isrgrootx1).use {
+                cf.generateCertificates(it).first() as X509Certificate
+            }
+            val gtsRootR4 = application.resources.openRawResource(R.raw.gtsrootr4).use {
                 cf.generateCertificates(it).first() as X509Certificate
             }
             HandshakeCertificates.Builder()
                 .addPlatformTrustedCertificates()
-                .addTrustedCertificate(cert)
+                .addTrustedCertificate(isrgRootX1)
+                .addTrustedCertificate(gtsRootR4)
                 .build()
         }
 
