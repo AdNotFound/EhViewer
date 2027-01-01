@@ -32,9 +32,7 @@ import com.hippo.ehviewer.client.data.cacheGalleryDetailPreviewSet
 import com.hippo.ehviewer.client.exception.AddFavoritesRangeException
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.client.exception.InsufficientFundsException
-import com.hippo.ehviewer.client.exception.NotLoggedInException
 import com.hippo.ehviewer.client.exception.ParseException
-import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.ArchiveParser
 import com.hippo.ehviewer.client.parser.EventPaneParser
 import com.hippo.ehviewer.client.parser.FavoritesParser
@@ -86,8 +84,6 @@ private val okHttpClient
     get() = EhApplication.okHttpClient
 private val MEDIA_TYPE_JSON: MediaType = "application/json; charset=utf-8".toMediaType()
 private const val TAG = "EhEngine"
-private val URL_509_PATH_PATTERN = Regex("/509s?\\.gif(?:[?#]|$)")
-private val URL_KOKOMADE_PATH_PATTERN = Regex("/img/kokomade\\.jpg(?:[?#]|$)")
 private const val MAX_REQUEST_SIZE = 25
 private val MEDIA_TYPE_JPEG: MediaType = "image/jpeg".toMediaType()
 private var sEhFilter = EhFilter
@@ -152,12 +148,7 @@ object EhEngine {
         Log.d(TAG, url)
         return EhRequestBuilder(url, referer).build().executeNoRedirect {
             header("Location")?.apply {
-                if (contains("bounce_login") || URL_KOKOMADE_PATH_PATTERN in this) {
-                    throw NotLoggedInException()
-                }
-                if (URL_509_PATH_PATTERN in this) {
-                    throw QuotaExceededException()
-                }
+                EhImageResponsePolicy.classifyUrlError(this)?.let { throw it }
             } ?: run {
                 if (code >= 400) {
                     throw StatusCodeException(code)
@@ -167,14 +158,7 @@ object EhEngine {
                 } catch (_: IOException) {
                     ""
                 }
-                if (snippet.contains("temporarily banned", ignoreCase = true)) {
-                    throw EhException(snippet.trim().ifEmpty { "Your IP address has been temporarily banned" })
-                }
-                if (snippet.contains("image viewing limits", ignoreCase = true) ||
-                    snippet.contains("reached the image limit", ignoreCase = true)
-                ) {
-                    throw QuotaExceededException()
-                }
+                EhImageResponsePolicy.classifyTextError(snippet)?.let { throw it }
                 if (snippet.isBlank()) {
                     if (EhUtils.isExHentai) {
                         throw EhException("Sad Panda\n(without panda)")

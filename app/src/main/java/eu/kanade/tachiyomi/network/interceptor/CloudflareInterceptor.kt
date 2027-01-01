@@ -419,7 +419,7 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
                 if (bypassed) {
                     result.complete(true)
                 } else if (isManual()) {
-                    if (!result.isCompleted && url == view.url && isVerificationOrigin(origin, url)) {
+                    if (isVerificationOrigin(origin, url)) {
                         view.evaluateJavascript(APPLY_VERIFICATION_PAGE_STYLES, null)
                     }
                 } else if (url == originalUrl) {

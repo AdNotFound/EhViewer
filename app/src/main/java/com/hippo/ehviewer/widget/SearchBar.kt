@@ -496,7 +496,6 @@ class SearchBar @JvmOverloads constructor(
         mBackPreviewActive = false
         if (mState != STATE_SEARCH_LIST) {
             mInAnimation = false
-            clipBounds = null
             invalidate()
             return
         }
@@ -513,7 +512,6 @@ class SearchBar @JvmOverloads constructor(
                     if (mProgressAnimator === animation) {
                         mProgressAnimator = null
                         mInAnimation = false
-                        clipBounds = null
                         invalidate()
                     }
                 }
@@ -524,7 +522,6 @@ class SearchBar @JvmOverloads constructor(
         } else {
             cancelProgressAnimator()
             progress = 1f
-            clipBounds = null
             invalidate()
         }
     }
@@ -554,7 +551,6 @@ class SearchBar @JvmOverloads constructor(
                         mListContainer.visibility = GONE
                         mProgressAnimator = null
                         mInAnimation = false
-                        clipBounds = null
                         invalidate()
                     }
                 }
@@ -566,7 +562,6 @@ class SearchBar @JvmOverloads constructor(
             cancelProgressAnimator()
             progress = 0f
             mListContainer.visibility = GONE
-            clipBounds = null
             invalidate()
         }
     }
@@ -599,9 +594,6 @@ class SearchBar @JvmOverloads constructor(
                 super.draw(canvas)
             }
         } else {
-            if (clipBounds != null) {
-                clipBounds = null
-            }
             super.draw(canvas)
         }
     }

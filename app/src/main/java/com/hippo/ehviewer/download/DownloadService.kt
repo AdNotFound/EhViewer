@@ -457,65 +457,49 @@ class DownloadService :
         @Ops
         private var mOps = 0
 
-        fun show() {
+        fun show() = schedule(OPS_NOTIFY)
+
+        fun cancel() = schedule(OPS_CANCEL)
+
+        fun startForeground() = schedule(OPS_START_FOREGROUND)
+
+        private fun schedule(@Ops ops: Int) {
             if (mPosted) {
-                mOps = OPS_NOTIFY
+                mOps = ops
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (now - mLastTime > DELAY) {
+                // Wait long enough, do it now
+                if (execute(ops)) {
+                    mLastTime = now
+                }
             } else {
-                val now = SystemClock.elapsedRealtime()
-                if (now - mLastTime > DELAY) {
-                    // Wait long enough, do it now
+                // Too quick, post delay
+                mOps = ops
+                mPosted = true
+                SimpleHandler.getInstance().postDelayed(this, (DELAY - (now - mLastTime)).coerceAtLeast(1L))
+            }
+        }
+
+        private fun execute(@Ops ops: Int): Boolean {
+            when (ops) {
+                OPS_NOTIFY -> {
                     if (ActivityCompat.checkSelfPermission(
                             mService,
                             Manifest.permission.POST_NOTIFICATIONS,
                         ) != PackageManager.PERMISSION_GRANTED
                     ) {
-                        return
+                        return false
                     }
                     mNotifyManager.notify(mId, mBuilder.build())
-                    mLastTime = now
-                } else {
-                    // Too quick, post delay
-                    mOps = OPS_NOTIFY
-                    mPosted = true
-                    SimpleHandler.getInstance().postDelayed(this, (DELAY - (now - mLastTime)).coerceAtLeast(1L))
                 }
-            }
-        }
 
-        fun cancel() {
-            if (mPosted) {
-                mOps = OPS_CANCEL
-            } else {
-                val now = SystemClock.elapsedRealtime()
-                if (now - mLastTime > DELAY) {
-                    // Wait long enough, do it now
-                    mNotifyManager.cancel(mId)
-                    mLastTime = now
-                } else {
-                    // Too quick, post delay
-                    mOps = OPS_CANCEL
-                    mPosted = true
-                    SimpleHandler.getInstance().postDelayed(this, (DELAY - (now - mLastTime)).coerceAtLeast(1L))
-                }
-            }
-        }
+                OPS_CANCEL -> mNotifyManager.cancel(mId)
 
-        fun startForeground() {
-            if (mPosted) {
-                mOps = OPS_START_FOREGROUND
-            } else {
-                val now = SystemClock.elapsedRealtime()
-                if (now - mLastTime > DELAY) {
-                    // Wait long enough, do it now
-                    mService.startForeground(mId, mBuilder.build())
-                    mLastTime = now
-                } else {
-                    // Too quick, post delay
-                    mOps = OPS_START_FOREGROUND
-                    mPosted = true
-                    SimpleHandler.getInstance().postDelayed(this, (DELAY - (now - mLastTime)).coerceAtLeast(1L))
-                }
+                OPS_START_FOREGROUND -> mService.startForeground(mId, mBuilder.build())
             }
+            return true
         }
 
         fun release() {
@@ -526,22 +510,7 @@ class DownloadService :
         override fun run() {
             mPosted = false
             mLastTime = SystemClock.elapsedRealtime()
-            when (mOps) {
-                OPS_NOTIFY -> {
-                    if (ActivityCompat.checkSelfPermission(
-                            mService,
-                            Manifest.permission.POST_NOTIFICATIONS,
-                        ) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        return
-                    }
-                    mNotifyManager.notify(mId, mBuilder.build())
-                }
-
-                OPS_CANCEL -> mNotifyManager.cancel(mId)
-
-                OPS_START_FOREGROUND -> mService.startForeground(mId, mBuilder.build())
-            }
+            execute(mOps)
         }
 
         @IntDef(OPS_NOTIFY, OPS_CANCEL, OPS_START_FOREGROUND)
