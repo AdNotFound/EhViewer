@@ -70,17 +70,19 @@ import okhttp3.Cache
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.tls.HandshakeCertificates
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
+import java.security.KeyStore
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 private const val CONNECT_TIMEOUT_SECONDS = 10L
 private const val API_READ_TIMEOUT_SECONDS = 25L
@@ -271,24 +273,24 @@ class EhApplication :
 
         val ehProxySelector by lazy { EhProxySelector() }
 
-        val handshakeCertificates: HandshakeCertificates by lazy {
-            val cf = CertificateFactory.getInstance("X.509")
-            val isrgRootX1 = application.resources.openRawResource(R.raw.isrgrootx1).use {
-                cf.generateCertificates(it).first() as X509Certificate
-            }
-            val gtsRootR4 = application.resources.openRawResource(R.raw.gtsrootr4).use {
-                cf.generateCertificates(it).first() as X509Certificate
-            }
-            HandshakeCertificates.Builder()
-                .addPlatformTrustedCertificates()
-                .addTrustedCertificate(isrgRootX1)
-                .addTrustedCertificate(gtsRootR4)
-                .build()
+        // Platform trust manager. Since API 24 it honors
+        // network_security_config.xml (system anchors plus the bundled
+        // GTS Root R4 / ISRG Root X1), so at minSdk 26 there is no need to
+        // parse the bundled roots into okhttp-tls HandshakeCertificates.
+        val defaultTrustManager: X509TrustManager by lazy {
+            val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            factory.init(null as KeyStore?)
+            factory.trustManagers.filterIsInstance<X509TrustManager>().first()
+        }
+
+        val defaultSslSocketFactory: SSLSocketFactory by lazy {
+            SSLContext.getInstance("TLS").apply {
+                init(null, arrayOf(defaultTrustManager), null)
+            }.socketFactory
         }
 
         fun OkHttpClient.Builder.applyProxyAndTls(): OkHttpClient.Builder = apply {
-            val certs = handshakeCertificates
-            sslSocketFactory(EhSSLSocketFactory, certs.trustManager)
+            sslSocketFactory(EhSSLSocketFactory, defaultTrustManager)
             proxySelector(ehProxySelector)
         }
 
