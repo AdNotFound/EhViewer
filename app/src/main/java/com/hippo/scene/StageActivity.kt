@@ -20,10 +20,12 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
+import androidx.transition.TransitionManager
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.ui.EhActivity
@@ -237,6 +239,7 @@ abstract class StageActivity : EhActivity() {
             return
         }
 
+        endContainerTransitions()
         val transaction = fragmentManager.beginTransaction()
         if (horizontal) {
             transaction.setCustomAnimations(
@@ -345,6 +348,7 @@ abstract class StageActivity : EhActivity() {
 
     fun startScene(announcer: Announcer, horizontal: Boolean = false) {
         finishPreview()
+        endContainerTransitions()
         val clazz = announcer.clazz
         val args = announcer.args
         val tranHelper = announcer.tranHelper
@@ -505,6 +509,7 @@ abstract class StageActivity : EhActivity() {
 
     private fun finishScene(tag: String?, transitionHelper: TransitionHelper?) {
         finishPreview()
+        endContainerTransitions()
         val fragmentManager = supportFragmentManager
 
         // Get scene
@@ -571,6 +576,7 @@ abstract class StageActivity : EhActivity() {
         val tag = mSceneTagList[index]
         val fragmentManager = supportFragmentManager
         val fragment = fragmentManager.findFragmentByTag(tag) ?: return
+        endContainerTransitions()
         fragmentManager.beginTransaction().detach(fragment).commitAllowingStateLoss()
         fragmentManager.beginTransaction().attach(fragment).commitAllowingStateLoss()
     }
@@ -634,6 +640,7 @@ abstract class StageActivity : EhActivity() {
             if (!previous.isDetached || !view.isLaidOut || view.animation != null) return
 
             // Keep the stack and the foreground scene intact until the gesture commits.
+            endContainerTransitions()
             previous.isBackPreview = true
             previous.clearTransitions()
             supportFragmentManager.beginTransaction()
@@ -737,6 +744,10 @@ abstract class StageActivity : EhActivity() {
             transaction.detach(previous).commitNowAllowingStateLoss()
             previous.isBackPreview = false
         }
+    }
+
+    private fun endContainerTransitions() {
+        findViewById<ViewGroup>(containerViewId)?.let(TransitionManager::endTransitions)
     }
 
     private fun Fragment.clearTransitions() {

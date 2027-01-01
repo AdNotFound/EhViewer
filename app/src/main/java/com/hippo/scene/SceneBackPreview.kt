@@ -23,6 +23,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -154,8 +155,8 @@ internal class SceneBackPreview(
         private val target: ImageView,
     ) : View(container.context) {
         private val drawable = source.drawable
-        private val sourceAlpha = source.alpha
-        private val targetAlpha = target.alpha
+        private val sourceAlpha = source.alpha.takeIf { it > 0f } ?: 1f
+        private val targetAlpha = target.alpha.takeIf { it > 0f } ?: 1f
         private val from = boundsOf(source)
         private val to = boundsOf(target)
         private val bounds = RectEvaluator(Rect())
@@ -279,6 +280,10 @@ internal class SceneBackPreview(
             container.overlay.remove(this)
             source.alpha = sourceAlpha
             target.alpha = targetAlpha
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                source.transitionAlpha = 1f
+                target.transitionAlpha = 1f
+            }
         }
     }
 
