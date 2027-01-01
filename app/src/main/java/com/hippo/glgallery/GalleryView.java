@@ -130,6 +130,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private int mConsecutiveActiveFrames;
     private int mFps;
     private long mLastFrameNs;
+    private long mLastActiveRenderUptimeMs;
     private final float[] mFrameTimesMs = new float[32];
     private final float[] mFrameTimesSorted = new float[32];
     private int mFrameTimeIdx;
@@ -1120,12 +1121,15 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
             long nowNs = System.nanoTime();
             if (mLastFrameNs != 0L) {
                 float deltaMs = (nowNs - mLastFrameNs) / 1_000_000f;
-                if (deltaMs > 0.5f && deltaMs < 100f) {
+                if (deltaMs > 0.5f && deltaMs < 60f) {
                     mConsecutiveActiveFrames++;
                     mFrameTimesMs[mFrameTimeIdx] = deltaMs;
                     mFrameTimeIdx = (mFrameTimeIdx + 1) % mFrameTimesMs.length;
                     if (mFrameTimeCount < mFrameTimesMs.length) {
                         mFrameTimeCount++;
+                    }
+                    if (mConsecutiveActiveFrames >= 4) {
+                        mLastActiveRenderUptimeMs = SystemClock.uptimeMillis();
                     }
                 } else {
                     mConsecutiveActiveFrames = 0;
@@ -1187,11 +1191,13 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
             mReaderStats = null;
             mConsecutiveActiveFrames = 0;
             mLastFrameNs = 0L;
+            mLastActiveRenderUptimeMs = 0L;
             mFrameTimeCount = 0;
             mFrameTimeIdx = 0;
             mFps = 0;
         } else {
             mLastHudCollectTime = 0L;
+            mLastActiveRenderUptimeMs = 0L;
             mConsecutiveActiveFrames = 0;
             invalidate();
         }
@@ -1210,8 +1216,8 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         float p50 = computePercentileFrameMs(0.50);
         float p95 = computePercentileFrameMs(0.95);
 
-        // Only update active FPS from continuous frame bursts (< 100ms frame delta),
-        // so discrete page-refresh / progress redraws never overwrite scroll FPS.
+        // Only update active FPS from continuous frame bursts (< 60ms frame delta),
+        // so discrete page-refresh / low-fps animation redraws never overwrite scroll FPS.
         if (mConsecutiveActiveFrames >= 4 && p50 > 0.5f) {
             mFps = Math.min(240, Math.round(1000f / p50));
         }
@@ -1268,7 +1274,7 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
                 totalTiles,
                 mLayoutMode,
                 doublePage,
-                now,
+                mLastActiveRenderUptimeMs,
                 pageStatsList
         );
     }
