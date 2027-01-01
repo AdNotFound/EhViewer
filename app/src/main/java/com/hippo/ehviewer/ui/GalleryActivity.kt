@@ -577,7 +577,6 @@ class GalleryActivity :
         super.onCreate(savedInstanceState)
         if (isAtLeastU) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.activity_open_enter, R.anim.activity_open_exit)
-            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.activity_close_enter, R.anim.activity_close_exit)
         } else {
             @Suppress("DEPRECATION")
             overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)

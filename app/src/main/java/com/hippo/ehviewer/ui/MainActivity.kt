@@ -30,6 +30,7 @@ import android.os.PersistableBundle
 import android.text.TextUtils
 import android.util.Log
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.widget.FrameLayout
@@ -45,6 +46,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.GravityCompat
 import androidx.core.view.isVisible
 import androidx.drawerlayout.widget.DrawerLayout
@@ -81,8 +83,10 @@ import com.hippo.ehviewer.ui.scene.SolidScene
 import com.hippo.ehviewer.ui.scene.WebViewSignInScene
 import com.hippo.ehviewer.widget.EhStageLayout
 import com.hippo.scene.Announcer
+import com.hippo.scene.LocalBackPreview
 import com.hippo.scene.SceneFragment
 import com.hippo.scene.StageActivity
+import kotlin.math.roundToInt
 import com.hippo.unifile.UniFile
 import com.hippo.unifile.sha1
 import com.hippo.util.ExceptionUtils
@@ -270,6 +274,7 @@ class MainActivity :
 
                 override fun onDrawerClosed(drawerView: View) {
                     lastDrawerOpen = isDrawerOpen
+                    finishBackPreview()
                     updateBackHandling()
                 }
             })
@@ -681,6 +686,39 @@ class MainActivity :
         super.localBackAction()
     }
 
+    override fun createLocalBackPreview(swipeEdge: Int): LocalBackPreview? {
+        if (!isDrawerOpen) {
+            return super.createLocalBackPreview(swipeEdge)
+        }
+        val drawerLayout = mDrawerLayout ?: return null
+        val (gravity, drawerView) = when {
+            drawerLayout.isDrawerVisible(GravityCompat.START) && mNavView != null ->
+                GravityCompat.START to mNavView!!
+            drawerLayout.isDrawerVisible(GravityCompat.END) && mRightDrawer != null ->
+                GravityCompat.END to mRightDrawer!!
+            else -> return null
+        }
+        if (drawerView.width <= 0) return null
+        val absGravity = GravityCompat.getAbsoluteGravity(gravity, drawerLayout.layoutDirection)
+        val direction = if ((absGravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.LEFT) -1f else 1f
+        return object : LocalBackPreview {
+            override fun seek(progress: Float, swipeEdge: Int) {
+                drawerView.translationX = direction * drawerView.width * progress
+                val alpha = ((1f - progress) * DEFAULT_DRAWER_SCRIM_ALPHA).roundToInt().coerceIn(0, DEFAULT_DRAWER_SCRIM_ALPHA)
+                drawerLayout.setScrimColor(ColorUtils.setAlphaComponent(DEFAULT_DRAWER_SCRIM_COLOR, alpha))
+            }
+
+            override fun commit() {
+                drawerLayout.closeDrawer(gravity, false)
+            }
+
+            override fun dispose(committed: Boolean) {
+                drawerView.translationX = 0f
+                drawerLayout.setScrimColor(DEFAULT_DRAWER_SCRIM_COLOR)
+            }
+        }
+    }
+
     override fun onNavigationItemSelected(item: MenuItem): Boolean {
         // Don't select twice
         if (item.isChecked) {
@@ -731,6 +769,8 @@ class MainActivity :
 
     companion object {
         private const val KEY_NAV_CHECKED_ITEM = "nav_checked_item"
+        private const val DEFAULT_DRAWER_SCRIM_ALPHA = 0x99
+        private const val DEFAULT_DRAWER_SCRIM_COLOR = 0x99000000.toInt()
 
         init {
             registerLaunchMode(SecurityScene::class.java, SceneFragment.LAUNCH_MODE_SINGLE_TASK)

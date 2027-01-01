@@ -77,6 +77,8 @@ open class SceneFragment : Fragment() {
     // Resolve without changing state: a cancelled gesture must not execute the action.
     open fun localBackAction(): (() -> Unit)? = null
 
+    open fun createLocalBackPreview(swipeEdge: Int): LocalBackPreview? = null
+
     open fun backTransition(): TransitionHelper? = null
 
     open fun onPreviewCommitted() {}

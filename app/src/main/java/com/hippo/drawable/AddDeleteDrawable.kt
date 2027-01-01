@@ -37,6 +37,7 @@ class AddDeleteDrawable(context: Context, color: Int) : Drawable() {
     private val mPath = Path()
     private val mSize: Int
     private var mProgress = 0f
+    private var mAnimator: ObjectAnimator? = null
     private var mAutoUpdateMirror = false
     private var mVerticalMirror = false
 
@@ -117,15 +118,23 @@ class AddDeleteDrawable(context: Context, color: Int) : Drawable() {
         setShape(true, duration)
     }
 
+    fun cancelAnimation() {
+        mAnimator?.cancel()
+        mAnimator = null
+    }
+
     private fun setShape(delete: Boolean, duration: Long) {
         if (!((!delete && mProgress == 0f) || (delete && mProgress == 1f))) {
             val endProgress = if (delete) 1f else 0f
+            mAnimator?.cancel()
+            mAnimator = null
             if (duration <= 0) {
                 progress = endProgress
             } else {
                 val oa = ObjectAnimator.ofFloat(this, "progress", endProgress)
                 oa.setDuration(duration)
                 oa.setAutoCancel(true)
+                mAnimator = oa
                 oa.start()
             }
         }

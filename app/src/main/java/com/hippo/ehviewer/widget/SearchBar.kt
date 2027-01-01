@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import rikka.core.res.resolveColor
+import kotlin.math.roundToLong
 
 class SearchBar @JvmOverloads constructor(
     context: Context,
@@ -98,6 +99,8 @@ class SearchBar @JvmOverloads constructor(
     private var mAllowEmptySearch = true
     private var mInAnimation = false
     private var mProgressAnimator: ObjectAnimator? = null
+    private var mBackPreviewActive = false
+    private var mBackPreviewStartProgress = 1f
     private var mHelper: Helper? = null
     private var mSuggestionProvider: SuggestionProvider? = null
     private var mOnStateChangeListener: OnStateChangeListener? = null
@@ -174,6 +177,7 @@ class SearchBar @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         suggestionJob?.cancel()
+        mBackPreviewActive = false
         cancelProgressAnimator()
         super.onDetachedFromWindow()
     }
@@ -416,6 +420,7 @@ class SearchBar @JvmOverloads constructor(
                     mOnStateChangeListener?.onStateChange(this, state, oldState, animation)
                 }
             }
+            mEditText.refreshBackCallback()
         }
     }
 
@@ -434,13 +439,14 @@ class SearchBar @JvmOverloads constructor(
             oa.addListener(object : SimpleAnimatorListener() {
                 override fun onAnimationStart(animation: Animator) {
                     mListContainer.visibility = VISIBLE
+                    mEditText.refreshBackCallback()
                     mInAnimation = true
                 }
 
                 override fun onAnimationEnd(animation: Animator) {
-                    mInAnimation = false
                     if (mProgressAnimator === animation) {
                         mProgressAnimator = null
+                        mInAnimation = false
                     }
                 }
             })
@@ -450,6 +456,7 @@ class SearchBar @JvmOverloads constructor(
         } else {
             cancelProgressAnimator()
             mListContainer.visibility = VISIBLE
+            mEditText.refreshBackCallback()
             progress = 1f
         }
     }
@@ -463,15 +470,79 @@ class SearchBar @JvmOverloads constructor(
         mInAnimation = false
     }
 
+    fun startBackPreview(): Boolean {
+        if (mState != STATE_SEARCH_LIST || !mListContainer.isVisible) {
+            return false
+        }
+        mBackPreviewStartProgress = if (mProgress > 0f) mProgress else 1f
+        cancelProgressAnimator()
+        mBackPreviewActive = true
+        mInAnimation = true
+        return true
+    }
+
+    fun seekBackPreview(backProgress: Float) {
+        if (!mBackPreviewActive || mState != STATE_SEARCH_LIST) {
+            return
+        }
+        mInAnimation = true
+        progress = (mBackPreviewStartProgress * (1f - backProgress.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+    }
+
+    fun cancelBackPreview(animate: Boolean = true) {
+        if (!mBackPreviewActive) {
+            return
+        }
+        mBackPreviewActive = false
+        if (mState != STATE_SEARCH_LIST) {
+            mInAnimation = false
+            clipBounds = null
+            invalidate()
+            return
+        }
+        if (animate && mProgress < 1f) {
+            val oa = ObjectAnimator.ofFloat(this, "progress", mProgress, 1f)
+            oa.duration = (ANIMATE_TIME * (1f - mProgress)).roundToLong().coerceAtLeast(0L)
+            oa.interpolator = AnimationUtils.FAST_SLOW_INTERPOLATOR
+            oa.addListener(object : SimpleAnimatorListener() {
+                override fun onAnimationStart(animation: Animator) {
+                    mInAnimation = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (mProgressAnimator === animation) {
+                        mProgressAnimator = null
+                        mInAnimation = false
+                        clipBounds = null
+                        invalidate()
+                    }
+                }
+            })
+            oa.setAutoCancel(true)
+            mProgressAnimator = oa
+            oa.start()
+        } else {
+            cancelProgressAnimator()
+            progress = 1f
+            clipBounds = null
+            invalidate()
+        }
+    }
+
+    fun finishBackPreviewOnCommit() {
+        mBackPreviewActive = false
+    }
+
     private fun hideImeAndSuggestionsList(animation: Boolean) {
+        mBackPreviewActive = false
         mSyntaxExpanded = false
         // Hide ime
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(windowToken, 0)
         // Hide suggestions list
-        if (animation) {
+        if (animation && mProgress > 0.01f) {
             val oa = ObjectAnimator.ofFloat(this, "progress", mProgress, 0f)
-            oa.duration = ANIMATE_TIME
+            oa.duration = (ANIMATE_TIME * mProgress).roundToLong().coerceAtLeast(0L)
             oa.interpolator = AnimationUtils.SLOW_FAST_INTERPOLATOR
             oa.addListener(object : SimpleAnimatorListener() {
                 override fun onAnimationStart(animation: Animator) {
@@ -483,6 +554,8 @@ class SearchBar @JvmOverloads constructor(
                         mListContainer.visibility = GONE
                         mProgressAnimator = null
                         mInAnimation = false
+                        clipBounds = null
+                        invalidate()
                     }
                 }
             })
@@ -493,6 +566,8 @@ class SearchBar @JvmOverloads constructor(
             cancelProgressAnimator()
             progress = 0f
             mListContainer.visibility = GONE
+            clipBounds = null
+            invalidate()
         }
     }
 
@@ -520,12 +595,13 @@ class SearchBar @JvmOverloads constructor(
             canvas.withSave {
                 val bottom = MathUtils.lerp(mBaseHeight, mHeight, mProgress)
                 mRect.set(0, 0, mWidth, bottom)
-                setClipBounds(mRect)
                 canvas.clipRect(mRect)
                 super.draw(canvas)
             }
         } else {
-            clipBounds = null
+            if (clipBounds != null) {
+                clipBounds = null
+            }
             super.draw(canvas)
         }
     }
@@ -554,8 +630,23 @@ class SearchBar @JvmOverloads constructor(
         mHelper?.onSearchEditTextClick()
     }
 
+    override fun shouldInterceptSearchBack(): Boolean = mState == STATE_SEARCH_LIST && mListContainer.isVisible
+
     override fun onSearchBack() {
+        finishBackPreviewOnCommit()
         mHelper?.onSearchEditTextBackPressed()
+    }
+
+    override fun onSearchBackStarted() {
+        startBackPreview()
+    }
+
+    override fun onSearchBackProgressed(progress: Float) {
+        seekBackPreview(progress)
+    }
+
+    override fun onSearchBackCancelled() {
+        cancelBackPreview(animate = true)
     }
 
     override fun onReceiveContent(uri: Uri?) {

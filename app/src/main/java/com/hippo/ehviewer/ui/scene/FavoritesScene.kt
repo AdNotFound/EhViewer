@@ -80,6 +80,7 @@ import com.hippo.ehviewer.widget.GalleryInfoContentHelper
 import com.hippo.ehviewer.widget.SearchBar
 import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.scene.Announcer
+import com.hippo.scene.LocalBackPreview
 import com.hippo.util.getParcelableCompat
 import com.hippo.util.launchIO
 import com.hippo.util.toEpochMillis
@@ -709,6 +710,33 @@ class FavoritesScene :
             mHelper!!.refresh()
         })
         else -> null
+    }
+
+    override fun createLocalBackPreview(swipeEdge: Int): LocalBackPreview? {
+        if (mRecyclerView?.isInCustomChoice == true || mFabLayout?.isExpanded == true || !mSearchMode) {
+            return null
+        }
+        val searchBar = mSearchBar ?: return null
+        if (!searchBar.startBackPreview()) return null
+        mLeftDrawable?.cancelAnimation()
+        return object : LocalBackPreview {
+            override fun seek(progress: Float, swipeEdge: Int) {
+                searchBar.seekBackPreview(progress)
+                mLeftDrawable?.progress = 1f - progress
+            }
+
+            override fun commit() {
+                searchBar.finishBackPreviewOnCommit()
+                exitSearchMode()
+            }
+
+            override fun dispose(committed: Boolean) {
+                if (!committed) {
+                    searchBar.cancelBackPreview(animate = false)
+                    mLeftDrawable?.progress = 1f
+                }
+            }
+        }
     }
 
     override fun onStartDragHandler() {

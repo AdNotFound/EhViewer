@@ -130,7 +130,7 @@ class FilterFragment : BaseFragment() {
                 }
             }
         }
-        requireActivity().addMenuProvider(mMenuProvider)
+        requireActivity().addMenuProvider(mMenuProvider, viewLifecycleOwner, Lifecycle.State.RESUMED)
     }
 
     private fun updateView(animation: Boolean) {
@@ -149,7 +149,6 @@ class FilterFragment : BaseFragment() {
         mRecyclerView?.adapter = null
         mRecyclerView = null
         mViewTransition = null
-        requireActivity().removeMenuProvider(mMenuProvider)
     }
 
     private fun showTipDialog() {

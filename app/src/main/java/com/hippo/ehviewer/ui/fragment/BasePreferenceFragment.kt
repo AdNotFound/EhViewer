@@ -22,6 +22,7 @@ import android.util.TypedValue
 import android.view.View
 import androidx.annotation.StringRes
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.hippo.ehviewer.R
@@ -73,6 +74,7 @@ open class BasePreferenceFragment :
             else -> return super.onPreferenceTreeClick(preference)
         }
         val activity = requireActivity() as SettingsActivity
+        activity.finishBackPreview()
         val fragmentManager = requireActivity().supportFragmentManager
         val transaction = fragmentManager
             .beginTransaction()
@@ -80,21 +82,22 @@ open class BasePreferenceFragment :
             .setCustomAnimations(
                 R.animator.fragment_enter,
                 R.animator.fragment_exit,
-                R.animator.fragment_pop_enter,
-                R.animator.fragment_pop_exit,
+                0,
+                0,
             )
-        if (activity.isTwoPaneLayout) {
-            if (this is SettingsFragment) {
-                if (fragmentManager.backStackEntryCount > 0) {
-                    fragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
-                }
-            } else {
-                transaction.addToBackStack(null)
+        if (activity.isTwoPaneLayout && this is SettingsFragment) {
+            if (fragmentManager.backStackEntryCount > 0) {
+                fragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
             }
             transaction.replace(R.id.fragment_detail, fragment)
         } else {
+            val containerId = if (activity.isTwoPaneLayout) R.id.fragment_detail else R.id.fragment
+            val existing = fragmentManager.findFragmentById(containerId)
+            if (existing != null) {
+                transaction.hide(existing).setMaxLifecycle(existing, Lifecycle.State.STARTED)
+            }
             transaction
-                .replace(R.id.fragment, fragment)
+                .add(containerId, fragment)
                 .addToBackStack(null)
         }
         transaction.commitAllowingStateLoss()
