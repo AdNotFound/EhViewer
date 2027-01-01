@@ -35,7 +35,10 @@ import com.hippo.util.SqlUtils;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class Hosts {
     private static final int VERSION_1 = 1;
@@ -46,6 +49,7 @@ public class Hosts {
     private static final int DB_VERSION = VERSION_1;
 
     private final SQLiteDatabase db;
+    private volatile Map<String, List<InetAddress>> mCache;
 
     public Hosts(Context context, String name) {
         SQLiteOpenHelper helper = new MSQLiteBuilder()
@@ -268,42 +272,69 @@ public class Hosts {
         return data;
     }
 
+    private Map<String, List<InetAddress>> getCache() {
+        Map<String, List<InetAddress>> cache = mCache;
+        if (cache != null) {
+            return cache;
+        }
+        synchronized (this) {
+            cache = mCache;
+            if (cache != null) {
+                return cache;
+            }
+            cache = loadCacheLocked();
+            mCache = cache;
+            return cache;
+        }
+    }
+
+    private Map<String, List<InetAddress>> loadCacheLocked() {
+        Map<String, List<InetAddress>> map = new HashMap<>();
+        try (Cursor cursor = db.rawQuery("SELECT " + COLUMN_HOST + ", " + COLUMN_IP + " FROM " + TABLE_HOSTS + ";", null)) {
+            while (cursor.moveToNext()) {
+                String host = SqlUtils.getString(cursor, COLUMN_HOST, null);
+                String rawIp = SqlUtils.getString(cursor, COLUMN_IP, null);
+                if (host == null || !isValidHost(host) || rawIp == null || rawIp.isEmpty()) {
+                    continue;
+                }
+                List<InetAddress> addresses = parseAddresses(host, rawIp);
+                if (addresses != null) {
+                    map.put(host, addresses);
+                }
+            }
+        }
+        return Collections.unmodifiableMap(map);
+    }
+
+    @Nullable
+    private List<InetAddress> parseAddresses(String host, String rawIp) {
+        String[] ips = rawIp.split("\\+");
+        List<InetAddress> addresses = new ArrayList<>(ips.length);
+        for (String ip : ips) {
+            InetAddress address = toInetAddress(host, ip);
+            if (address != null) {
+                addresses.add(address);
+            }
+        }
+        return addresses.isEmpty() ? null : Collections.unmodifiableList(addresses);
+    }
+
     /**
      * Gets a InetAddress with the host.
      */
     @Nullable
-    public synchronized List<InetAddress> get(String host) {
+    public List<InetAddress> get(String host) {
         if (!isValidHost(host)) {
             return null;
         }
-        try (Cursor cursor = db.rawQuery("SELECT * FROM " + TABLE_HOSTS + " WHERE " + COLUMN_HOST + " = ?;", new String[]{host})) {
-            if (cursor.moveToNext()) {
-                String rawIp = SqlUtils.getString(cursor, COLUMN_IP, null);
-                if (rawIp == null || rawIp.isEmpty()) {
-                    return null;
-                }
-                String[] ips = rawIp.split("\\+");
-                List<InetAddress> addresses = new ArrayList<>();
-                for (String ip : ips) {
-                    InetAddress address = toInetAddress(host, ip);
-                    if (address != null) {
-                        addresses.add(address);
-                    }
-                }
-                return addresses.isEmpty() ? null : addresses;
-            } else {
-                return null;
-            }
-        }
+        return getCache().get(host);
     }
 
-    public synchronized boolean contains(String host) {
+    public boolean contains(String host) {
         if (!isValidHost(host)) {
             return false;
         }
-        try (Cursor cursor = db.rawQuery("SELECT * FROM " + TABLE_HOSTS + " WHERE " + COLUMN_HOST + " = ?;", new String[]{host})) {
-            return cursor.moveToNext();
-        }
+        return getCache().containsKey(host);
     }
 
     /**
@@ -318,12 +349,20 @@ public class Hosts {
         values.put(COLUMN_HOST, host);
         values.put(COLUMN_IP, ip);
 
-        if (contains(host)) {
+        if (getCache().containsKey(host)) {
             db.update(TABLE_HOSTS, values, COLUMN_HOST + " = ?", new String[]{host});
         } else {
             db.insert(TABLE_HOSTS, null, values);
         }
 
+        Map<String, List<InetAddress>> updated = new HashMap<>(getCache());
+        List<InetAddress> addresses = parseAddresses(host, ip);
+        if (addresses != null) {
+            updated.put(host, addresses);
+        } else {
+            updated.remove(host);
+        }
+        mCache = Collections.unmodifiableMap(updated);
         return true;
     }
 
@@ -332,6 +371,12 @@ public class Hosts {
      */
     public synchronized void delete(String host) {
         db.delete(TABLE_HOSTS, COLUMN_HOST + " = ?", new String[]{host});
+        Map<String, List<InetAddress>> current = mCache;
+        if (current != null && current.containsKey(host)) {
+            Map<String, List<InetAddress>> updated = new HashMap<>(current);
+            updated.remove(host);
+            mCache = Collections.unmodifiableMap(updated);
+        }
     }
 
     /**
