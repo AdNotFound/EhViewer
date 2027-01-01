@@ -16,7 +16,6 @@
 package com.hippo.ehviewer.widget
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Parcel
 import android.os.Parcelable
@@ -28,14 +27,13 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import coil3.load
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.client.data.ListUrlBuilder
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.unifile.UniFile
-import com.hippo.unifile.openInputStream
 import com.hippo.unifile.sha1
 import com.hippo.yorozuya.ViewUtils
-import java.io.FileInputStream
 
 class ImageSearchLayout @JvmOverloads constructor(
     context: Context,
@@ -80,24 +78,10 @@ class ImageSearchLayout @JvmOverloads constructor(
         if (null == imageUri) {
             return
         }
-        val context = context
-        UniFile.fromUri(context, imageUri)?.openInputStream().use {
-            val bitmap = BitmapFactory.decodeStream(it) ?: return
-            mImageUri = imageUri
-            mPreview!!.setImageBitmap(bitmap)
-            mPreview!!.setVisibility(VISIBLE)
-        }
-    }
-
-    private fun setImagePath(imagePath: String?) {
-        if (null == imagePath) {
-            return
-        }
-        FileInputStream(imagePath).use {
-            val bitmap = BitmapFactory.decodeStream(it) ?: return
-            mImageUri = imagePath.toUri()
-            mPreview!!.setImageBitmap(bitmap)
-            mPreview!!.setVisibility(VISIBLE)
+        mImageUri = imageUri
+        mPreview?.apply {
+            visibility = VISIBLE
+            load(imageUri)
         }
     }
 
@@ -113,14 +97,16 @@ class ImageSearchLayout @JvmOverloads constructor(
     override fun onSaveInstanceState(): Parcelable {
         val superState = super.onSaveInstanceState()
         val ss = SavedState(superState)
-        ss.imagePath = mImageUri.toString()
+        ss.imagePath = mImageUri?.toString()
         return ss
     }
 
     override fun onRestoreInstanceState(state: Parcelable) {
         val ss = state as SavedState
         super.onRestoreInstanceState(ss.superState)
-        setImagePath(ss.imagePath)
+        ss.imagePath?.takeIf { it.isNotEmpty() && it != "null" }?.let {
+            setImageUri(it.toUri())
+        }
     }
 
     interface Helper {

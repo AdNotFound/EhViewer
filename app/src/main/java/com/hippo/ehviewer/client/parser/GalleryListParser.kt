@@ -16,12 +16,12 @@
 package com.hippo.ehviewer.client.parser
 
 import android.util.Log
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.client.EhUtils
 import com.hippo.ehviewer.client.data.BaseGalleryInfo
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.client.exception.ParseException
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.util.ExceptionUtils
 import com.hippo.util.JsoupUtils
 import com.hippo.yorozuya.NumberUtils
@@ -207,7 +207,7 @@ object GalleryListParser {
             gi.favoriteSlot = parseFavoriteSlot(posted.attr("style"))
         }
         if (gi.favoriteSlot < 0) {
-            gi.favoriteSlot = if (EhDB.containLocalFavorites(gi.gid)) -1 else -2
+            gi.favoriteSlot = if (LocalFavoritesStore.contains(gi.gid)) -1 else -2
         }
 
         // Rating

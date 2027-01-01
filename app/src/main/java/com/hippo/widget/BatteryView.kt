@@ -23,6 +23,7 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.os.BatteryManager
 import android.util.AttributeSet
+import android.view.View
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.content.withStyledAttributes
 import com.hippo.drawable.BatteryDrawable
@@ -134,7 +135,7 @@ class BatteryView @JvmOverloads constructor(
     }
 
     private fun startCharger() {
-        if (!mIsChargerWorking) {
+        if (!mIsChargerWorking && isShown && mAttached) {
             getHandler().post(mCharger)
             mIsChargerWorking = true
         }
@@ -144,6 +145,17 @@ class BatteryView @JvmOverloads constructor(
         if (mIsChargerWorking) {
             getHandler().removeCallbacks(mCharger)
             mIsChargerWorking = false
+        }
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (isShown) {
+            if (mCharging && mLevel != 100) {
+                startCharger()
+            }
+        } else {
+            stopCharger()
         }
     }
 

@@ -15,7 +15,6 @@
  */
 package com.hippo.ehviewer.client.parser
 
-import com.hippo.ehviewer.EhDB
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhFilter
 import com.hippo.ehviewer.client.EhUtils
@@ -33,6 +32,7 @@ import com.hippo.ehviewer.client.exception.EhException
 import com.hippo.ehviewer.client.exception.OffensiveException
 import com.hippo.ehviewer.client.exception.ParseException
 import com.hippo.ehviewer.client.exception.PiningException
+import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.util.ExceptionUtils
 import com.hippo.util.JsoupUtils
 import com.hippo.util.toEpochMillis
@@ -224,7 +224,7 @@ object GalleryDetailParser {
                     }
                 }
             }
-            if (gd.favoriteSlot == -2 && EhDB.containLocalFavorites(gd.gid)) {
+            if (gd.favoriteSlot == -2 && LocalFavoritesStore.contains(gd.gid)) {
                 gd.favoriteSlot = -1
             }
         } catch (e: Throwable) {

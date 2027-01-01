@@ -20,7 +20,6 @@ coil = "3.7.0"
 drawer = "1.0.3"
 google-android-material = "1.14.0"
 jsoup = "1.24.1"
-re2j = "1.8"
 junit4 = "4.13.2"
 kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
@@ -61,7 +60,6 @@ drawer = { module = "com.drakeet.drawer:drawer", version.ref = "drawer" }
 jsUri = "com.github.salomonbrys.kue:kue-core:1.2.0"
 json = "org.json:json:20261213"
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
-re2j = { module = "com.google.re2j:re2j", version.ref = "re2j" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
