@@ -110,4 +110,41 @@ class EhTagIndexTest {
         val unrelatedTwoWords = index.suggest("sister glasses", translate = true, limit = 5, contiguousOnly = true)
         assertTrue(unrelatedTwoWords.isEmpty())
     }
+
+    @Test
+    fun bitsetPrefilterKeepsAllScoringPaths() {
+        val big = EhTagIndex.fromTagGroups(
+            mapOf(
+                "f" to (0 until 5_000).associate { "filler tag $it" to "填充$it" } + mapOf(
+                    "glasses-wearing older sister" to "戴眼镜的姐姐",
+                    "dark glasses" to "墨镜",
+                ),
+                "m" to mapOf("dark glasses" to "墨镜"),
+                "l" to mapOf("chinese" to "汉语"),
+            ),
+        )
+        // Word-boundary, multi-term, contiguous, translation, and alias paths
+        // must all survive candidate pruning.
+        assertTrue(big.suggest("sister", translate = true, limit = 5)
+            .any { it.fullKeyword == "f:glasses-wearing older sister" })
+        assertEquals(
+            listOf("f:dark glasses"),
+            big.suggest("f:dark glasses", translate = true, limit = 5).map { it.fullKeyword },
+        )
+        assertEquals(
+            listOf("f:dark glasses"),
+            big.suggest("f:dark glasses", translate = true, limit = 5, contiguousOnly = true)
+                .map { it.fullKeyword },
+        )
+        assertTrue(big.suggest("眼镜", translate = true, limit = 5)
+            .any { it.fullKeyword == "f:glasses-wearing older sister" })
+        assertEquals("l:chinese", big.suggest("中文", translate = true, limit = 5).first().fullKeyword)
+        assertTrue(big.suggest("zzzz", translate = true, limit = 5).isEmpty())
+        // Small namespaces take the bucket scan, large ones the range AND.
+        assertEquals(
+            listOf("m:dark glasses"),
+            big.suggest("m:dark glasses", translate = true, limit = 5).map { it.fullKeyword },
+        )
+        assertTrue(EhTagIndex.EMPTY.suggest("glasses", translate = true, limit = 5).isEmpty())
+    }
 }
