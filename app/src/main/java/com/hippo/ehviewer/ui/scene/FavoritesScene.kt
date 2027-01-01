@@ -885,6 +885,12 @@ class FavoritesScene :
         navigateBack()
     }
 
+    override fun canHandleSearchBack(): Boolean =
+        mainActivity?.isDrawerOpen != true &&
+            mFabLayout?.isExpanded != true &&
+            mRecyclerView?.isInCustomChoice != true &&
+            mSearchMode
+
     // SearchBar.Helper
     override fun onReceiveContent(uri: Uri?) {}
 

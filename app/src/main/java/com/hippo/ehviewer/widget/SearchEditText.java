@@ -91,7 +91,7 @@ public class SearchEditText extends AppCompatEditText {
             mUnregisterBack.run();
             mUnregisterBack = null;
         }
-        boolean shouldIntercept = mListener == null || mListener.shouldInterceptSearchBack();
+        boolean shouldIntercept = mListener != null && mListener.shouldInterceptSearchBack();
         if (!focused || !isAttachedToWindow() || !shouldIntercept) {
             if (mBackPreviewActive) {
                 mBackPreviewActive = false;
@@ -122,11 +122,13 @@ public class SearchEditText extends AppCompatEditText {
         return new OnBackAnimationCallback() {
             @Override
             public void onBackStarted(@NonNull BackEvent backEvent) {
-                mBackPreviewActive = true;
-                if (mListener != null) {
-                    mListener.onSearchBackStarted();
-                    mListener.onSearchBackProgressed(backEvent.getProgress());
+                if (mListener == null || !mListener.shouldInterceptSearchBack()) {
+                    mBackPreviewActive = false;
+                    return;
                 }
+                mBackPreviewActive = true;
+                mListener.onSearchBackStarted();
+                mListener.onSearchBackProgressed(backEvent.getProgress());
             }
 
             @Override
