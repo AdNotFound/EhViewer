@@ -151,7 +151,10 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
 
     private suspend fun doRealWork(index: Int) {
         val rawBuffer = extractToByteBuffer(index)
-        rawBuffer ?: return
+        if (rawBuffer == null) {
+            currentCoroutineContext().ensureActive()
+            return notifyPageFailed(index, GetText.getString(R.string.error_decoding_failed))
+        }
         check(rawBuffer.isDirect)
         val buffer: ByteBuffer
         val src: ByteBufferSource
