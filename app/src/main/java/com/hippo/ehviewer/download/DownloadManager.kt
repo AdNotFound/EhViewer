@@ -604,7 +604,7 @@ object DownloadManager : OnSpiderListener {
             for (i in toPosition until fromPosition) {
                 val aTime = mAllInfoList[i].time
                 val bTime = mAllInfoList[i + 1].time
-                mAllInfoList[i].time = if (aTime == bTime) bTime + 1 else bTime
+                mAllInfoList[i].time = if (aTime == bTime) bTime - 1 else bTime
             }
             mAllInfoList[fromPosition].time = time
             mAllInfoList.slice(toPosition..fromPosition)
@@ -613,7 +613,7 @@ object DownloadManager : OnSpiderListener {
             for (i in toPosition downTo fromPosition + 1) {
                 val aTime = mAllInfoList[i].time
                 val bTime = mAllInfoList[i - 1].time
-                mAllInfoList[i].time = if (aTime == bTime) bTime - 1 else bTime
+                mAllInfoList[i].time = if (aTime == bTime) bTime + 1 else bTime
             }
             mAllInfoList[fromPosition].time = time
             mAllInfoList.slice(fromPosition..toPosition)
