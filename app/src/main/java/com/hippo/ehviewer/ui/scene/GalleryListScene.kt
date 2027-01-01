@@ -111,6 +111,7 @@ import com.hippo.scene.LocalBackPreview
 import com.hippo.scene.SceneFragment
 import com.hippo.util.getParcelableCompat
 import com.hippo.util.isAtLeastQ
+import com.hippo.util.isAtLeastU
 import com.hippo.util.launchIO
 import com.hippo.util.toEpochMillis
 import com.hippo.util.withUIContext
@@ -568,6 +569,7 @@ class GalleryListScene :
         val newState = mState
         mState = STATE_NORMAL
         setState(newState, false)
+        updateBackHandling()
 
         // Only refresh for the first time
         if (!mHasFirstRefresh) {
@@ -742,7 +744,7 @@ class GalleryListScene :
         mFabLayout?.isExpanded == true -> ({ mFabLayout?.setExpanded(expanded = false, animation = true) })
         mState == STATE_SIMPLE_SEARCH || mState == STATE_SEARCH -> ({ setState(STATE_NORMAL) })
         mState == STATE_SEARCH_SHOW_LIST -> ({ setState(STATE_SEARCH) })
-        stackIndex == 0 -> ::checkDoubleClickExit
+        stackIndex == 0 && !isAtLeastU -> ::checkDoubleClickExit
         else -> null
     }
 
@@ -1064,6 +1066,7 @@ class GalleryListScene :
     }
 
     override fun onExpand(expanded: Boolean) {
+        updateBackHandling()
         mFabLayout?.primaryFab?.contentDescription = getString(
             if (expanded) R.string.ui_close_actions else R.string.ui_more_actions,
         )
@@ -1415,6 +1418,7 @@ class GalleryListScene :
                     }
                 }
             }
+            updateBackHandling()
         }
     }
 
