@@ -83,7 +83,6 @@ android {
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
     }
@@ -190,8 +189,6 @@ dependencies {
     implementation(libs.ktor.utils)
     implementation(libs.jsoup)
     implementation(libs.re2j)
-
-    coreLibraryDesugaring(libs.desugar)
 
     testImplementation(libs.junit4)
     testImplementation(libs.json)
