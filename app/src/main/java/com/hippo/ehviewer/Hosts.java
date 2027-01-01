@@ -349,9 +349,7 @@ public class Hosts {
         values.put(COLUMN_HOST, host);
         values.put(COLUMN_IP, ip);
 
-        if (getCache().containsKey(host)) {
-            db.update(TABLE_HOSTS, values, COLUMN_HOST + " = ?", new String[]{host});
-        } else {
+        if (db.update(TABLE_HOSTS, values, COLUMN_HOST + " = ?", new String[]{host}) == 0) {
             db.insert(TABLE_HOSTS, null, values);
         }
 
