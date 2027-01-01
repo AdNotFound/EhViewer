@@ -107,6 +107,7 @@ import com.hippo.ehviewer.widget.SearchSyntaxMode
 import com.hippo.ehviewer.widget.SearchLayout
 import com.hippo.ehviewer.store.LocalFavoritesStore
 import com.hippo.scene.Announcer
+import com.hippo.scene.LocalBackPreview
 import com.hippo.scene.SceneFragment
 import com.hippo.util.getParcelableCompat
 import com.hippo.util.isAtLeastQ
@@ -227,6 +228,7 @@ class GalleryListScene :
     private lateinit var mUrlBuilder: ListUrlBuilder
     private var mQuickSearchList: MutableList<QuickSearch> = ArrayList()
     private var mQuickSearchJob: Job? = null
+    private var mContentLayout: ContentLayout? = null
     private var mRecyclerView: EasyRecyclerView? = null
     private var mAdapter: GalleryListAdapter? = null
     private var mHelper: GalleryListHelper? = null
@@ -493,9 +495,10 @@ class GalleryListScene :
         mHideActionFabSlop = ViewConfiguration.get(context).scaledTouchSlop
         mShowActionFab = true
         val mainLayout = ViewUtils.`$$`(view, R.id.main_layout)
-        val mContentLayout = ViewUtils.`$$`(mainLayout, R.id.content_layout) as ContentLayout
-        mRecyclerView = mContentLayout.recyclerView
-        val fastScroller = mContentLayout.fastScroller
+        val contentLayout = ViewUtils.`$$`(mainLayout, R.id.content_layout) as ContentLayout
+        mContentLayout = contentLayout
+        mRecyclerView = contentLayout.recyclerView
+        val fastScroller = contentLayout.fastScroller
         mSearchLayout = ViewUtils.`$$`(mainLayout, R.id.search_layout) as SearchLayout
         mSearchBar = ViewUtils.`$$`(mainLayout, R.id.search_bar) as SearchBar
         mFabLayout = ViewUtils.`$$`(mainLayout, R.id.fab_layout) as FabLayout
@@ -510,12 +513,12 @@ class GalleryListScene :
         )
         val paddingTopSB = resources.getDimensionPixelOffset(R.dimen.gallery_padding_top_search_bar)
         val paddingBottomFab = resources.getDimensionPixelOffset(R.dimen.gallery_padding_bottom_fab)
-        mViewTransition = BringOutTransition(mContentLayout, mSearchLayout)
+        mViewTransition = BringOutTransition(contentLayout, mSearchLayout)
         mHelper = GalleryListHelper()
-        mContentLayout.setHelper(mHelper!!)
+        contentLayout.setHelper(mHelper!!)
         mHelper!!.setEmptyAction(R.string.search) { setState(STATE_SEARCH) }
-        mContentLayout.fastScroller.setOnDragHandlerListener(this)
-        mContentLayout.setFitPaddingTop(paddingTopSB)
+        contentLayout.fastScroller.setOnDragHandlerListener(this)
+        contentLayout.setFitPaddingTop(paddingTopSB)
         mAdapter = GalleryListAdapter(
             inflater,
             resources,
@@ -601,6 +604,7 @@ class GalleryListScene :
             mFabLayout = null
         }
         mAdapter = null
+        mContentLayout = null
         mSearchLayout = null
         mSearchBar = null
         mSearchFab = null
@@ -740,6 +744,124 @@ class GalleryListScene :
         mState == STATE_SEARCH_SHOW_LIST -> ({ setState(STATE_SEARCH) })
         stackIndex == 0 -> ::checkDoubleClickExit
         else -> null
+    }
+
+    override fun createLocalBackPreview(swipeEdge: Int): LocalBackPreview? {
+        if (mFabLayout?.isExpanded == true) return null
+        return when (mState) {
+            STATE_SEARCH -> {
+                val searchLayout = mSearchLayout ?: return null
+                val contentLayout = mContentLayout ?: return null
+                val actionFab = mFabLayout?.primaryFab
+                val searchFab = mSearchFab
+                searchLayout.animate().cancel()
+                contentLayout.animate().cancel()
+                fabAnimator?.cancel()
+                fabAnimator = null
+                searchFab?.animate()?.cancel()
+                mLeftDrawable?.cancelAnimation()
+                mRightDrawable?.cancelAnimation()
+                object : LocalBackPreview {
+                    override fun seek(progress: Float, swipeEdge: Int) {
+                        contentLayout.visibility = View.VISIBLE
+                        val searchScale = 1f - 0.3f * progress
+                        searchLayout.alpha = 1f - progress
+                        searchLayout.scaleX = searchScale
+                        searchLayout.scaleY = searchScale
+                        val contentScale = 0.7f + 0.3f * progress
+                        contentLayout.alpha = progress
+                        contentLayout.scaleX = contentScale
+                        contentLayout.scaleY = contentScale
+                        mLeftDrawable?.progress = 1f - progress
+                        mRightDrawable?.progress = 1f - progress
+                        if (searchFab != null && actionFab != null) {
+                            if (progress < 0.5f) {
+                                val fabOut = 1f - progress * 2f
+                                searchFab.visibility = View.VISIBLE
+                                searchFab.scaleX = fabOut
+                                searchFab.scaleY = fabOut
+                                actionFab.visibility = View.INVISIBLE
+                                actionFab.scaleX = 0f
+                                actionFab.scaleY = 0f
+                                actionFab.rotation = -45f
+                            } else {
+                                val fabIn = (progress - 0.5f) * 2f
+                                searchFab.visibility = View.INVISIBLE
+                                searchFab.scaleX = 0f
+                                searchFab.scaleY = 0f
+                                actionFab.visibility = View.VISIBLE
+                                actionFab.scaleX = fabIn
+                                actionFab.scaleY = fabIn
+                                actionFab.rotation = -45f * (1f - fabIn)
+                            }
+                        }
+                    }
+
+                    override fun commit() {
+                        setState(STATE_NORMAL, false)
+                        searchLayout.scaleX = 1f
+                        searchLayout.scaleY = 1f
+                        searchLayout.alpha = 0f
+                        searchLayout.visibility = View.GONE
+                        contentLayout.scaleX = 1f
+                        contentLayout.scaleY = 1f
+                        contentLayout.alpha = 1f
+                        contentLayout.visibility = View.VISIBLE
+                        mFabLayout?.primaryFab?.rotation = 0f
+                        mLeftDrawable?.setMenu(0L)
+                        mRightDrawable?.setAdd(0L)
+                    }
+
+                    override fun dispose(committed: Boolean) {
+                        if (!committed) {
+                            searchLayout.alpha = 1f
+                            searchLayout.scaleX = 1f
+                            searchLayout.scaleY = 1f
+                            searchLayout.visibility = View.VISIBLE
+                            contentLayout.alpha = 0f
+                            contentLayout.scaleX = 1f
+                            contentLayout.scaleY = 1f
+                            contentLayout.visibility = View.GONE
+                            mLeftDrawable?.progress = 1f
+                            mRightDrawable?.progress = 1f
+                            searchFab?.apply {
+                                visibility = View.VISIBLE
+                                scaleX = 1f
+                                scaleY = 1f
+                            }
+                            actionFab?.apply {
+                                visibility = View.INVISIBLE
+                                scaleX = 0f
+                                scaleY = 0f
+                                rotation = 0f
+                            }
+                        }
+                    }
+                }
+            }
+            STATE_SIMPLE_SEARCH, STATE_SEARCH_SHOW_LIST -> {
+                val searchBar = mSearchBar ?: return null
+                if (!searchBar.startBackPreview()) return null
+                val targetState = if (mState == STATE_SIMPLE_SEARCH) STATE_NORMAL else STATE_SEARCH
+                object : LocalBackPreview {
+                    override fun seek(progress: Float, swipeEdge: Int) {
+                        searchBar.seekBackPreview(progress)
+                    }
+
+                    override fun commit() {
+                        searchBar.finishBackPreviewOnCommit()
+                        setState(targetState, true)
+                    }
+
+                    override fun dispose(committed: Boolean) {
+                        if (!committed) {
+                            searchBar.cancelBackPreview(animate = false)
+                        }
+                    }
+                }
+            }
+            else -> null
+        }
     }
 
     private fun checkDoubleClickExit() {
@@ -1180,10 +1302,14 @@ class GalleryListScene :
             fabAnimator!!.start()
         } else {
             mFabLayout!!.setExpanded(expanded = false, animation = false)
+            fabAnimator?.cancel()
+            fabAnimator = null
+            mSearchFab!!.animate().cancel()
             val fab: View? = mFabLayout!!.primaryFab
             fab!!.visibility = View.VISIBLE
             fab.scaleX = 1.0f
             fab.scaleY = 1.0f
+            fab.rotation = 0.0f
             mSearchFab!!.visibility = View.INVISIBLE
             mSearchFab!!.scaleX = 0.0f
             mSearchFab!!.scaleY = 0.0f

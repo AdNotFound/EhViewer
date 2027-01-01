@@ -418,8 +418,19 @@ class MyTagsFragment : BaseFragment() {
 
     override fun getFragmentTitle(): Int = R.string.my_tags
 
+    override fun onResume() {
+        super.onResume()
+        backPressedCallback.isEnabled = isSelectionModeUi
+    }
+
+    override fun onPause() {
+        backPressedCallback.isEnabled = false
+        super.onPause()
+    }
+
     private fun openWebFallback() {
         val activity = requireActivity() as SettingsActivity
+        activity.finishBackPreview()
         val fragment = MyTagsWebViewFragment.newInstance(controller.currentTagSet)
         val containerId = if (activity.isTwoPaneLayout) R.id.fragment_detail else R.id.fragment
         activity.supportFragmentManager
@@ -428,10 +439,12 @@ class MyTagsFragment : BaseFragment() {
             .setCustomAnimations(
                 R.animator.fragment_enter,
                 R.animator.fragment_exit,
-                R.animator.fragment_pop_enter,
-                R.animator.fragment_pop_exit,
+                0,
+                0,
             )
-            .replace(containerId, fragment)
+            .hide(this)
+            .setMaxLifecycle(this, Lifecycle.State.STARTED)
+            .add(containerId, fragment)
             .addToBackStack(null)
             .commitAllowingStateLoss()
     }
@@ -474,7 +487,7 @@ class MyTagsFragment : BaseFragment() {
         isSelectionModeUi = state.isSelectionMode
         renderedTagSetColor = state.currentTagSetColor
         renderedTagSetEnabled = state.currentTagSetEnabled
-        backPressedCallback.isEnabled = state.isSelectionMode
+        backPressedCallback.isEnabled = state.isSelectionMode && isResumed
 
         selectionBar?.visibility = if (state.isSelectionMode) View.VISIBLE else View.GONE
         if (state.isSelectionMode) {

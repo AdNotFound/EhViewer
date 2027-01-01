@@ -432,17 +432,32 @@ abstract class StageActivity : EhActivity() {
 
     protected open fun localBackAction(): (() -> Unit)? = topScene?.localBackAction()
 
+    protected open fun createLocalBackPreview(swipeEdge: Int): LocalBackPreview? = topScene?.createLocalBackPreview(swipeEdge)
+
+    protected fun finishBackPreview() {
+        finishPreview()
+    }
+
     internal fun updateBackHandling() {
         sceneBack.isEnabled = sceneCount > 1 || localBackAction() != null
     }
 
     private var preview: SceneBackPreview? = null
+    private var localPreview: LocalBackPreviewSession? = null
     private var gestureScene: SceneFragment? = null
     private var startedLocally = false
     private val sceneBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackStarted(backEvent: BackEventCompat) {
-            val activePreview = preview
             val currentTop = topScene
+            val activeLocal = localPreview
+            if (activeLocal != null && activeLocal.isSettling && !activeLocal.committed && activeLocal.current === currentTop && localBackAction() != null) {
+                activeLocal.cancelSettle()
+                gestureScene = currentTop
+                startedLocally = true
+                activeLocal.seekGesture(backEvent.progress, backEvent.swipeEdge)
+                return
+            }
+            val activePreview = preview
             if (activePreview != null && activePreview.isSettling && !activePreview.committed && activePreview.current === currentTop) {
                 activePreview.cancelSettle()
                 gestureScene = currentTop
@@ -455,7 +470,14 @@ abstract class StageActivity : EhActivity() {
             gestureScene = topScene
             val current = gestureScene ?: return
             startedLocally = localBackAction() != null
-            if (startedLocally || sceneCount < 2) return
+            if (startedLocally) {
+                val created = createLocalBackPreview(backEvent.swipeEdge) ?: return
+                localPreview = LocalBackPreviewSession(current, created, backEvent.swipeEdge, ::finishPreview).also {
+                    it.seek(backEvent.progress, backEvent.swipeEdge)
+                }
+                return
+            }
+            if (sceneCount < 2) return
             val previous = findSceneByTag(mSceneTagList[mSceneTagList.lastIndex - 1]) ?: return
             val view = current.view ?: return
             if (!previous.isDetached || !view.isLaidOut || view.animation != null) return
@@ -475,30 +497,52 @@ abstract class StageActivity : EhActivity() {
         }
 
         override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-            preview?.seekGesture(backEvent.progress, backEvent.swipeEdge)
+            (localPreview ?: preview)?.let { active ->
+                when (active) {
+                    is LocalBackPreviewSession -> active.seekGesture(backEvent.progress, backEvent.swipeEdge)
+                    is SceneBackPreview -> active.seekGesture(backEvent.progress, backEvent.swipeEdge)
+                }
+            }
         }
 
         override fun handleOnBackCancelled() {
             gestureScene = null
             startedLocally = false
+            localPreview?.settle(false)
             preview?.settle(false)
         }
 
         override fun handleOnBackPressed() {
+            if (localPreview?.let { it.isSettling && it.committed } == true ||
+                preview?.let { it.isSettling && it.committed } == true
+            ) {
+                return
+            }
             val started = gestureScene
             val wasStartedLocally = startedLocally
             gestureScene = null
             startedLocally = false
-            if (preview?.isSettling == true) finishPreview()
+            if (localPreview?.isSettling == true || preview?.isSettling == true) finishPreview()
             val current = topScene ?: return
-            if (started != null && started !== current) return
+            if (started != null && started !== current) {
+                finishPreview()
+                return
+            }
             val action = localBackAction()
             when {
                 action != null -> {
-                    finishPreview()
-                    action()
+                    val activeLocal = localPreview
+                    if (activeLocal != null && wasStartedLocally && started === current) {
+                        activeLocal.settle(true)
+                    } else {
+                        finishPreview()
+                        action()
+                    }
                 }
-                started != null && wasStartedLocally -> return
+                started != null && wasStartedLocally -> {
+                    finishPreview()
+                    return
+                }
                 preview != null -> preview?.settle(true)
                 else -> current.finish(current.backTransition())
             }
@@ -508,6 +552,15 @@ abstract class StageActivity : EhActivity() {
     private fun finishPreview() {
         gestureScene = null
         startedLocally = false
+        val activeLocal = localPreview
+        if (activeLocal != null) {
+            localPreview = null
+            val shouldCommit = activeLocal.committed && !isFinishing && !isDestroyed && !supportFragmentManager.isStateSaved
+            if (shouldCommit) {
+                activeLocal.commit()
+            }
+            activeLocal.dispose(shouldCommit)
+        }
         val active = preview ?: return
         preview = null
         active.dispose()

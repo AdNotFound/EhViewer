@@ -43,6 +43,8 @@ import android.view.View
 import android.view.View.OnLongClickListener
 import android.view.ViewAnimationUtils
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
+import androidx.activity.BackEventCompat
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
@@ -150,6 +152,7 @@ import com.hippo.ehviewer.widget.GalleryRatingBar.OnUserRateListener
 import com.hippo.ehviewer.widget.SidebarResizeHandle
 import com.hippo.ehviewer.widget.TagSuggestionAdapter
 import com.hippo.scene.Announcer
+import com.hippo.scene.LocalBackPreview
 import com.hippo.scene.SceneFragment
 import com.hippo.scene.TransitionHelper
 import com.hippo.util.AppHelper
@@ -822,6 +825,8 @@ class GalleryDetailScene :
         val container = mRightOverlayContainer ?: return
         mDetailOverlayClosing = false
         container.removeCallbacks(mHideDetailOverlayRunnable)
+        container.translationX = 0f
+        container.alpha = 1f
         container.visibility = View.VISIBLE
         childFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
@@ -854,6 +859,27 @@ class GalleryDetailScene :
         }
         container.removeCallbacks(mHideDetailOverlayRunnable)
         container.postDelayed(mHideDetailOverlayRunnable, DETAIL_OVERLAY_CLOSE_DURATION)
+        updateBackHandling()
+    }
+
+    private fun closeDetailOverlayImmediate() {
+        val container = mRightOverlayContainer ?: return
+        if (mDetailOverlayClosing) return
+        container.removeCallbacks(mHideDetailOverlayRunnable)
+        mDetailOverlayClosing = false
+        childFragmentManager.findFragmentById(R.id.right_overlay_container)?.let {
+            val tx = childFragmentManager.beginTransaction()
+                .setReorderingAllowed(true)
+                .remove(it)
+            if (childFragmentManager.isStateSaved) {
+                tx.commitAllowingStateLoss()
+            } else {
+                tx.commitNowAllowingStateLoss()
+            }
+        }
+        container.translationX = 0f
+        container.alpha = 1f
+        container.visibility = View.GONE
         updateBackHandling()
     }
 
@@ -2292,6 +2318,33 @@ class GalleryDetailScene :
         if (!isDetailOverlayVisible || mDetailOverlayClosing) return null
         val overlayScene = childFragmentManager.findFragmentById(R.id.right_overlay_container) as? SceneFragment
         return overlayScene?.localBackAction() ?: ::closeDetailOverlay
+    }
+
+    override fun createLocalBackPreview(swipeEdge: Int): LocalBackPreview? {
+        if (!isDetailOverlayVisible || mDetailOverlayClosing || childFragmentManager.isStateSaved) return null
+        val overlayScene = childFragmentManager.findFragmentById(R.id.right_overlay_container) as? SceneFragment
+        if (overlayScene?.localBackAction() != null) {
+            return overlayScene.createLocalBackPreview(swipeEdge)
+        }
+        val container = mRightOverlayContainer ?: return null
+        if (!container.isLaidOut || container.animation != null || overlayScene?.view?.animation != null) return null
+        val slide = PathInterpolator(0.1f, 0.1f, 0f, 1f)
+        return object : LocalBackPreview {
+            override fun seek(progress: Float, swipeEdge: Int) {
+                val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                container.translationX = direction * container.width * 0.08f * slide.getInterpolation(progress)
+                container.alpha = 1f - progress
+            }
+
+            override fun commit() {
+                closeDetailOverlayImmediate()
+            }
+
+            override fun dispose(committed: Boolean) {
+                container.translationX = 0f
+                container.alpha = 1f
+            }
+        }
     }
 
     override fun backTransition(): TransitionHelper? {

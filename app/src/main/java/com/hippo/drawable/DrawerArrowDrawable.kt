@@ -70,6 +70,7 @@ class DrawerArrowDrawable(context: Context, color: Int) : Drawable() {
 
     // The interpolated version of the original progress
     private var mProgress = 0f
+    private var mAnimator: ObjectAnimator? = null
 
     init {
         val resources = context.resources
@@ -188,15 +189,23 @@ class DrawerArrowDrawable(context: Context, color: Int) : Drawable() {
         setShape(true, duration)
     }
 
+    fun cancelAnimation() {
+        mAnimator?.cancel()
+        mAnimator = null
+    }
+
     private fun setShape(arrow: Boolean, duration: Long) {
         if (!((!arrow && mProgress == 0f) || (arrow && mProgress == 1f))) {
             val endProgress = if (arrow) 1f else 0f
+            mAnimator?.cancel()
+            mAnimator = null
             if (duration <= 0) {
                 progress = endProgress
             } else {
                 val oa = ObjectAnimator.ofFloat(this, "progress", endProgress)
                 oa.setDuration(duration)
                 oa.setAutoCancel(true)
+                mAnimator = oa
                 oa.start()
             }
         }

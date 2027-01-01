@@ -26,8 +26,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.LinearInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import androidx.activity.BackEventCompat
 import androidx.core.animation.doOnEnd
@@ -49,7 +48,7 @@ internal class SceneBackPreview(
     private val container = front.parent as ViewGroup
     private val source = current.backTransition()?.sharedImage(previous)
     private val fade = AccelerateDecelerateInterpolator()
-    private val slide = AccelerateInterpolator(2f)
+    private val slide = PathInterpolator(0.1f, 0.1f, 0f, 1f)
     private var image: SharedImage? = null
     private var ready = false
     private var progress = 0f
@@ -127,9 +126,12 @@ internal class SceneBackPreview(
         val animation = ValueAnimator.ofFloat(progress, end)
         animator = animation
         animation.duration = (EXIT_DURATION_MS * abs(end - progress)).roundToLong()
-        animation.interpolator = LinearInterpolator()
+        animation.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
         animation.addUpdateListener { seek(it.animatedValue as Float) }
-        animation.doOnEnd { finish() }
+        animation.doOnEnd {
+            animator = null
+            finish()
+        }
         animation.start()
     }
 

@@ -26,6 +26,8 @@ import android.util.AttributeSet;
 import android.view.ContentInfo;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.window.BackEvent;
+import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -57,6 +59,7 @@ public class SearchEditText extends AppCompatEditText {
 
     @Nullable
     private Runnable mUnregisterBack;
+    private boolean mBackPreviewActive;
 
     @Override
     protected void onAttachedToWindow() {
@@ -76,6 +79,10 @@ public class SearchEditText extends AppCompatEditText {
         updateBackCallback(focused);
     }
 
+    public void refreshBackCallback() {
+        updateBackCallback(isFocused());
+    }
+
     private void updateBackCallback(boolean focused) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return;
@@ -84,7 +91,14 @@ public class SearchEditText extends AppCompatEditText {
             mUnregisterBack.run();
             mUnregisterBack = null;
         }
-        if (!focused || !isAttachedToWindow()) {
+        boolean shouldIntercept = mListener == null || mListener.shouldInterceptSearchBack();
+        if (!focused || !isAttachedToWindow() || !shouldIntercept) {
+            if (mBackPreviewActive) {
+                mBackPreviewActive = false;
+                if (mListener != null) {
+                    mListener.onSearchBackCancelled();
+                }
+            }
             return;
         }
         // Close suggestions and the IME together, as onKeyPreIme did before Android 13.
@@ -92,13 +106,54 @@ public class SearchEditText extends AppCompatEditText {
         if (dispatcher == null) {
             return;
         }
-        OnBackInvokedCallback callback = () -> {
-            if (mListener != null) {
-                mListener.onSearchBack();
-            }
-        };
+        OnBackInvokedCallback callback = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                ? createBackAnimationCallback()
+                : () -> {
+                    if (mListener != null) {
+                        mListener.onSearchBack();
+                    }
+                };
         dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
         mUnregisterBack = () -> dispatcher.unregisterOnBackInvokedCallback(callback);
+    }
+
+    @RequiresApi(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private OnBackInvokedCallback createBackAnimationCallback() {
+        return new OnBackAnimationCallback() {
+            @Override
+            public void onBackStarted(@NonNull BackEvent backEvent) {
+                mBackPreviewActive = true;
+                if (mListener != null) {
+                    mListener.onSearchBackStarted();
+                    mListener.onSearchBackProgressed(backEvent.getProgress());
+                }
+            }
+
+            @Override
+            public void onBackProgressed(@NonNull BackEvent backEvent) {
+                if (mBackPreviewActive && mListener != null) {
+                    mListener.onSearchBackProgressed(backEvent.getProgress());
+                }
+            }
+
+            @Override
+            public void onBackCancelled() {
+                if (mBackPreviewActive) {
+                    mBackPreviewActive = false;
+                    if (mListener != null) {
+                        mListener.onSearchBackCancelled();
+                    }
+                }
+            }
+
+            @Override
+            public void onBackInvoked() {
+                mBackPreviewActive = false;
+                if (mListener != null) {
+                    mListener.onSearchBack();
+                }
+            }
+        };
     }
 
     @Override
@@ -170,6 +225,19 @@ public class SearchEditText extends AppCompatEditText {
         void onClick();
 
         void onSearchBack();
+
+        default boolean shouldInterceptSearchBack() {
+            return true;
+        }
+
+        default void onSearchBackStarted() {
+        }
+
+        default void onSearchBackProgressed(float progress) {
+        }
+
+        default void onSearchBackCancelled() {
+        }
 
         void onReceiveContent(Uri uri);
 
