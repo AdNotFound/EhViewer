@@ -28,6 +28,7 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.textfield.TextInputLayout
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
+import com.hippo.okhttp.UAPresets
 import com.hippo.preference.DialogPreference
 import com.hippo.widget.CuteSpinner
 import com.hippo.yorozuya.ViewUtils
@@ -60,23 +61,22 @@ class UserAgentPreference @JvmOverloads constructor(
         mCustomInputLayout = ViewUtils.`$$`(dialog, R.id.custom_useragent_input_layout) as TextInputLayout
         mCustomInput = ViewUtils.`$$`(dialog, R.id.custom_useragent) as EditText
 
-        val currentUA = Settings.userAgent
-        val builtInIndex = Settings.builtInUserAgents.indexOf(currentUA)
+        val presetIndex = Settings.userAgentPresetIndex
 
-        if (builtInIndex >= 0) {
-            mSpinner!!.setSelection(builtInIndex)
+        if (presetIndex >= 0) {
+            mSpinner!!.setSelection(presetIndex)
         } else {
-            mSpinner!!.setSelection(Settings.builtInUserAgents.size)
+            mSpinner!!.setSelection(UAPresets.presetKeys.size)
             mCustomInputLayout!!.visibility = View.VISIBLE
-            mCustomInput!!.setText(currentUA)
+            mCustomInput!!.setText(Settings.userAgent)
         }
 
         mSpinner!!.onItemSelectedListener = this
 
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             val position = mSpinner!!.selectedItemPosition
-            val userAgent = if (position < Settings.builtInUserAgents.size) {
-                Settings.builtInUserAgents[position]
+            val storedValue = if (position < UAPresets.presetKeys.size) {
+                UAPresets.presetKeys[position]
             } else {
                 val custom = mCustomInput!!.text.toString().trim()
                 if (custom.isEmpty()) {
@@ -85,15 +85,15 @@ class UserAgentPreference @JvmOverloads constructor(
                 }
                 custom
             }
-            Settings.putUserAgent(userAgent)
-            updateSummary(userAgent)
+            Settings.putUserAgent(storedValue)
+            updateSummary(Settings.userAgent)
             dialog.dismiss()
         }
     }
 
     override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
         TransitionManager.beginDelayedTransition(mSpinner!!.parent as ViewGroup)
-        mCustomInputLayout!!.visibility = if (position == Settings.builtInUserAgents.size) View.VISIBLE else View.GONE
+        mCustomInputLayout!!.visibility = if (position == UAPresets.presetKeys.size) View.VISIBLE else View.GONE
         mCustomInputLayout!!.error = null
     }
 

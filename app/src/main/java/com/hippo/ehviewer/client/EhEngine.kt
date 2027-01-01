@@ -198,7 +198,7 @@ object EhEngine {
         val url = EhUrl.API_SIGN_IN
         val origin = "https://forums.e-hentai.org"
         Log.d(TAG, url)
-        return EhRequestBuilder(url, referer, origin)
+        return EhRequestBuilder(url, referer, origin, UAPresets.WEBVIEW_ANDROID)
             .post(builder.build())
             .executeAndParsingWith(SignInParser::parse)
     }
@@ -607,7 +607,7 @@ object EhEngine {
         val url = EhUrl.URL_NEWS
         val referer = EhUrl.REFERER_E
         Log.d(TAG, url)
-        return EhRequestBuilder(url, referer, ua = UAPresets.WEBVIEW_ANDROID).executeAndParsingWith {
+        return EhRequestBuilder(url, referer).executeAndParsingWith {
             if (parse) EventPaneParser.parse(this) else null
         }
     }
@@ -639,7 +639,7 @@ object EhEngine {
 
     private suspend fun getUConfigInternal(url: String) {
         Log.d(TAG, url)
-        EhRequestBuilder(url, ua = UAPresets.WEBVIEW_ANDROID).executeAndParsingWith(UserConfigParser::parse)
+        EhRequestBuilder(url).executeAndParsingWith(UserConfigParser::parse)
     }
 
     suspend fun getUConfig(url: String = EhUrl.uConfigUrl) {
