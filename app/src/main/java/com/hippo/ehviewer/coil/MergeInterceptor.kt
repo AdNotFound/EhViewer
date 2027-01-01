@@ -19,14 +19,19 @@ package com.hippo.ehviewer.coil
 
 import coil3.decode.DataSource
 import coil3.intercept.Interceptor
+import coil3.network.HttpException
 import coil3.request.ErrorResult
 import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import com.hippo.ehviewer.EhApplication.Companion.thumbCache
 import com.hippo.ehviewer.client.isPreviewKey
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 object MergeInterceptor : Interceptor {
     private class ActiveRequest(
@@ -37,6 +42,12 @@ object MergeInterceptor : Interceptor {
 
     private val activeRequests = mutableMapOf<String, ActiveRequest>()
     private var nextGeneration = 0L
+
+    private fun isTransientFailure(throwable: Throwable): Boolean = when (throwable) {
+        is HttpException -> throwable.response.code == 429 || throwable.response.code >= 500
+        is IOException -> true
+        else -> false
+    }
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val req = chain.request
@@ -66,14 +77,17 @@ object MergeInterceptor : Interceptor {
                             do {
                                 result = chain.proceed()
                                 if (result is SuccessResult) break
-                                if (result is ErrorResult && retryCount < maxRetries) {
+                                if (result is ErrorResult && retryCount < maxRetries && isTransientFailure(result.throwable)) {
                                     retryCount++
+                                    delay(200L * (1L shl (retryCount - 1)))
                                 } else {
                                     break
                                 }
                             } while (true)
                             if (result is ErrorResult) {
-                                thumbCache.remove(key)
+                                withContext(Dispatchers.IO) {
+                                    thumbCache.remove(key)
+                                }
                             }
                             result
                         } finally {

@@ -256,25 +256,29 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             throw IOException("Empty image response")
         }
 
-        suspend fun doSave(outFile: UniFile): Long {
+        suspend fun doSave(outFile: UniFile, sync: Boolean): Long {
             var ret = 0L
             runInterruptibleOkio {
                 // Hash received bytes directly instead of re-reading from slow/proxied storage
                 val hashing = HashingSource.sha1(response.body.source())
                 val output = outFile.openOutputStream()
                 output.sink().buffer().use { sink ->
-                    hashing.buffer().use { source ->
+                    hashing.use { source ->
                         while (true) {
                             val bytesRead = source.read(sink.buffer, 65536)
                             if (bytesRead == -1L) break
                             ret += bytesRead
-                            sink.emitCompleteSegments()
+                            if (sink.buffer.size >= 65536) {
+                                sink.emitCompleteSegments()
+                            }
                             notifyProgress(length, ret, bytesRead.toInt())
                         }
                     }
                     // Ensure data reaches storage before decoding on slow SD cards
                     sink.flush()
-                    runCatching { output.fd.sync() }
+                    if (sync) {
+                        runCatching { output.fd.sync() }
+                    }
                 }
                 fileHashRegex.find(url)?.let {
                     val expected = it.groupValues[1]
@@ -289,7 +293,7 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
 
         findDownloadFileForIndex(index, extension)?.let { outFile ->
             val received = try {
-                doSave(outFile)
+                doSave(outFile, sync = true)
             } catch (e: Throwable) {
                 outFile.delete()
                 downloadDir?.let { downloadDirIndex.remove(it, index, outFile) }
@@ -303,14 +307,14 @@ class SpiderDen(private val mGalleryInfo: GalleryInfo) {
             return valid
         }
 
-        // Read Mode, allow save to cache
+        // Read Mode, allow save to cache (Coil DiskCache commits atomically via journal)
         if (mode == SpiderQueen.MODE_READ) {
             val key = getImageKey(mGid, index)
             var received = 0L
             val edited = runCatching {
                 sCache.edit(key) {
                     metadata.toFile().writeText(extension)
-                    received = doSave(UniFile.fromFile(data.toFile())!!)
+                    received = doSave(UniFile.fromFile(data.toFile())!!, sync = false)
                     if (received <= 0 || (length >= 0 && received != length)) {
                         throw IOException("Incomplete image download: $received / $length")
                     }
