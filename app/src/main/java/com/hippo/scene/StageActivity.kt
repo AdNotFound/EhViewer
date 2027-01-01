@@ -142,6 +142,7 @@ abstract class StageActivity : EhActivity() {
     }
 
     override fun onDestroy() {
+        finishPreview()
         super.onDestroy()
         (applicationContext as SceneApplication).unregisterStageActivity(stageId)
     }
@@ -436,16 +437,25 @@ abstract class StageActivity : EhActivity() {
     }
 
     private var preview: SceneBackPreview? = null
+    private var gestureScene: SceneFragment? = null
+    private var startedLocally = false
     private val sceneBack = object : OnBackPressedCallback(false) {
-        private var gestureScene: SceneFragment? = null
-        private var startedLocally = false
-
         override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            val activePreview = preview
+            val currentTop = topScene
+            if (activePreview != null && activePreview.isSettling && !activePreview.committed && activePreview.current === currentTop) {
+                activePreview.cancelSettle()
+                gestureScene = currentTop
+                startedLocally = false
+                activePreview.seekGesture(backEvent.progress, backEvent.swipeEdge)
+                return
+            }
             finishPreview()
+            if (isFinishing || isDestroyed || supportFragmentManager.isStateSaved) return
             gestureScene = topScene
             val current = gestureScene ?: return
             startedLocally = localBackAction() != null
-            if (startedLocally || sceneCount < 2 || supportFragmentManager.isStateSaved) return
+            if (startedLocally || sceneCount < 2) return
             val previous = findSceneByTag(mSceneTagList[mSceneTagList.lastIndex - 1]) ?: return
             val view = current.view ?: return
             if (!previous.isDetached || !view.isLaidOut || view.animation != null) return
@@ -459,21 +469,26 @@ abstract class StageActivity : EhActivity() {
                 .setMaxLifecycle(previous, Lifecycle.State.STARTED)
                 .commitNow()
             view.bringToFront()
-            preview = SceneBackPreview(current, previous, ::finishPreview).also { it.seek(backEvent.progress) }
+            preview = SceneBackPreview(current, previous, backEvent.swipeEdge, ::finishPreview).also {
+                it.seek(backEvent.progress, backEvent.swipeEdge)
+            }
         }
 
         override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-            preview?.seek(backEvent.progress)
+            preview?.seekGesture(backEvent.progress, backEvent.swipeEdge)
         }
 
         override fun handleOnBackCancelled() {
             gestureScene = null
+            startedLocally = false
             preview?.settle(false)
         }
 
         override fun handleOnBackPressed() {
             val started = gestureScene
+            val wasStartedLocally = startedLocally
             gestureScene = null
+            startedLocally = false
             if (preview?.isSettling == true) finishPreview()
             val current = topScene ?: return
             if (started != null && started !== current) return
@@ -483,7 +498,7 @@ abstract class StageActivity : EhActivity() {
                     finishPreview()
                     action()
                 }
-                started != null && startedLocally -> return
+                started != null && wasStartedLocally -> return
                 preview != null -> preview?.settle(true)
                 else -> current.finish(current.backTransition())
             }
@@ -491,15 +506,23 @@ abstract class StageActivity : EhActivity() {
     }
 
     private fun finishPreview() {
+        gestureScene = null
+        startedLocally = false
         val active = preview ?: return
         preview = null
         active.dispose()
         val previous = active.previous
+        if (supportFragmentManager.isDestroyed) {
+            previous.isBackPreview = false
+            return
+        }
         val transaction = supportFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
             .setMaxLifecycle(previous, Lifecycle.State.RESUMED)
         if (active.committed) {
-            mSceneTagList.removeAt(mSceneTagList.lastIndex)
+            if (mSceneTagList.lastOrNull() == active.current.tag) {
+                mSceneTagList.removeAt(mSceneTagList.lastIndex)
+            }
             active.current.clearTransitions()
             previous.isBackPreview = false
             transaction.remove(active.current).commitNowAllowingStateLoss()
@@ -522,6 +545,7 @@ abstract class StageActivity : EhActivity() {
     override fun onProvideAssistContent(outContent: AssistContent) {
         super.onProvideAssistContent(outContent)
         val size = mSceneTagList.size
+        if (size == 0) return
         val tag = mSceneTagList[size - 1]
         val fragment = supportFragmentManager.findFragmentByTag(tag)
         if (fragment == null) {

@@ -253,9 +253,25 @@ class MainActivity :
         if (mDrawerLayout != null) {
             mDrawerLayout!!.setStatusBarBackgroundColor(0)
             mDrawerLayout!!.addDrawerListener(object : DrawerLayout.SimpleDrawerListener() {
-                override fun onDrawerOpened(drawerView: View) = updateBackHandling()
+                private var lastDrawerOpen = false
 
-                override fun onDrawerClosed(drawerView: View) = updateBackHandling()
+                override fun onDrawerSlide(drawerView: View, slideOffset: Float) {
+                    val open = isDrawerOpen
+                    if (open != lastDrawerOpen) {
+                        lastDrawerOpen = open
+                        updateBackHandling()
+                    }
+                }
+
+                override fun onDrawerOpened(drawerView: View) {
+                    lastDrawerOpen = true
+                    updateBackHandling()
+                }
+
+                override fun onDrawerClosed(drawerView: View) {
+                    lastDrawerOpen = isDrawerOpen
+                    updateBackHandling()
+                }
             })
         }
         if (mNavView != null) {

@@ -22,18 +22,18 @@ import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.AnimationUtils
+import android.view.animation.AccelerateInterpolator
 import android.view.animation.LinearInterpolator
-import android.view.animation.Transformation
 import android.widget.ImageView
+import androidx.activity.BackEventCompat
 import androidx.core.animation.doOnEnd
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.descendants
 import androidx.core.view.doOnPreDraw
-import com.hippo.ehviewer.R
-import com.hippo.util.isAtLeastQ
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -41,66 +41,92 @@ import kotlin.math.roundToLong
 internal class SceneBackPreview(
     val current: SceneFragment,
     val previous: SceneFragment,
+    private var swipeEdge: Int,
     private val finish: () -> Unit,
 ) {
     private val front = current.requireView()
     private val back = previous.requireView()
     private val container = front.parent as ViewGroup
-    private val exit = AnimationUtils.loadAnimation(front.context, R.anim.scene_close_exit).apply {
-        initialize(front.width, front.height, container.width, container.height)
-        startTime = 0L
-    }
-    private val frame = Transformation()
     private val source = current.backTransition()?.sharedImage(previous)
     private val fade = AccelerateDecelerateInterpolator()
+    private val slide = AccelerateInterpolator(2f)
     private var image: SharedImage? = null
     private var ready = false
     private var progress = 0f
+    private var resumeStart = 0f
     private var animator: ValueAnimator? = null
     var committed = false
         private set
     val isSettling get() = animator != null
 
-    // The list restores its scroll position and binds the matching thumbnail during layout.
-    private val preDraw = back.doOnPreDraw {
-        val name = source?.transitionName
-        if (source != null && name != null && back is ViewGroup) {
-            val target = back.descendants.filterIsInstance<ImageView>().firstOrNull {
-                it.transitionName == name && it.isShown && it.getGlobalVisibleRect(Rect())
+    // Only shared-element previews wait for the restored list to lay out and bind its thumbnail.
+    private val preDraw: OneShotPreDrawListener? = if (source != null && source.transitionName != null && back is ViewGroup) {
+        back.doOnPreDraw {
+            val name = source.transitionName
+            if (name != null && source.width > 0 && source.height > 0 && source.drawable != null) {
+                val target = back.descendants.filterIsInstance<ImageView>().firstOrNull {
+                    it.transitionName == name &&
+                        it.isAttachedToWindow &&
+                        it.isShown &&
+                        it.width > 0 &&
+                        it.height > 0 &&
+                        it.getGlobalVisibleRect(Rect())
+                }
+                if (target != null) {
+                    image = SharedImage(container, source, target)
+                }
             }
-            if (target != null && source.drawable != null) {
-                image = SharedImage(container, source, target)
-            }
+            ready = true
+            seek(progress, swipeEdge)
         }
+    } else {
         ready = true
-        seek(progress)
+        null
     }
 
-    fun seek(value: Float) {
+    fun seekGesture(value: Float, edge: Int = swipeEdge) {
+        val raw = value.coerceIn(0f, 1f)
+        seek(resumeStart + (1f - resumeStart) * raw, edge)
+    }
+
+    fun seek(value: Float, edge: Int = swipeEdge) {
         progress = value.coerceIn(0f, 1f)
+        swipeEdge = edge
         if (!ready) return
         val shared = image
         if (shared == null) {
-            // Sample the same XML animation used by a non-interactive pop, including its alpha delay.
-            exit.getTransformation((exit.duration * progress).roundToLong(), frame)
-            if (isAtLeastQ) front.animationMatrix = frame.matrix
-            front.alpha = frame.alpha
+            val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+            back.alpha = 1f
+            front.translationX = direction * front.width * HORIZONTAL_SHIFT_FRACTION * slide.getInterpolation(progress)
+            front.alpha = 1f - progress
         } else {
             val fraction = fade.getInterpolation(progress)
+            front.translationX = 0f
             front.alpha = 1f - fraction
             back.alpha = 1f
             shared.seek(fraction)
         }
     }
 
+    fun cancelSettle() {
+        animator?.removeAllListeners()
+        animator?.cancel()
+        animator = null
+        committed = false
+        resumeStart = progress
+    }
+
     fun settle(commit: Boolean) {
+        animator?.removeAllListeners()
+        animator?.cancel()
+        animator = null
+        resumeStart = 0f
         committed = commit
         val end = if (commit) 1f else 0f
         if (end == progress) return finish()
         val animation = ValueAnimator.ofFloat(progress, end)
         animator = animation
-        val duration = if (image != null || (!ready && source != null)) animation.duration else exit.duration
-        animation.duration = (duration * abs(end - progress)).roundToLong()
+        animation.duration = (EXIT_DURATION_MS * abs(end - progress)).roundToLong()
         animation.interpolator = LinearInterpolator()
         animation.addUpdateListener { seek(it.animatedValue as Float) }
         animation.doOnEnd { finish() }
@@ -108,23 +134,26 @@ internal class SceneBackPreview(
     }
 
     fun dispose() {
-        preDraw.removeListener()
+        preDraw?.removeListener()
         animator?.removeAllListeners()
         animator?.cancel()
+        animator = null
         image?.dispose()
-        if (isAtLeastQ) front.animationMatrix = null
+        front.translationX = 0f
         front.alpha = 1f
         back.alpha = 1f
     }
 
     // ChangeTransform cannot be sought across different parents. Draw the image once above both
-    // scenes, interpolating its window bounds and FIT_CENTER / CENTER_CROP matrices together.
+    // scenes, interpolating its padded content bounds and ImageView ScaleType matrices together.
     private class SharedImage(
         private val container: ViewGroup,
         private val source: ImageView,
         private val target: ImageView,
     ) : View(container.context) {
         private val drawable = source.drawable
+        private val sourceAlpha = source.alpha
+        private val targetAlpha = target.alpha
         private val from = boundsOf(source)
         private val to = boundsOf(target)
         private val bounds = RectEvaluator(Rect())
@@ -133,28 +162,68 @@ internal class SceneBackPreview(
             // A restored list item may still be waiting for its image request on the first frame.
             val width = drawable.intrinsicWidth
             val height = drawable.intrinsicHeight
-            if (width > 0 && height > 0 && (
-                    target.scaleType == ImageView.ScaleType.CENTER_CROP ||
-                        target.scaleType == ImageView.ScaleType.FIT_CENTER
-                    )
-            ) {
-                val scale = if (target.scaleType == ImageView.ScaleType.CENTER_CROP) {
-                    maxOf(target.width.toFloat() / width, target.height.toFloat() / height)
-                } else {
-                    minOf(target.width.toFloat() / width, target.height.toFloat() / height)
+            val contentWidth = (target.width - target.paddingLeft - target.paddingRight).coerceAtLeast(1)
+            val contentHeight = (target.height - target.paddingTop - target.paddingBottom).coerceAtLeast(1)
+            if (width > 0 && height > 0) {
+                val matrix = when (target.scaleType) {
+                    ImageView.ScaleType.CENTER_CROP -> {
+                        val scale = maxOf(contentWidth.toFloat() / width, contentHeight.toFloat() / height)
+                        val dx = ((contentWidth - width * scale) / 2f).roundToInt()
+                        val dy = ((contentHeight - height * scale) / 2f).roundToInt()
+                        Matrix().apply {
+                            setScale(scale, scale)
+                            postTranslate(dx.toFloat(), dy.toFloat())
+                        }
+                    }
+
+                    ImageView.ScaleType.FIT_CENTER -> {
+                        val scale = minOf(contentWidth.toFloat() / width, contentHeight.toFloat() / height)
+                        val dx = ((contentWidth - width * scale) / 2f).roundToInt()
+                        val dy = ((contentHeight - height * scale) / 2f).roundToInt()
+                        Matrix().apply {
+                            setScale(scale, scale)
+                            postTranslate(dx.toFloat(), dy.toFloat())
+                        }
+                    }
+
+                    ImageView.ScaleType.FIT_XY -> {
+                        Matrix().apply {
+                            setScale(contentWidth.toFloat() / width, contentHeight.toFloat() / height)
+                        }
+                    }
+
+                    ImageView.ScaleType.CENTER_INSIDE -> {
+                        val scale = if (width <= contentWidth && height <= contentHeight) {
+                            1f
+                        } else {
+                            minOf(contentWidth.toFloat() / width, contentHeight.toFloat() / height)
+                        }
+                        val dx = ((contentWidth - width * scale) / 2f).roundToInt()
+                        val dy = ((contentHeight - height * scale) / 2f).roundToInt()
+                        Matrix().apply {
+                            setScale(scale, scale)
+                            postTranslate(dx.toFloat(), dy.toFloat())
+                        }
+                    }
+
+                    ImageView.ScaleType.CENTER -> {
+                        val dx = ((contentWidth - width) / 2f).roundToInt()
+                        val dy = ((contentHeight - height) / 2f).roundToInt()
+                        Matrix().apply {
+                            setTranslate(dx.toFloat(), dy.toFloat())
+                        }
+                    }
+
+                    else -> target.imageMatrix
                 }
-                val dx = ((target.width - width * scale) / 2).roundToInt()
-                val dy = ((target.height - height * scale) / 2).roundToInt()
-                Matrix().apply {
-                    setScale(scale, scale)
-                    postTranslate(dx.toFloat(), dy.toFloat())
-                }.getValues(values)
+                matrix.getValues(values)
             } else {
                 target.imageMatrix.getValues(values)
             }
         }
         private val values = FloatArray(9)
         private val transform = Matrix()
+        private val savedDrawableBounds = Rect()
 
         init {
             source.alpha = 0f
@@ -168,7 +237,12 @@ internal class SceneBackPreview(
             val x = location[0]
             val y = location[1]
             view.getLocationInWindow(location)
-            return Rect(0, 0, view.width, view.height).apply { offset(location[0] - x, location[1] - y) }
+            return Rect(
+                view.paddingLeft,
+                view.paddingTop,
+                (view.width - view.paddingRight).coerceAtLeast(view.paddingLeft),
+                (view.height - view.paddingBottom).coerceAtLeast(view.paddingTop),
+            ).apply { offset(location[0] - x, location[1] - y) }
         }
 
         fun seek(fraction: Float) {
@@ -180,15 +254,34 @@ internal class SceneBackPreview(
         }
 
         override fun onDraw(canvas: Canvas) {
-            canvas.clipRect(0, 0, width, height)
-            canvas.concat(transform)
-            drawable.draw(canvas)
+            if (drawable is BitmapDrawable && drawable.bitmap?.isRecycled == true) {
+                return
+            }
+            val needsBoundsFix = drawable.bounds.isEmpty && drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0
+            if (needsBoundsFix) {
+                savedDrawableBounds.set(drawable.bounds)
+                drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
+            }
+            try {
+                canvas.clipRect(0, 0, width, height)
+                canvas.concat(transform)
+                drawable.draw(canvas)
+            } finally {
+                if (needsBoundsFix) {
+                    drawable.bounds = savedDrawableBounds
+                }
+            }
         }
 
         fun dispose() {
             container.overlay.remove(this)
-            source.alpha = 1f
-            target.alpha = 1f
+            source.alpha = sourceAlpha
+            target.alpha = targetAlpha
         }
+    }
+
+    companion object {
+        private const val EXIT_DURATION_MS = 250L
+        private const val HORIZONTAL_SHIFT_FRACTION = 0.08f
     }
 }

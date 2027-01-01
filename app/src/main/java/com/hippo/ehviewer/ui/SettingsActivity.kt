@@ -25,7 +25,6 @@ import android.view.MenuItem
 import android.view.View
 import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentTransaction
 import com.google.android.material.snackbar.Snackbar
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
@@ -96,7 +95,7 @@ class SettingsActivity : EhActivity() {
             val initialFragmentKey = intent.getStringExtra(EXTRA_INITIAL_FRAGMENT)
             val transaction = supportFragmentManager
                 .beginTransaction()
-                .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_MATCH_ACTIVITY_OPEN)
+                .setReorderingAllowed(true)
             val activeFragment: Fragment
             if (isTwoPaneLayout) {
                 val detailFragment = debugFragment ?: when (initialFragmentKey) {

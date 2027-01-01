@@ -17,11 +17,24 @@
  */
 package com.hippo.ehviewer.ui.fragment
 
+import android.os.Bundle
+import android.util.TypedValue
+import android.view.View
 import androidx.annotation.StringRes
 import androidx.fragment.app.Fragment
 import com.hippo.ehviewer.ui.SettingsActivity
 
 abstract class BaseFragment : Fragment() {
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (view.background == null) {
+            val tv = TypedValue()
+            if (requireContext().theme.resolveAttribute(android.R.attr.colorBackground, tv, true)) {
+                view.setBackgroundColor(tv.data)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         setTitle(getFragmentTitle())

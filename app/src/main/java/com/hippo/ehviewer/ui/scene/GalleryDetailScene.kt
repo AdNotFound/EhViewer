@@ -304,7 +304,9 @@ class GalleryDetailScene :
     private var mMyTagsCacheVersion: Long = -1L
     private var mLastHighlightMyTags = Settings.highlightMyTags
     private var mAdScanLaunchedForGid = -1L
+    private var mDetailOverlayClosing = false
     private val mHideDetailOverlayRunnable = Runnable {
+        mDetailOverlayClosing = false
         val container = mRightOverlayContainer ?: return@Runnable
         if (childFragmentManager.findFragmentById(R.id.right_overlay_container) == null) {
             container.visibility = View.GONE
@@ -843,6 +845,7 @@ class GalleryDetailScene :
     override fun onDestroyView() {
         super.onDestroyView()
         mRightOverlayContainer?.removeCallbacks(mHideDetailOverlayRunnable)
+        mDetailOverlayClosing = false
         EhDownloadManager.removeDownloadInfoListener(this)
         mTip = null
         mViewTransition = null
@@ -901,6 +904,7 @@ class GalleryDetailScene :
 
     private fun showDetailOverlay(fragment: Fragment, tag: String) {
         val container = mRightOverlayContainer ?: return
+        mDetailOverlayClosing = false
         container.removeCallbacks(mHideDetailOverlayRunnable)
         container.visibility = View.VISIBLE
         childFragmentManager.beginTransaction()
@@ -908,8 +912,8 @@ class GalleryDetailScene :
             .setCustomAnimations(
                 R.anim.scene_open_enter_horizontal,
                 R.anim.scene_open_exit,
-                R.anim.scene_close_enter,
-                R.anim.scene_close_exit_horizontal,
+                0,
+                0,
             )
             .replace(R.id.right_overlay_container, fragment, tag)
             .commitAllowingStateLoss()
@@ -918,6 +922,8 @@ class GalleryDetailScene :
 
     override fun closeDetailOverlay() {
         val container = mRightOverlayContainer ?: return
+        if (mDetailOverlayClosing) return
+        mDetailOverlayClosing = true
         childFragmentManager.findFragmentById(R.id.right_overlay_container)?.let {
             childFragmentManager.beginTransaction()
                 .setReorderingAllowed(true)
@@ -2512,7 +2518,7 @@ class GalleryDetailScene :
     }
 
     override fun localBackAction(): (() -> Unit)? {
-        if (!isDetailOverlayVisible) return null
+        if (!isDetailOverlayVisible || mDetailOverlayClosing) return null
         val overlayScene = childFragmentManager.findFragmentById(R.id.right_overlay_container) as? SceneFragment
         return overlayScene?.localBackAction() ?: ::closeDetailOverlay
     }

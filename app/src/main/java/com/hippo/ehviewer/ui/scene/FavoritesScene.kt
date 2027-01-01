@@ -152,6 +152,10 @@ class FavoritesScene :
     private var mFavCatArray: Array<String>? = Settings.favCat
     private var mFavCountArray: IntArray? = Settings.favCount
     private var mUrlBuilder: FavListUrlBuilder? = null
+    private val expandSelectionFabsRunnable = Runnable {
+        mFabLayout?.isExpanded = true
+    }
+
     private val showNormalFabsRunnable = Runnable {
         if (mFabLayout != null) {
             updateJumpFab() // Index: 1, 2
@@ -410,6 +414,7 @@ class FavoritesScene :
     override fun onDestroyView() {
         super.onDestroyView()
         SimpleHandler.getInstance().removeCallbacks(showNormalFabsRunnable)
+        SimpleHandler.getInstance().removeCallbacks(expandSelectionFabsRunnable)
         mSearchBarMover?.cancelAnimation()
         if (null != mHelper) {
             mHelper!!.destroy()
@@ -1049,7 +1054,7 @@ class FavoritesScene :
             showSelectionFabs()
             mFabLayout!!.setAutoCancel(false)
             // Delay expanding action to make layout work fine
-            SimpleHandler.getInstance().post { mFabLayout!!.isExpanded = true }
+            SimpleHandler.getInstance().post(expandSelectionFabsRunnable)
         }
         mHelper?.setRefreshLayoutEnable(false)
         // Lock drawer

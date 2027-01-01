@@ -123,6 +123,7 @@ abstract class BaseScene : SceneFragment() {
     }
 
     fun recreateDrawerView() {
+        if (isBackPreview) return
         val activity = mainActivity
         activity?.createDrawerView(this)
     }
