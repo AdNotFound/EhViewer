@@ -20,7 +20,6 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
-import android.animation.ValueAnimator.AnimatorUpdateListener
 import android.annotation.SuppressLint
 import android.app.assist.AssistContent
 import android.content.ClipData
@@ -140,6 +139,7 @@ import com.hippo.util.getParcelableCompat
 import com.hippo.util.getParcelableExtraCompat
 import com.hippo.util.isAtLeastP
 import com.hippo.util.isAtLeastQ
+import com.hippo.util.isAtLeastU
 import com.hippo.util.launchIO
 import com.hippo.util.runSuspendCatching
 import com.hippo.util.sendTo
@@ -224,9 +224,6 @@ class GalleryActivity :
             mSeekBarPanelAnimator = null
             mSeekBarPanel?.visibility = View.INVISIBLE
         }
-    }
-    private val mUpdateSliderListener = AnimatorUpdateListener {
-        mSeekBarPanel?.requestLayout()
     }
     private val mShowSliderListener: SimpleAnimatorListener = object : SimpleAnimatorListener() {
         override fun onAnimationEnd(animation: Animator) {
@@ -576,8 +573,13 @@ class GalleryActivity :
             window.addFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
         }
         super.onCreate(savedInstanceState)
-        @Suppress("DEPRECATION")
-        overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        if (isAtLeastU) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.activity_open_enter, R.anim.activity_open_exit)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.activity_close_enter, R.anim.activity_close_exit)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.activity_open_enter, R.anim.activity_open_exit)
+        }
         if (savedInstanceState == null) {
             onInit()
         } else {
@@ -1087,8 +1089,10 @@ class GalleryActivity :
 
     override fun finish() {
         super.finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(R.anim.activity_close_enter, R.anim.activity_close_exit)
+        if (!isAtLeastU) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.activity_close_enter, R.anim.activity_close_exit)
+        }
     }
 
     override fun onDestroy() {
@@ -1134,6 +1138,7 @@ class GalleryActivity :
         mReaderSidebarResizeHandle = null
         mReaderSidebarScrubBadge?.animate()?.cancel()
         mReaderSidebarContainer?.animate()?.cancel()
+        mReaderSidebarDivider?.animate()?.cancel()
         mReaderSidebarContainer = null
         mReaderSidebarDivider = null
         mReaderSidebarToggle = null
@@ -1804,6 +1809,9 @@ class GalleryActivity :
     private fun cancelReaderSidebarDrag() {
         val sidebarContainer = mReaderSidebarContainer ?: return
         val barSize = getReaderSidebarPaneSize()
+        mSidebarAnimator?.cancel()
+        mSidebarAnimator = null
+        val animGen = ++mSidebarAnimGeneration
         if (mReaderSidebarVisible) {
             sidebarContainer.animate()
                 .translationX(0f)
@@ -1816,7 +1824,6 @@ class GalleryActivity :
                 ?.setDuration(ReaderSidebarToggleController.CLOSE_DURATION_MS)
                 ?.start()
         } else {
-            val animGen = mSidebarAnimGeneration
             val targetTx = when (mReaderSidebarDock) {
                 ReaderSidebarDock.RIGHT -> barSize.toFloat()
                 ReaderSidebarDock.LEFT -> -barSize.toFloat()
@@ -1945,6 +1952,7 @@ class GalleryActivity :
 
         // Cancel any running sidebar animation (stale onAnimationEnd is guarded by generation)
         sidebarContainer.animate().cancel()
+        mReaderSidebarDivider?.animate()?.cancel()
         mSidebarAnimator?.cancel()
         mSidebarAnimator = null
         val generation = ++mSidebarAnimGeneration
@@ -2254,7 +2262,6 @@ class GalleryActivity :
         mSeekBarPanelAnimator = ObjectAnimator.ofFloat(sliderPanel, "translationY", 0.0f)
         mSeekBarPanelAnimator!!.duration = AnimationConstants.SLIDER_ANIM_DURATION
         mSeekBarPanelAnimator!!.interpolator = AnimationUtils.FAST_SLOW_INTERPOLATOR
-        mSeekBarPanelAnimator!!.addUpdateListener(mUpdateSliderListener)
         mSeekBarPanelAnimator!!.addListener(mShowSliderListener)
         mSeekBarPanelAnimator!!.start()
         if (Settings.readingFullscreen) insetsController?.show(WindowInsetsCompat.Type.systemBars())
@@ -2277,7 +2284,6 @@ class GalleryActivity :
         mSeekBarPanelAnimator!!.duration = AnimationConstants.SLIDER_ANIM_DURATION
         mSeekBarPanelAnimator!!.interpolator = AnimationUtils.SLOW_FAST_INTERPOLATOR
         mDevHudOverlay?.setBottomObstruction(0)
-        mSeekBarPanelAnimator!!.addUpdateListener(mUpdateSliderListener)
         mSeekBarPanelAnimator!!.addListener(mHideSliderListener)
         mSeekBarPanelAnimator!!.start()
         if (Settings.readingFullscreen) insetsController?.hide(WindowInsetsCompat.Type.systemBars())

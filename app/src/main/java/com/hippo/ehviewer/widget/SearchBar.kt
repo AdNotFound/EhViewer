@@ -399,6 +399,7 @@ class SearchBar @JvmOverloads constructor(
 
                 STATE_SEARCH -> {
                     if (state == STATE_NORMAL) {
+                        mEditText.clearFocus()
                         mViewTransition.showView(0, animation)
                     } else if (state == STATE_SEARCH_LIST) {
                         showImeAndSuggestionsList(animation)
@@ -409,6 +410,7 @@ class SearchBar @JvmOverloads constructor(
                 STATE_SEARCH_LIST -> {
                     hideImeAndSuggestionsList(animation)
                     if (state == STATE_NORMAL) {
+                        mEditText.clearFocus()
                         mViewTransition.showView(0, animation)
                     }
                     mOnStateChangeListener?.onStateChange(this, state, oldState, animation)
@@ -480,8 +482,8 @@ class SearchBar @JvmOverloads constructor(
                     if (mProgressAnimator === animation) {
                         mListContainer.visibility = GONE
                         mProgressAnimator = null
+                        mInAnimation = false
                     }
-                    mInAnimation = false
                 }
             })
             oa.setAutoCancel(true)

@@ -420,7 +420,7 @@ class GalleryCommentsScene :
         if (overlayHost != null) {
             localBackAction()?.invoke() ?: overlayHost.closeDetailOverlay()
         } else {
-            navigateBack()
+            localBackAction()?.invoke() ?: navigateBack()
         }
     }
 
@@ -689,6 +689,7 @@ class GalleryCommentsScene :
             .setDuration(AnimationConstants.CIRCULAR_REVEAL_DURATION).setListener(object : SimpleAnimatorListener() {
                 override fun onAnimationEnd(animation: Animator) {
                     if (null == mFab || null == mEditPanel) {
+                        mInAnimation = false
                         return
                     }
                     (mFab as View).visibility = View.INVISIBLE
@@ -739,32 +740,38 @@ class GalleryCommentsScene :
                 if (mRevealAnimator === a) {
                     mRevealAnimator = null
                 }
-                if (null == mFab || null == mEditPanel) {
-                    return
+                val finishHide = {
+                    val fab = mFab
+                    val editPanel = mEditPanel
+                    if (fab == null || editPanel == null) {
+                        mInAnimation = false
+                    } else {
+                        editPanel.visibility = View.GONE
+                        (fab as View).visibility = View.VISIBLE
+                        val fabStartX = editPanel.left + editPanel.width / 2 - fab.width / 2
+                        val fabStartY = editPanel.top + editPanel.height / 2 - fab.height / 2
+                        fab.x = fabStartX.toFloat()
+                        fab.y = fabStartY.toFloat()
+                        fab.scaleX = 0.0f
+                        fab.scaleY = 0.0f
+                        fab.rotation = -45.0f
+                        fab.animate().translationX(0.0f).translationY(0.0f).scaleX(1.0f).scaleY(1.0f)
+                            .rotation(0.0f)
+                            .setInterpolator(AnimationUtils.SLOW_FAST_SLOW_INTERPOLATOR)
+                            .setDuration(AnimationConstants.CIRCULAR_REVEAL_DURATION).setListener(object : SimpleAnimatorListener() {
+                                override fun onAnimationEnd(animation: Animator) {
+                                    mInAnimation = false
+                                }
+                            }).start()
+                    }
                 }
                 if (Looper.myLooper() != Looper.getMainLooper()) {
                     // Some devices may run this block in non-UI thread.
-                    // It might be a bug of Android OS.
-                    // Check it here to avoid crash.
-                    return
+                    // Post back to the main thread so mInAnimation never stays stuck.
+                    mEditPanel?.post(finishHide) ?: run { mInAnimation = false }
+                } else {
+                    finishHide()
                 }
-                mEditPanel!!.visibility = View.GONE
-                (mFab as View).visibility = View.VISIBLE
-                val fabStartX = mEditPanel!!.left + mEditPanel!!.width / 2 - mFab!!.width / 2
-                val fabStartY = mEditPanel!!.top + mEditPanel!!.height / 2 - mFab!!.height / 2
-                mFab!!.x = fabStartX.toFloat()
-                mFab!!.y = fabStartY.toFloat()
-                mFab!!.scaleX = 0.0f
-                mFab!!.scaleY = 0.0f
-                mFab!!.rotation = -45.0f
-                mFab!!.animate().translationX(0.0f).translationY(0.0f).scaleX(1.0f).scaleY(1.0f)
-                    .rotation(0.0f)
-                    .setInterpolator(AnimationUtils.SLOW_FAST_SLOW_INTERPOLATOR)
-                    .setDuration(AnimationConstants.CIRCULAR_REVEAL_DURATION).setListener(object : SimpleAnimatorListener() {
-                        override fun onAnimationEnd(animation: Animator) {
-                            mInAnimation = false
-                        }
-                    }).start()
             }
         })
         mRevealAnimator = animator

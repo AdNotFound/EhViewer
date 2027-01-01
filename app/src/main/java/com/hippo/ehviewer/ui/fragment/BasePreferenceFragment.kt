@@ -18,9 +18,10 @@
 package com.hippo.ehviewer.ui.fragment
 
 import android.os.Bundle
+import android.util.TypedValue
+import android.view.View
 import androidx.annotation.StringRes
 import androidx.fragment.app.FragmentManager
-import androidx.fragment.app.FragmentTransaction
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.hippo.ehviewer.R
@@ -30,6 +31,16 @@ open class BasePreferenceFragment :
     PreferenceFragmentCompat(),
     Preference.OnPreferenceClickListener,
     Preference.OnPreferenceChangeListener {
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (view.background == null) {
+            val tv = TypedValue()
+            if (requireContext().theme.resolveAttribute(android.R.attr.colorBackground, tv, true)) {
+                view.setBackgroundColor(tv.data)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         setTitle(fragmentTitle)
@@ -66,10 +77,17 @@ open class BasePreferenceFragment :
         val transaction = fragmentManager
             .beginTransaction()
             .setReorderingAllowed(true)
-            .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
+            .setCustomAnimations(
+                R.animator.fragment_enter,
+                R.animator.fragment_exit,
+                R.animator.fragment_pop_enter,
+                R.animator.fragment_pop_exit,
+            )
         if (activity.isTwoPaneLayout) {
             if (this is SettingsFragment) {
-                fragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
+                if (fragmentManager.backStackEntryCount > 0) {
+                    fragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
+                }
             } else {
                 transaction.addToBackStack(null)
             }

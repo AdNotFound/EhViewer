@@ -32,9 +32,18 @@ public class BringOutTransition extends ViewTransition {
     protected void startAnimations(final View hiddenView, final View shownView) {
         mAnimator1 = hiddenView.animate().alpha(0).scaleY(0.7f).scaleX(0.7f);
         mAnimator1.setDuration(ANIMATE_TIME).setListener(new AnimatorListenerAdapter() {
+            private boolean mCanceled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                mCanceled = true;
+            }
+
             @Override
             public void onAnimationEnd(Animator animation) {
-                hiddenView.setVisibility(View.GONE);
+                if (!mCanceled) {
+                    hiddenView.setVisibility(View.GONE);
+                }
                 mAnimator1 = null;
             }
         }).start();

@@ -53,7 +53,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.MenuProvider
 import androidx.core.widget.ImageViewCompat
-import androidx.fragment.app.FragmentTransaction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DefaultItemAnimator
@@ -425,7 +424,13 @@ class MyTagsFragment : BaseFragment() {
         val containerId = if (activity.isTwoPaneLayout) R.id.fragment_detail else R.id.fragment
         activity.supportFragmentManager
             .beginTransaction()
-            .setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
+            .setReorderingAllowed(true)
+            .setCustomAnimations(
+                R.animator.fragment_enter,
+                R.animator.fragment_exit,
+                R.animator.fragment_pop_enter,
+                R.animator.fragment_pop_exit,
+            )
             .replace(containerId, fragment)
             .addToBackStack(null)
             .commitAllowingStateLoss()

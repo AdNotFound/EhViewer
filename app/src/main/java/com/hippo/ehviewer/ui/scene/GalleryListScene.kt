@@ -204,7 +204,7 @@ class GalleryListScene :
     private val mActionFabAnimatorListener: Animator.AnimatorListener =
         object : SimpleAnimatorListener() {
             override fun onAnimationEnd(animation: Animator) {
-                if (null != mFabLayout) {
+                if (null != mFabLayout && !mShowActionFab) {
                     (mFabLayout!!.primaryFab as View?)!!.visibility = View.INVISIBLE
                 }
             }
@@ -213,7 +213,7 @@ class GalleryListScene :
     private val mSearchFabAnimatorListener: Animator.AnimatorListener =
         object : SimpleAnimatorListener() {
             override fun onAnimationEnd(animation: Animator) {
-                if (null != mSearchFab) {
+                if (null != mSearchFab && mShowActionFab) {
                     mSearchFab!!.visibility = View.INVISIBLE
                 }
             }
@@ -548,7 +548,7 @@ class GalleryListScene :
             mSearchLayout!!.paddingBottom + paddingBottomFab,
         )
         mFabLayout!!.setAutoCancel(true)
-        mFabLayout!!.isExpanded = false
+        mFabLayout!!.setExpanded(false, false)
         mFabLayout!!.setHidePrimaryFab(false)
         mFabLayout!!.setOnClickFabListener(this)
         mFabLayout!!.setOnExpandListener(this)
@@ -1129,10 +1129,13 @@ class GalleryListScene :
             } else {
                 delay = ANIMATE_TIME
                 mFabLayout!!.setExpanded(expanded = false, animation = true)
-                fab.animate().scaleX(0.0f).scaleY(0.0f).setListener(mActionFabAnimatorListener)
+                fabAnimator?.cancel()
+                fabAnimator = fab.animate().scaleX(0.0f).scaleY(0.0f).setListener(mActionFabAnimatorListener)
                     .setDuration(ANIMATE_TIME).setStartDelay(0L)
-                    .setInterpolator(AnimationUtils.SLOW_FAST_INTERPOLATOR).start()
+                    .setInterpolator(AnimationUtils.SLOW_FAST_INTERPOLATOR)
+                fabAnimator!!.start()
             }
+            mSearchFab!!.animate().cancel()
             mSearchFab!!.visibility = View.VISIBLE
             mSearchFab!!.rotation = -45.0f
             mSearchFab!!.animate().scaleX(1.0f).scaleY(1.0f).rotation(0.0f).setListener(null)
@@ -1161,17 +1164,20 @@ class GalleryListScene :
                 delay = 0L
             } else {
                 delay = ANIMATE_TIME
+                mSearchFab!!.animate().cancel()
                 mSearchFab!!.animate().scaleX(0.0f).scaleY(0.0f)
                     .setListener(mSearchFabAnimatorListener)
                     .setDuration(ANIMATE_TIME).setStartDelay(0L)
                     .setInterpolator(AnimationUtils.SLOW_FAST_INTERPOLATOR).start()
             }
             val fab: View? = mFabLayout!!.primaryFab
+            fabAnimator?.cancel()
             fab!!.visibility = View.VISIBLE
             fab.rotation = -45.0f
-            fab.animate().scaleX(1.0f).scaleY(1.0f).rotation(0.0f).setListener(null)
+            fabAnimator = fab.animate().scaleX(1.0f).scaleY(1.0f).rotation(0.0f).setListener(null)
                 .setDuration(ANIMATE_TIME).setStartDelay(delay)
-                .setInterpolator(AnimationUtils.FAST_SLOW_INTERPOLATOR).start()
+                .setInterpolator(AnimationUtils.FAST_SLOW_INTERPOLATOR)
+            fabAnimator!!.start()
         } else {
             mFabLayout!!.setExpanded(expanded = false, animation = false)
             val fab: View? = mFabLayout!!.primaryFab
@@ -1398,7 +1404,7 @@ class GalleryListScene :
             }
         }
 
-        if (newState == STATE_NORMAL || newState == STATE_SIMPLE_SEARCH) {
+        if (mState == STATE_NORMAL || mState == STATE_SIMPLE_SEARCH) {
             setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.START)
             setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.END)
         } else {

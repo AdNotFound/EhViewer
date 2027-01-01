@@ -239,9 +239,14 @@ class FabLayout @JvmOverloads constructor(
                         if (child.isGone) {
                             continue
                         }
+                        child.animate().cancel()
                         child.visibility = if (expanded) VISIBLE else INVISIBLE
                         if (expanded) {
                             child.alpha = 1f
+                            child.translationY = 0f
+                            child.scaleX = 1f
+                            child.scaleY = 1f
+                            child.rotation = 0f
                         }
                     }
                 } else {
