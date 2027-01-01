@@ -17,8 +17,6 @@
  */
 package com.hippo.ehviewer.client
 
-import android.os.Build
-import android.util.Log
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.Settings
 import java.net.InetAddress
@@ -37,18 +35,9 @@ object EhSSLSocketFactory : SSLSocketFactory() {
     override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket {
         val address = s.inetAddress?.hostAddress?.takeIf { Settings.dF && EhDns.isInHosts(host) }
         val socket = sslSocketFactory.createSocket(s, address ?: host, port, autoClose) as SSLSocket
-        // On API 23, OkHttp's AndroidSocketAdapter calls setHostname(host) later in
-        // configureTlsExtensions; completing the handshake here prevents SNI from being re-added.
-        // On API 24+, OkHttp does not override the hostname, so deferring the handshake keeps
-        // ConnectionSpec, ALPN (HTTP/2), and ECH configuration intact.
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.M && address != null) {
-            socket.startHandshake()
-            val sslSession = socket.session
-            Log.d(
-                "EhSSLSocketFactory",
-                "Host: $host Address: $address Protocol:${sslSession.protocol} CipherSuite:${sslSession.cipherSuite}",
-            )
-        }
+        // OkHttp does not override the hostname on API 24+, so deferring the
+        // handshake keeps ConnectionSpec, ALPN (HTTP/2), and ECH configuration
+        // intact even when domain fronting substitutes the address above.
         return socket
     }
 

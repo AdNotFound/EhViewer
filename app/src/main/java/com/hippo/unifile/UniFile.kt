@@ -19,7 +19,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import java.io.File
 
@@ -285,14 +284,8 @@ abstract class UniFile internal constructor(private val parent: UniFile?) {
          * [Intent.ACTION_CREATE_DOCUMENT] request.
          * @return the [UniFile] representing the given [Uri].
          */
-        fun fromSingleUri(context: Context, singleUri: Uri): UniFile? {
-            val version = Build.VERSION.SDK_INT
-            return if (version >= 19) {
-                SingleDocumentFile(null, context, singleUri)
-            } else {
-                null
-            }
-        }
+        fun fromSingleUri(context: Context, singleUri: Uri): UniFile? =
+            SingleDocumentFile(null, context, singleUri)
 
         /**
          * Create a [UniFile] representing the document tree rooted at
@@ -304,18 +297,11 @@ abstract class UniFile internal constructor(private val parent: UniFile?) {
          * [Intent.ACTION_OPEN_DOCUMENT_TREE] request.
          * @return the [UniFile] representing the given [Uri].
          */
-        fun fromTreeUri(context: Context, treeUri: Uri): UniFile? {
-            val version = Build.VERSION.SDK_INT
-            return if (version >= 21) {
-                TreeDocumentFile(
-                    null,
-                    context,
-                    DocumentsContractApi21.prepareTreeUri(treeUri),
-                )
-            } else {
-                null
-            }
-        }
+        fun fromTreeUri(context: Context, treeUri: Uri): UniFile? = TreeDocumentFile(
+            null,
+            context,
+            DocumentsContractApi21.prepareTreeUri(treeUri),
+        )
 
         /**
          * Create a [UniFile] representing the media file rooted at
@@ -366,14 +352,8 @@ abstract class UniFile internal constructor(private val parent: UniFile?) {
          * Test if given Uri is backed by a
          * [android.provider.DocumentsProvider].
          */
-        fun isDocumentUri(context: Context, uri: Uri): Boolean {
-            val version = Build.VERSION.SDK_INT
-            return if (version >= 19) {
-                DocumentsContractApi19.isDocumentUri(context, uri)
-            } else {
-                false
-            }
-        }
+        fun isDocumentUri(context: Context, uri: Uri): Boolean =
+            DocumentsContractApi19.isDocumentUri(context, uri)
 
         /**
          * Test if given Uri is TreeUri
