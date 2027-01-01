@@ -145,12 +145,7 @@ class MainActivity :
         } else if (Settings.selectSite) {
             Announcer(SelectSiteScene::class.java)
         } else {
-            val args = Bundle()
-            args.putString(
-                GalleryListScene.KEY_ACTION,
-                Settings.launchPageGalleryListSceneAction,
-            )
-            Announcer(GalleryListScene::class.java).setArgs(args)
+            DrawerDestination.fromLaunchAction(Settings.launchPageGalleryListSceneAction).createAnnouncer()
         }
 
     // Sometimes scene can't show directly
@@ -232,12 +227,11 @@ class MainActivity :
                 if (handleUrl) {
                     finish()
                 } else {
-                    val args = Bundle()
-                    args.putString(
-                        GalleryListScene.KEY_ACTION,
-                        Settings.launchPageGalleryListSceneAction,
+                    startScene(
+                        processAnnouncer(
+                            DrawerDestination.fromLaunchAction(Settings.launchPageGalleryListSceneAction).createAnnouncer(),
+                        ),
                     )
-                    startScene(processAnnouncer(Announcer(GalleryListScene::class.java).setArgs(args)))
                 }
             }
         }
@@ -724,37 +718,23 @@ class MainActivity :
             return false
         }
         val id = item.itemId
-        when (id) {
-            R.id.nav_homepage, R.id.nav_subscription, R.id.nav_whats_hot, R.id.nav_toplist -> {
-                val action = when (id) {
-                    R.id.nav_homepage -> GalleryListScene.ACTION_HOMEPAGE
-                    R.id.nav_subscription -> GalleryListScene.ACTION_SUBSCRIPTION
-                    R.id.nav_whats_hot -> GalleryListScene.ACTION_WHATS_HOT
-                    else -> GalleryListScene.ACTION_TOP_LIST
-                }
-                val args = Bundle().apply { putString(GalleryListScene.KEY_ACTION, action) }
-                // Different drawer destinations share the same fragment class, not the same stack entry.
-                startScene(Announcer(GalleryListScene::class.java).setArgs(args)) {
-                    it is GalleryListScene && it.getNavCheckedItem() == id
-                }
+        val destination = DrawerDestination.fromNavId(id)
+        if (destination != null) {
+            if (topScene is SolidScene) {
+                mDrawerLayout?.closeDrawers()
+                return false
             }
-
-            R.id.nav_favourite -> {
-                startScene(Announcer(FavoritesScene::class.java))
-            }
-
-            R.id.nav_history -> {
-                startScene(Announcer(HistoryScene::class.java))
-            }
-
-            R.id.nav_downloads -> {
-                startScene(Announcer(DownloadsScene::class.java))
-            }
-
-            R.id.nav_settings -> {
-                val intent = Intent(this, SettingsActivity::class.java)
-                settingsLauncher.launch(intent)
-            }
+            val root = DrawerDestination.fromLaunchAction(Settings.launchPageGalleryListSceneAction)
+            navigateToFixedRoot(
+                target = destination.createAnnouncer(),
+                root = root.createAnnouncer(),
+                isRootTarget = destination == root,
+                rootMatches = root::matchesScene,
+                targetMatches = destination::matchesScene,
+            )
+        } else if (id == R.id.nav_settings) {
+            val intent = Intent(this, SettingsActivity::class.java)
+            settingsLauncher.launch(intent)
         }
         if (id != R.id.nav_stub) {
             mDrawerLayout?.closeDrawers()

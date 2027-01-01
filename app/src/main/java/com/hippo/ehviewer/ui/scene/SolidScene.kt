@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.util.Log
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhUtils
+import com.hippo.ehviewer.ui.DrawerDestination
 import com.hippo.scene.Announcer
 
 /**
@@ -61,9 +62,11 @@ open class SolidScene : BaseScene() {
                 if (clazz != null) {
                     startScene(Announcer(clazz).setArgs(targetArgs))
                 } else {
-                    val newArgs = Bundle()
-                    newArgs.putString(GalleryListScene.KEY_ACTION, Settings.launchPageGalleryListSceneAction)
-                    startScene(Announcer(GalleryListScene::class.java).setArgs(newArgs))
+                    startScene(
+                        DrawerDestination
+                            .fromLaunchAction(Settings.launchPageGalleryListSceneAction)
+                            .createAnnouncer(),
+                    )
                 }
             }
         }
