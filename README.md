@@ -35,9 +35,11 @@ NekoInverter 版的 EhViewer [白E]，原作者已不再维护，不接受功能
 
 # 下载
 
-**注：最低支持 Android 6.0（API 23），建议使用 Android 9 及以上版本系统**
+**注：最低支持 Android 8.0（API 26），建议使用 Android 9 及以上版本系统**
 
 前往 [Github Actions](https://github.com/AdNotFound/EhViewer/actions) 下载 CI 版
+
+Android 6.0 / 7.x 设备请使用 `legacy` 分支：前往 [legacy 分支的 Actions 记录](https://github.com/AdNotFound/EhViewer/actions?query=branch%3Alegacy) 下载
 
 # 截图
 
