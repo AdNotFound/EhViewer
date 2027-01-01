@@ -17,6 +17,8 @@
  * EhViewer. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -45,15 +47,14 @@ static bool is_es3_context() {
     return cached;
 }
 
-bool copy_pixels(const void *src, int src_w, int src_h, int src_x, int src_y,
+bool copy_pixels(const void *src, int src_w, int src_h, size_t src_stride, int src_x, int src_y,
                  void *dst, int dst_w, int dst_h, int dst_x, int dst_y,
                  int width, int height, int stride) {
     int left;
     int line;
     size_t line_stride;
-    int src_stride;
-    int src_pos;
-    int dst_pos;
+    size_t src_pos;
+    size_t dst_pos;
     size_t dst_blank_length;
 
     // Sanitize
@@ -107,25 +108,29 @@ bool copy_pixels(const void *src, int src_w, int src_h, int src_x, int src_y,
     }
 
     // Init
-    line_stride = (size_t) (width * stride);
-    src_stride = src_w * stride;
-    src_pos = src_y * src_stride + src_x * stride;
+    line_stride = (size_t) width * (size_t) stride;
+    if ((size_t) src_x * (size_t) stride + line_stride > src_stride) {
+        return false;
+    }
+    const uint8_t *src_bytes = (const uint8_t *) src;
+    uint8_t *dst_bytes = (uint8_t *) dst;
+    src_pos = (size_t) src_y * src_stride + (size_t) src_x * (size_t) stride;
     dst_pos = 0;
 
-    dst_blank_length = (size_t) (dst_y * dst_w + dst_x) * stride;
+    dst_blank_length = ((size_t) dst_y * (size_t) dst_w + (size_t) dst_x) * (size_t) stride;
 
     // First line
-    dst_pos += (int) dst_blank_length;
-    memcpy(dst + dst_pos, src + src_pos, line_stride);
-    dst_pos += (int) line_stride;
+    dst_pos += dst_blank_length;
+    memcpy(dst_bytes + dst_pos, src_bytes + src_pos, line_stride);
+    dst_pos += line_stride;
     src_pos += src_stride;
 
     // Other lines
-    dst_blank_length = (size_t) ((dst_w - width) * stride);
+    dst_blank_length = (size_t) (dst_w - width) * (size_t) stride;
     for (line = 1; line < height; line++) {
-        dst_pos += (int) dst_blank_length;
-        memcpy(dst + dst_pos, src + src_pos, line_stride);
-        dst_pos += (int) line_stride;
+        dst_pos += dst_blank_length;
+        memcpy(dst_bytes + dst_pos, src_bytes + src_pos, line_stride);
+        dst_pos += line_stride;
         src_pos += src_stride;
     }
 
@@ -135,18 +140,22 @@ bool copy_pixels(const void *src, int src_w, int src_h, int src_x, int src_y,
 JNIEXPORT void JNICALL
 Java_com_hippo_ehviewer_jni_ImageKt_nativeTexImage(JNIEnv *env, jclass clazz, jobject bitmap, jboolean init,
                                           jint offset_x, jint offset_y, jint width, jint height) {
-    if (width * height > IMAGE_TILE_MAX_SIZE)
+    if (width <= 0 || height <= 0 || (int64_t) width * height > IMAGE_TILE_MAX_SIZE)
         return;
     AndroidBitmapInfo info;
     if (AndroidBitmap_getInfo(env, bitmap, &info) < 0)
+        return;
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 &&
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_F16)
         return;
     void *pixels = NULL;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) < 0 || !pixels)
         return;
     bool is_f16 = info.format == ANDROID_BITMAP_FORMAT_RGBA_F16;
     int stride = is_f16 ? 8 : 4;
-    memset(tile_buffer, 0, (size_t) width * height * stride);
-    copy_pixels(pixels, info.width, info.height, offset_x, offset_y, tile_buffer, width, height, 0, 0, width, height, stride);
+    memset(tile_buffer, 0, (size_t) width * (size_t) height * (size_t) stride);
+    copy_pixels(pixels, (int) info.width, (int) info.height, (size_t) info.stride,
+                offset_x, offset_y, tile_buffer, width, height, 0, 0, width, height, stride);
     AndroidBitmap_unlockPixels(env, bitmap);
     GLint internal_format = is_f16 ? GL_RGBA16F : (is_es3_context() ? GL_RGBA8 : GL_RGBA);
     if (init) {

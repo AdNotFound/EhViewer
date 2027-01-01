@@ -251,18 +251,19 @@ class Image private constructor(
                 val image = when (src) {
                     is UniFileSource -> {
                         if (!isAtLeastU) {
-                            src.source.openFileDescriptor("rw").use {
+                            src.source.openFileDescriptor("r").use {
                                 val fd = it.fd
                                 if (isGif(fd)) {
-                                    val buffer = mmap(fd)!!
-                                    val source = object : ByteBufferSource {
-                                        override val source = buffer
-                                        override fun close() {
-                                            munmap(buffer)
-                                            src.close()
+                                    mmap(fd)?.let { buffer ->
+                                        val source = object : ByteBufferSource {
+                                            override val source: ByteBuffer = buffer
+                                            override fun close() {
+                                                munmap(buffer)
+                                                src.close()
+                                            }
                                         }
+                                        return decode(source, analyzeFeatures, blockOnQr, gid, pageIndex, diagStage, retainBlockedImage)
                                     }
-                                    return decode(source, analyzeFeatures, blockOnQr, gid, pageIndex, diagStage, retainBlockedImage)
                                 }
                             }
                         }

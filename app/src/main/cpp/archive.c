@@ -18,7 +18,9 @@
  */
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <errno.h>
 #include <pthread.h>
@@ -121,26 +123,47 @@ static bool fill_entry_zero_copy(struct archive *arc, entry *entry) {
     return zero_copy;
 }
 
+static inline void archive_release_ctx_in_use(archive_ctx *ctx) {
+    if (!ctx) return;
+    pthread_mutex_lock(&ctx_pool_mutex);
+    ctx->using = 0;
+    pthread_mutex_unlock(&ctx_pool_mutex);
+}
+
+static inline bool archive_index_valid(jint index) {
+    return entries != NULL && index >= 0 && (size_t) index < entryCount;
+}
+
 static void archive_map_entries_index(archive_ctx *ctx, bool sort) {
-    int count = 0;
+    size_t count = 0;
     bool zero_copy = true;
     while (archive_read_next_header(ctx->arc, &ctx->entry) == ARCHIVE_OK) {
         const char *name = archive_entry_pathname(ctx->entry);
         if (archive_entry_is_file(ctx->entry) && filename_is_playable_file(name)) {
+            if (count >= entryCount) break;
             entries[count].filename = strdup(name);
-            entries[count].index = count;
-            ssize_t size = archive_entry_size(ctx->entry);
-            max_file_size = max(size, max_file_size);
+            entries[count].index = (int) count;
+            la_int64_t raw_size = archive_entry_size(ctx->entry);
+            ssize_t size = (raw_size > 0 && (uint64_t) raw_size <= SSIZE_MAX) ? (ssize_t) raw_size : -1;
+            if (size > 0) {
+                max_file_size = max(size, max_file_size);
+            }
             entries[count].size = size;
             // We don't expect zero copy if first content can't do zero copy
-            if (zero_copy) zero_copy = fill_entry_zero_copy(ctx->arc, &entries[count]);
+            if (zero_copy && size > 0) {
+                zero_copy = fill_entry_zero_copy(ctx->arc, &entries[count]);
+            } else if (size <= 0) {
+                zero_copy = false;
+            }
             count++;
         }
     }
-    if (sort) qsort(entries, entryCount, sizeof(entry), compare_entries);
+    entryCount = count;
+    if (sort && entryCount > 1) qsort(entries, entryCount, sizeof(entry), compare_entries);
 }
 
 static void *acquire_decode_buffer() {
+    if (max_file_size <= 0) return NULL;
     void *addr = NULL;
     pthread_mutex_lock(&buffer_mutex);
     for (int i = 0; i < MAX_PARALLEL_DECOMP; ++i) {
@@ -151,7 +174,7 @@ static void *acquire_decode_buffer() {
         }
     }
     pthread_mutex_unlock(&buffer_mutex);
-    if (!addr) addr = malloc(max_file_size);
+    if (!addr) addr = malloc((size_t) max_file_size);
     return addr;
 }
 
@@ -187,7 +210,12 @@ static void archive_release_ctx(archive_ctx *ctx) {
 
 static archive_ctx *archive_alloc_ctx() {
     archive_ctx *ctx = calloc(1, sizeof(archive_ctx));
+    if (!ctx) return NULL;
     ctx->arc = archive_read_new();
+    if (!ctx->arc) {
+        free(ctx);
+        return NULL;
+    }
     ctx->using = 1;
     archive_read_support_format_tar(ctx->arc);
     archive_read_support_format_7zip(ctx->arc);
@@ -276,7 +304,7 @@ static int archive_get_ctx(archive_ctx **ctxptr, int idx) {
             ctx_pool[pool_idx] = NULL;
         pthread_mutex_unlock(&ctx_pool_mutex);
         archive_release_ctx(ctx);
-        return ret;
+        return ret != 0 ? ret : -1;
     }
     *ctxptr = ctx;
     return 0;
@@ -286,13 +314,16 @@ JNIEXPORT jint JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_openArchive(JNIEnv *env, jclass thiz, jint fd, jlong size, jboolean sort_entries) {
     EH_UNUSED(env);
     EH_UNUSED(thiz);
+    if (size <= 0 || (uint64_t) size > SIZE_MAX) {
+        return 0;
+    }
     archive_ctx *ctx = NULL;
-    archiveAddr = mmap(0, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    archiveAddr = mmap(0, (size_t) size, PROT_READ, MAP_PRIVATE, fd, 0);
     if (archiveAddr == MAP_FAILED) {
         LOGE("%s%s", "mmap failed with error ", strerror(errno));
         return 0;
     }
-    archiveSize = size;
+    archiveSize = (size_t) size;
     ctx_pool = calloc(CTX_POOL_SIZE, sizeof(archive_ctx *));
     if (!ctx_pool) goto fail;
     ctx = archive_alloc_ctx();
@@ -332,6 +363,7 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_openArchive(JNIEnv *env, jclass thiz, jint
     ctx = archive_alloc_ctx();
     if (!ctx) goto fail;
     entries = calloc(entryCount, sizeof(entry));
+    if (!entries) goto fail;
     archive_map_entries_index(ctx, sort_entries);
     archive_release_ctx(ctx);
     return (int) entryCount;
@@ -354,16 +386,22 @@ JNIEXPORT jobject JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_extractToByteBuffer(JNIEnv *env, jclass thiz, jint index) {
     EH_UNUSED(env);
     EH_UNUSED(thiz);
+    if (!archive_index_valid(index)) return NULL;
     entry *entry = &entries[index];
     ssize_t size = entry->size;
+    if (size <= 0) return NULL;
     if (entry->addr) {
         return (*env)->NewDirectByteBuffer(env, entry->addr, size);
     } else {
         archive_ctx *ctx = NULL;
         if (!archive_get_ctx(&ctx, entry->index)) {
             void *addr = acquire_decode_buffer();
-            ssize_t bytes = archive_read_data(ctx->arc, addr, size);
-            ctx->using = 0;
+            if (!addr) {
+                archive_release_ctx_in_use(ctx);
+                return NULL;
+            }
+            ssize_t bytes = archive_read_data(ctx->arc, addr, (size_t) size);
+            archive_release_ctx_in_use(ctx);
             if (bytes == size) {
                 return (*env)->NewDirectByteBuffer(env, addr, size);
             } else {
@@ -376,7 +414,7 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_extractToByteBuffer(JNIEnv *env, jclass th
             release_decode_buffer(addr);
         }
     }
-    return 0;
+    return NULL;
 }
 
 JNIEXPORT void JNICALL
@@ -422,14 +460,19 @@ Java_com_hippo_ehviewer_jni_ArchiveKt_needPassword(JNIEnv *env, jclass thiz) {
 JNIEXPORT jboolean JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_providePassword(JNIEnv *env, jclass thiz, jstring str) {
     EH_UNUSED(thiz);
+    if (!str) return false;
     struct archive_entry *entry;
     archive_ctx *ctx;
     jboolean ret = true;
-    int len = (*env)->GetStringUTFLength(env, str);
-    passwd = realloc(passwd, len + 1);
-    (*env)->GetStringUTFRegion(env, str, 0, len, passwd);
-    passwd[len] = 0;
+    const char *utf = (*env)->GetStringUTFChars(env, str, NULL);
+    if (!utf) return false;
+    char *new_passwd = strdup(utf);
+    (*env)->ReleaseStringUTFChars(env, str, utf);
+    if (!new_passwd) return false;
+    free(passwd);
+    passwd = new_passwd;
     ctx = archive_alloc_ctx();
+    if (!ctx) return false;
     char tmpBuf[4096];
     while (archive_read_next_header(ctx->arc, &entry) == ARCHIVE_OK) {
         if (!archive_entry_is_playable(entry))
@@ -450,30 +493,27 @@ JNIEXPORT jstring JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_getFilename(JNIEnv *env, jclass thiz, jint index) {
     EH_UNUSED(env);
     EH_UNUSED(thiz);
-    index = entries[index].index;
-    archive_ctx *ctx = NULL;
-    int ret;
-    ret = archive_get_ctx(&ctx, index);
-    if (ret)
+    if (!archive_index_valid(index) || !entries[index].filename)
         return NULL;
-    jstring str = (*env)->NewStringUTF(env, archive_entry_pathname(ctx->entry));
-    ctx->using = 0;
-    return str;
+    return (*env)->NewStringUTF(env, entries[index].filename);
 }
 
 JNIEXPORT jboolean JNICALL
 Java_com_hippo_ehviewer_jni_ArchiveKt_extractToFd(JNIEnv *env, jclass thiz, jint index, jint fd) {
     EH_UNUSED(env);
     EH_UNUSED(thiz);
-    index = entries[index].index;
+    if (!archive_index_valid(index))
+        return false;
+    int entry_index = entries[index].index;
     archive_ctx *ctx = NULL;
     int ret;
-    ret = archive_get_ctx(&ctx, index);
+    ret = archive_get_ctx(&ctx, entry_index);
     if (!ret) {
         ret = archive_read_data_into_fd(ctx->arc, fd);
-        ctx->using = 0;
+        archive_release_ctx_in_use(ctx);
+        return ret == ARCHIVE_OK;
     }
-    return ret == ARCHIVE_OK;
+    return false;
 }
 
 JNIEXPORT void JNICALL

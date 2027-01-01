@@ -63,6 +63,7 @@ object DownloadManager : OnSpiderListener {
     private val mStore = DownloadStore()
     private val mPendingOrderDownloads = LinkedHashSet<DownloadInfo>()
     private val mPendingOrderLabels = LinkedHashSet<DownloadLabel>()
+    @Volatile
     private var mCurrentTask: DownloadInfo? = null
     private var mCurrentSpider: SpiderQueen? = null
 
@@ -276,7 +277,7 @@ object DownloadManager : OnSpiderListener {
 
             // Notify
             for (l in mDownloadInfoListeners) {
-                l!!.onAdd(info, list, list.size - 1)
+                l!!.onAdd(info, list, 0)
             }
             // Make sure download is running
             ensureDownload()
@@ -440,7 +441,7 @@ object DownloadManager : OnSpiderListener {
 
         // Notify
         for (l in mDownloadInfoListeners) {
-            l!!.onAdd(info, list, list.size - 1)
+            l!!.onAdd(info, list, 0)
         }
     }
 
@@ -911,20 +912,22 @@ object DownloadManager : OnSpiderListener {
         get() = mCurrentTask == null && mWaitList.isEmpty()
 
     override fun onGetPages(pages: Int) {
+        val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnGetPagesData(pages)
+        task.setOnGetPagesData(gid, pages)
         SimpleHandler.getInstance().post(task)
     }
 
     override fun onGet509(index: Int) {
+        val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnGet509Data(index)
+        task.setOnGet509Data(gid, index)
         SimpleHandler.getInstance().post(task)
     }
 
@@ -934,20 +937,22 @@ object DownloadManager : OnSpiderListener {
         receivedSize: Long,
         bytesRead: Int,
     ) {
+        val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnPageDownloadData(index, contentLength, receivedSize, bytesRead)
+        task.setOnPageDownloadData(gid, index, contentLength, receivedSize, bytesRead)
         SimpleHandler.getInstance().post(task)
     }
 
     override fun onPageSuccess(index: Int, finished: Int, downloaded: Int, total: Int) {
+        val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnPageSuccessData(index, finished, downloaded, total)
+        task.setOnPageSuccessData(gid, index, finished, downloaded, total)
         SimpleHandler.getInstance().post(task)
     }
 
@@ -958,20 +963,22 @@ object DownloadManager : OnSpiderListener {
         downloaded: Int,
         total: Int,
     ) {
+        val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnPageFailureDate(index, error, finished, downloaded, total)
+        task.setOnPageFailureDate(gid, index, error, finished, downloaded, total)
         SimpleHandler.getInstance().post(task)
     }
 
     override fun onFinish(finished: Int, downloaded: Int, total: Int) {
+        val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnFinishDate(finished, downloaded, total)
+        task.setOnFinishDate(gid, finished, downloaded, total)
         SimpleHandler.getInstance().post(task)
     }
 
@@ -1058,6 +1065,7 @@ object DownloadManager : OnSpiderListener {
     }
 
     private class NotifyTask : Runnable {
+        private var mGid: Long = -1L
         private var mType = 0
         private var mPages = 0
         private var mIndex = 0
@@ -1068,22 +1076,26 @@ object DownloadManager : OnSpiderListener {
         private var mFinished = 0
         private var mDownloaded = 0
         private var mTotal = 0
-        fun setOnGetPagesData(pages: Int) {
+        fun setOnGetPagesData(gid: Long, pages: Int) {
+            mGid = gid
             mType = TYPE_ON_GET_PAGES
             mPages = pages
         }
 
-        fun setOnGet509Data(index: Int) {
+        fun setOnGet509Data(gid: Long, index: Int) {
+            mGid = gid
             mType = TYPE_ON_GET_509
             mIndex = index
         }
 
         fun setOnPageDownloadData(
+            gid: Long,
             index: Int,
             contentLength: Long,
             receivedSize: Long,
             bytesRead: Int,
         ) {
+            mGid = gid
             mType = TYPE_ON_PAGE_DOWNLOAD
             mIndex = index
             mContentLength = contentLength
@@ -1091,7 +1103,8 @@ object DownloadManager : OnSpiderListener {
             mBytesRead = bytesRead
         }
 
-        fun setOnPageSuccessData(index: Int, finished: Int, downloaded: Int, total: Int) {
+        fun setOnPageSuccessData(gid: Long, index: Int, finished: Int, downloaded: Int, total: Int) {
+            mGid = gid
             mType = TYPE_ON_PAGE_SUCCESS
             mIndex = index
             mFinished = finished
@@ -1100,12 +1113,14 @@ object DownloadManager : OnSpiderListener {
         }
 
         fun setOnPageFailureDate(
+            gid: Long,
             index: Int,
             error: String?,
             finished: Int,
             downloaded: Int,
             total: Int,
         ) {
+            mGid = gid
             mType = TYPE_ON_PAGE_FAILURE
             mIndex = index
             mError = error
@@ -1114,7 +1129,8 @@ object DownloadManager : OnSpiderListener {
             mTotal = total
         }
 
-        fun setOnFinishDate(finished: Int, downloaded: Int, total: Int) {
+        fun setOnFinishDate(gid: Long, finished: Int, downloaded: Int, total: Int) {
+            mGid = gid
             mType = TYPE_ON_FINISH
             mFinished = finished
             mDownloaded = downloaded
@@ -1122,12 +1138,13 @@ object DownloadManager : OnSpiderListener {
         }
 
         override fun run() {
-            when (mType) {
-                TYPE_ON_GET_PAGES -> {
-                    val info = mCurrentTask
-                    if (info == null) {
-                        Log.e(TAG, "Current task is null, but it should not be")
-                    } else {
+            try {
+                if (mCurrentTask?.gid != mGid) {
+                    return
+                }
+                when (mType) {
+                    TYPE_ON_GET_PAGES -> {
+                        val info = mCurrentTask ?: return
                         info.total = mPages
                         val list: List<DownloadInfo>? = getInfoListForLabel(info.label)
                         if (list != null) {
@@ -1136,27 +1153,23 @@ object DownloadManager : OnSpiderListener {
                             }
                         }
                     }
-                }
 
-                TYPE_ON_GET_509 -> {
-                    if (mDownloadListener != null) {
-                        mDownloadListener!!.onGet509()
+                    TYPE_ON_GET_509 -> {
+                        if (mDownloadListener != null) {
+                            mDownloadListener!!.onGet509()
+                        }
                     }
-                }
 
-                TYPE_ON_PAGE_DOWNLOAD -> mSpeedReminder.onDownload(
-                    mIndex,
-                    mContentLength,
-                    mReceivedSize,
-                    mBytesRead,
-                )
+                    TYPE_ON_PAGE_DOWNLOAD -> mSpeedReminder.onDownload(
+                        mIndex,
+                        mContentLength,
+                        mReceivedSize,
+                        mBytesRead,
+                    )
 
-                TYPE_ON_PAGE_SUCCESS -> {
-                    mSpeedReminder.onDone(mIndex)
-                    val info = mCurrentTask
-                    if (info == null) {
-                        Log.e(TAG, "Current task is null, but it should not be")
-                    } else {
+                    TYPE_ON_PAGE_SUCCESS -> {
+                        mSpeedReminder.onDone(mIndex)
+                        val info = mCurrentTask ?: return
                         info.finished = mFinished
                         info.downloaded = mDownloaded
                         info.total = mTotal
@@ -1170,14 +1183,10 @@ object DownloadManager : OnSpiderListener {
                             }
                         }
                     }
-                }
 
-                TYPE_ON_PAGE_FAILURE -> {
-                    mSpeedReminder.onDone(mIndex)
-                    val info = mCurrentTask
-                    if (info == null) {
-                        Log.e(TAG, "Current task is null, but it should not be")
-                    } else {
+                    TYPE_ON_PAGE_FAILURE -> {
+                        mSpeedReminder.onDone(mIndex)
+                        val info = mCurrentTask ?: return
                         info.finished = mFinished
                         info.downloaded = mDownloaded
                         info.total = mTotal
@@ -1188,54 +1197,56 @@ object DownloadManager : OnSpiderListener {
                             }
                         }
                     }
-                }
 
-                TYPE_ON_FINISH -> {
-                    mSpeedReminder.onFinish()
-                    // Download done
-                    val info = mCurrentTask
-                    mCurrentTask = null
-                    val spider = mCurrentSpider
-                    mCurrentSpider = null
-                    // Release spider
-                    if (spider != null) {
-                        spider.removeOnSpiderListener(DownloadManager)
-                        SpiderQueen.releaseSpiderQueen(spider, SpiderQueen.MODE_DOWNLOAD)
-                    }
-                    // Check null
-                    if (info == null || spider == null) {
-                        Log.e(TAG, "Current stuff is null, but it should not be")
-                    } else {
-                        // Stop speed count
-                        mSpeedReminder.stop()
-                        // Update state
-                        info.finished = mFinished
-                        info.downloaded = mDownloaded
-                        info.total = mTotal
-                        info.legacy = mTotal - mFinished
-                        if (info.legacy == 0) {
-                            info.state = DownloadInfo.STATE_FINISH
+                    TYPE_ON_FINISH -> {
+                        mSpeedReminder.onFinish()
+                        // Download done
+                        val info = mCurrentTask
+                        mCurrentTask = null
+                        val spider = mCurrentSpider
+                        mCurrentSpider = null
+                        // Release spider
+                        if (spider != null) {
+                            spider.removeOnSpiderListener(DownloadManager)
+                            SpiderQueen.releaseSpiderQueen(spider, SpiderQueen.MODE_DOWNLOAD)
+                        }
+                        // Check null
+                        if (info == null || spider == null) {
+                            Log.e(TAG, "Current stuff is null, but it should not be")
                         } else {
-                            info.state = DownloadInfo.STATE_FAILED
-                        }
-                        // Update in DB
-                        mStore.upsertDownload(info)
-                        // Notify
-                        if (mDownloadListener != null) {
-                            mDownloadListener!!.onFinish(info)
-                        }
-                        val list: List<DownloadInfo>? = getInfoListForLabel(info.label)
-                        if (list != null) {
-                            for (l in mDownloadInfoListeners) {
-                                l!!.onUpdate(info, list)
+                            // Stop speed count
+                            mSpeedReminder.stop()
+                            // Update state
+                            info.finished = mFinished
+                            info.downloaded = mDownloaded
+                            info.total = mTotal
+                            info.legacy = mTotal - mFinished
+                            if (info.legacy == 0) {
+                                info.state = DownloadInfo.STATE_FINISH
+                            } else {
+                                info.state = DownloadInfo.STATE_FAILED
                             }
+                            // Update in DB
+                            mStore.upsertDownload(info)
+                            // Notify
+                            if (mDownloadListener != null) {
+                                mDownloadListener!!.onFinish(info)
+                            }
+                            val list: List<DownloadInfo>? = getInfoListForLabel(info.label)
+                            if (list != null) {
+                                for (l in mDownloadInfoListeners) {
+                                    l!!.onUpdate(info, list)
+                                }
+                            }
+                            // Start next download
+                            ensureDownload()
                         }
-                        // Start next download
-                        ensureDownload()
                     }
                 }
+            } finally {
+                mGid = -1L
+                mNotifyTaskPool.push(this)
             }
-            mNotifyTaskPool.push(this)
         }
     }
 

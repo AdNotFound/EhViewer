@@ -554,14 +554,9 @@ object Settings {
     private fun getStringSet(key: String): MutableSet<String>? = sSettingsPre.getStringSet(key, null)
 
     private fun putStringToStringSet(key: String, value: String) {
-        var set = getStringSet(key)
-        if (set == null) {
-            set =
-                mutableSetOf(value)
-        } else if (set.contains(value)) {
+        val set = getStringSet(key)?.let { HashSet(it) } ?: mutableSetOf()
+        if (!set.add(value)) {
             return
-        } else {
-            set.add(value)
         }
         sSettingsPre.edit { putStringSet(key, set) }
     }

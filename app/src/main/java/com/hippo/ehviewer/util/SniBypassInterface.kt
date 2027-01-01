@@ -53,6 +53,7 @@ class SniBypassInterface(
         launchIO {
             try {
                 val httpUrl = url.toHttpUrlOrNull() ?: return@launchIO
+                if (!httpUrl.isHttps) return@launchIO
                 val host = httpUrl.host.lowercase(Locale.US)
                 if (host !in ALLOWED_HOSTS && !EhDns.isInHosts(host)) return@launchIO
 

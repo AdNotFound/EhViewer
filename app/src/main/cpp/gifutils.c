@@ -18,6 +18,7 @@
  */
 
 #include <jni.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdbool.h>
 #include <unistd.h>
@@ -35,7 +36,7 @@
 
 static int FRAME_DELAY_START_MARKER = 0x0021F904;
 
-typedef signed char byte;
+typedef uint8_t byte;
 
 #define FRAME_DELAY_START_MARKER ((byte*)(&FRAME_DELAY_START_MARKER))
 #define MINIMUM_FRAME_DELAY 2
@@ -47,7 +48,7 @@ static inline bool isGif(void *addr) {
 }
 
 static void doRewrite(byte *addr, size_t size) {
-    if (size < 9 || !isGif(addr)) return;
+    if (addr == NULL || size < 9 || !isGif(addr)) return;
     for (size_t i = 0; i < size - 8; i++) {
         // TODO: Optimize this hex find with SIMD?
         if (addr[i] == FRAME_DELAY_START_MARKER[3] && addr[i + 1] == FRAME_DELAY_START_MARKER[2] &&
@@ -55,7 +56,7 @@ static void doRewrite(byte *addr, size_t size) {
             addr[i + 3] == FRAME_DELAY_START_MARKER[0]) {
             byte *end = addr + i + 4;
             if (end[4] != 0) continue;
-            int frameDelay = end[2] << 8 | end[1];
+            int frameDelay = ((int) end[2] << 8) | (int) end[1];
             if (frameDelay >= MINIMUM_FRAME_DELAY)
                 break; // Quit if the first block looks normal, for performance
             end[1] = DEFAULT_FRAME_DELAY;
@@ -74,8 +75,9 @@ Java_com_hippo_ehviewer_jni_GifUtilsKt_isGif(JNIEnv *env, jclass clazz, jint fd)
 JNIEXPORT void JNICALL
 Java_com_hippo_ehviewer_jni_GifUtilsKt_rewriteGifSource(JNIEnv *env, jclass clazz, jobject buffer) {
     byte *addr = (*env)->GetDirectBufferAddress(env, buffer);
-    size_t size = (*env)->GetDirectBufferCapacity(env, buffer);
-    doRewrite(addr, size);
+    jlong capacity = (*env)->GetDirectBufferCapacity(env, buffer);
+    if (addr == NULL || capacity <= 0) return;
+    doRewrite(addr, (size_t) capacity);
 }
 
 JNIEXPORT jobject JNICALL

@@ -1261,7 +1261,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                         }
 
                         val err = downloadResult.exceptionOrNull()!!
-                        mSpiderDen.remove(index)
                         Log.d(WORKER_DEBUG_TAG, "Download image $index attempt #$retries.$sameUrlAttempt failed: ${err.javaClass.simpleName}")
                         if (err is CancellationException || isFatalError(err)) {
                             throw err

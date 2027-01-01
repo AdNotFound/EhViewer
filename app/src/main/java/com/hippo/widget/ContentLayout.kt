@@ -416,12 +416,22 @@ class ContentLayout @JvmOverloads constructor(
         fun isCurrentTask(taskId: Int): Boolean = mCurrentTaskId == taskId
 
         protected abstract fun isDuplicate(d1: E, d2: E): Boolean
-        private fun removeDuplicateData(data: List<E>, start: Int, end: Int) {
-            val slicedData = mData.slice(start.coerceAtLeast(0) until end.coerceAtMost(mData.size))
-            data.dropWhile { d1 ->
+        private fun removeDuplicateData(data: List<E>, start: Int, end: Int, fromEnd: Boolean = false): List<E> {
+            val safeStart = start.coerceAtLeast(0)
+            val safeEnd = end.coerceAtMost(mData.size)
+            if (data.isEmpty() || safeStart >= safeEnd) {
+                return data
+            }
+            val slicedData = mData.subList(safeStart, safeEnd)
+            val predicate: (E) -> Boolean = { d1 ->
                 slicedData.any { d2 ->
                     isDuplicate(d1, d2)
                 }
+            }
+            return if (fromEnd) {
+                data.dropLastWhile(predicate)
+            } else {
+                data.dropWhile(predicate)
             }
         }
 
@@ -505,8 +515,8 @@ class ContentLayout @JvmOverloads constructor(
                     }
 
                     TYPE_PRE_PAGE, TYPE_PRE_PAGE_KEEP_POS -> {
-                        removeDuplicateData(data, 0, CHECK_DUPLICATE_RANGE)
-                        dataSize = data.size
+                        val pageData = removeDuplicateData(data, 0, CHECK_DUPLICATE_RANGE, fromEnd = true)
+                        dataSize = pageData.size
                         var i = 0
                         val n = mPageDivider!!.size
                         while (i < n) {
@@ -518,7 +528,7 @@ class ContentLayout @JvmOverloads constructor(
                         this.pages = pages.coerceAtLeast(mEndPage)
                         mPrev = prev
                         // assert mStartPage >= 0
-                        if (data.isEmpty()) {
+                        if (pageData.isEmpty()) {
                             if (canAutoLoadPrev()) {
                                 mConsecutiveEmptyPages++
                                 if (mConsecutiveEmptyPages <= MAX_AUTO_SKIP_EMPTY_PAGES) {
@@ -562,9 +572,9 @@ class ContentLayout @JvmOverloads constructor(
                             mConsecutiveEmptyPages = 0
                             mHasFilteredItems = false
                             val wasEmpty = mData.isEmpty()
-                            mData.addAll(0, data)
-                            onAddData(data)
-                            notifyItemRangeInserted(0, data.size)
+                            mData.addAll(0, pageData)
+                            onAddData(pageData)
+                            notifyItemRangeInserted(0, pageData.size)
 
                             // Ui change, show content
                             mRefreshLayout!!.isRefreshing = false
@@ -594,15 +604,15 @@ class ContentLayout @JvmOverloads constructor(
                     }
 
                     TYPE_NEXT_PAGE, TYPE_NEXT_PAGE_KEEP_POS -> {
-                        removeDuplicateData(data, mData.size - CHECK_DUPLICATE_RANGE, mData.size)
-                        dataSize = data.size
+                        val pageData = removeDuplicateData(data, mData.size - CHECK_DUPLICATE_RANGE, mData.size)
+                        dataSize = pageData.size
                         val oldDataSize = mData.size
                         mPageDivider!!.add(oldDataSize + dataSize)
                         mEndPage++
                         mNextPage = nextPage
                         this.pages = pages.coerceAtLeast(mEndPage)
                         mNext = next
-                        if (data.isEmpty()) {
+                        if (pageData.isEmpty()) {
                             if (!mIsPaddingEmptyPages && canAutoLoadNext()) {
                                 mConsecutiveEmptyPages++
                                 if (mConsecutiveEmptyPages <= MAX_AUTO_SKIP_EMPTY_PAGES) {
@@ -647,8 +657,8 @@ class ContentLayout @JvmOverloads constructor(
                         } else {
                             mConsecutiveEmptyPages = 0
                             mHasFilteredItems = false
-                            mData.addAll(data)
-                            onAddData(data)
+                            mData.addAll(pageData)
+                            onAddData(pageData)
                             notifyItemRangeInserted(oldDataSize, dataSize)
 
                             // Ui change, show content
@@ -767,14 +777,14 @@ class ContentLayout @JvmOverloads constructor(
                         val toRemove = mData.subList(oldIndexStart, oldIndexEnd)
                         onRemoveData(toRemove)
                         toRemove.clear()
-                        removeDuplicateData(
+                        val pageData = removeDuplicateData(
                             data,
                             oldIndexStart - CHECK_DUPLICATE_RANGE,
                             oldIndexStart + CHECK_DUPLICATE_RANGE,
                         )
-                        val newIndexEnd = oldIndexStart + data.size
-                        mData.addAll(oldIndexStart, data)
-                        onAddData(data)
+                        val newIndexEnd = oldIndexStart + pageData.size
+                        mData.addAll(oldIndexStart, pageData)
+                        onAddData(pageData)
                         notifyDataSetChanged()
                         var i = mCurrentTaskPage - mStartPage
                         val n = mPageDivider!!.size

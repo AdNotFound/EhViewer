@@ -570,9 +570,11 @@ public class GLRootView extends GLSurfaceView
             return false;
         }
 
+        MotionEvent transformed = null;
         if (mCompensation != 0) {
-            event = MotionEvent.obtain(event);
-            event.transform(mCompensationMatrix);
+            transformed = MotionEvent.obtain(event);
+            transformed.transform(mCompensationMatrix);
+            event = transformed;
         }
 
         mRenderLock.lock();
@@ -586,6 +588,9 @@ public class GLRootView extends GLSurfaceView
             return handled;
         } finally {
             mRenderLock.unlock();
+            if (transformed != null) {
+                transformed.recycle();
+            }
         }
     }
 

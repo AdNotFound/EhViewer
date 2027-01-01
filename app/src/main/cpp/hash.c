@@ -17,6 +17,9 @@
  * EhViewer. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <unistd.h>
 
 #include <jni.h>
@@ -38,8 +41,17 @@ Java_com_hippo_ehviewer_jni_HashKt_sha1(JNIEnv *env, jclass clazz, jint fd) {
 
     ssize_t bytes_read;
     byte buffer[BUFFER_SIZE];
-    while ((bytes_read = read(fd, buffer, BUFFER_SIZE)) > 0) {
-        sha1_update(&ctx, (size_t) bytes_read, buffer);
+    while (true) {
+        bytes_read = read(fd, buffer, BUFFER_SIZE);
+        if (bytes_read > 0) {
+            sha1_update(&ctx, (size_t) bytes_read, buffer);
+        } else if (bytes_read == 0) {
+            break;
+        } else if (errno == EINTR) {
+            continue;
+        } else {
+            return NULL;
+        }
     }
 
     byte digest[SHA1_DIGEST_SIZE];
