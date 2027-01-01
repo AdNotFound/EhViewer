@@ -1,29 +1,46 @@
 package eu.kanade.tachiyomi.network.interceptor
 
 import android.content.Context
+import android.content.MutableContextWrapper
+import android.graphics.Bitmap
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.core.content.ContextCompat
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.client.EhCookieStore
 import com.hippo.ehviewer.client.exception.CloudflareBypassException
+import com.hippo.ehviewer.ui.dialog.showManualVerification
 import com.hippo.ehviewer.util.EhWebViewClientHelper
 import com.hippo.ehviewer.util.SniBypassInterface
 import com.hippo.ehviewer.util.setDefaultSettings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import org.jsoup.Jsoup
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.resume
 
 private class CloudflareChallengeCoordinator(
     private val maxWaitersPerHost: Int = DEFAULT_MAX_WAITERS_PER_HOST,
@@ -142,21 +159,37 @@ private class CloudflareChallengeCoordinator(
 }
 
 class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
-    private val executor = ContextCompat.getMainExecutor(context)
     private val coordinator = CloudflareChallengeCoordinator()
 
-    override fun createWebView(): WebView = createWebView(Settings.userAgent)
+    companion object {
+        private val manualCheck = MutableStateFlow(false)
+    }
 
-    private fun createWebView(userAgent: String): WebView = WebView(context).apply {
+    override fun createWebView(): WebView = createWebView(context, Settings.userAgent)
+
+    private fun createWebView(viewContext: Context, userAgent: String): WebView = WebView(viewContext).apply {
         setDefaultSettings(userAgent)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        val dm = context.resources.displayMetrics
+        val dm = viewContext.resources.displayMetrics
         val w = dm.widthPixels.takeIf { it > 0 } ?: 1080
         val h = dm.heightPixels.takeIf { it > 0 } ?: 1920
         layout(0, 0, w, h)
     }
 
-    override fun shouldIntercept(response: Response): Boolean = response.header(HEADER_NAME) == HEADER_VALUE
+    override fun shouldIntercept(response: Response): Boolean {
+        if (response.header(HEADER_NAME).equals(HEADER_VALUE, ignoreCase = true)) return true
+        if (response.code !in ERROR_CODES || response.header("Server")?.lowercase(Locale.US) !in SERVER_CHECK) {
+            return false
+        }
+        return runCatching {
+            val document = Jsoup.parse(
+                response.peekBody(CHALLENGE_BODY_PEEK_BYTES).string(),
+                response.request.url.toString(),
+            )
+            document.getElementById("challenge-error-title") != null ||
+                document.getElementById("challenge-error-text") != null
+        }.getOrDefault(false)
+    }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -197,6 +230,7 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         // Because OkHttp's enqueue only handles IOExceptions, wrap the exception so that
         // we don't crash the entire app
         return runCatching {
+            val challengedRequest = response.request
             response.close()
             val outcome = coordinator.awaitSolve(
                 host = host,
@@ -204,8 +238,10 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
                 isCancelled = { chain.call().isCanceled() },
             ) {
                 ensureWebViewInitialized()
-                EhCookieStore.deleteCookie(request.url, COOKIE_NAME)
-                resolveWithWebView(request)
+                runBlocking(Dispatchers.Main.immediate) {
+                    EhCookieStore.deleteCookie(challengedRequest.url, COOKIE_NAME)
+                    resolveWithWebView(challengedRequest, chain.call())
+                }
             }
             val retried = chain.proceed(request)
             if (!shouldIntercept(retried)) {
@@ -226,118 +262,225 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         }.getOrElse { throw (it as? IOException ?: IOException(it)) }
     }
 
-    private fun resolveWithWebView(originalRequest: Request) {
-        // We need to lock this thread until the WebView finds the challenge solution url, because
-        // OkHttp doesn't support asynchronous interceptors.
-        val latch = CountDownLatch(1)
-        val cancelled = AtomicBoolean(false)
-
-        val webviewRef = AtomicReference<WebView?>(null)
-        val challengeFound = AtomicBoolean(false)
-        val cloudflareBypassed = AtomicBoolean(false)
-
-        val origRequestUrl = originalRequest.url.toString()
-        val headers = parseHeaders(originalRequest.headers) - "User-Agent"
+    private suspend fun resolveWithWebView(originalRequest: Request, call: Call) {
         val userAgent = originalRequest.header("User-Agent") ?: Settings.userAgent
-
-        executor.execute {
-            if (cancelled.get()) return@execute
-            val created = createWebView(userAgent)
-            webviewRef.set(created)
-
-            if (Settings.dF) {
-                created.addJavascriptInterface(SniBypassInterface(created), "SniBridge")
-            }
-            created.webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(
-                    view: WebView,
-                    request: WebResourceRequest,
-                ): WebResourceResponse? {
-                    val path = request.url.path.orEmpty()
-                    val reqHost = request.url.host?.lowercase(Locale.US).orEmpty()
-                    if (path.startsWith("/cdn-cgi/challenge-platform/") || reqHost.contains("cloudflare.com")) {
-                        return null
-                    }
-                    return EhWebViewClientHelper.shouldInterceptRequest(view, request)
-                }
-
-                override fun onPageFinished(view: WebView, url: String) {
-                    if (Settings.dF) {
-                        EhWebViewClientHelper.injectJavascript(view)
-                    }
-                    val bypassed = EhCookieStore.saveFromWebView(origRequestUrl) {
-                        it.name == EhCookieStore.KEY_CLOUDFLARE
-                    }
-
-                    if (bypassed) {
-                        cloudflareBypassed.set(true)
-                        latch.countDown()
-                    } else if (url == origRequestUrl) {
-                        // onReceivedHttpError may fire before or after onPageFinished
-                        // depending on WebView implementation. Delay the "no challenge"
-                        // check to give onReceivedHttpError time to set challengeFound.
-                        view.postDelayed({
-                            if (!challengeFound.get()) {
-                                latch.countDown()
+        val webView = createWebView(MutableContextWrapper(context), userAgent)
+        val success = try {
+            coroutineScope {
+                var manual = false
+                val verification = async { verifyInWebView(originalRequest, call, webView, userAgent) { manual } }
+                try {
+                    // Time out the silent wait, not the verification running in the parent scope.
+                    val silentResult = withTimeoutOrNull(SILENT_VERIFICATION_TIMEOUT_MS) { verification.await() }
+                        ?: if (verification.isCompleted) verification.await() else null
+                    when (silentResult) {
+                        true -> true
+                        false -> null
+                        null -> withManualVerification(call) {
+                            val currentUrl = webView.url
+                            if (currentUrl != null && !isVerificationOrigin(originalRequest.url, currentUrl)) {
+                                return@withManualVerification false
                             }
-                        }, 500)
-                    }
-                }
-
-                override fun onReceivedHttpError(
-                    view: WebView,
-                    request: WebResourceRequest,
-                    errorResponse: WebResourceResponse,
-                ) {
-                    if (request.isForMainFrame) {
-                        val hasChallengeHeader = errorResponse.responseHeaders?.entries?.any {
-                            it.key.equals(HEADER_NAME, ignoreCase = true) &&
-                                it.value.equals(HEADER_VALUE, ignoreCase = true)
-                        } == true
-                        val isPotentialChallengeStatus = errorResponse.statusCode == 403 || errorResponse.statusCode == 503
-                        if (hasChallengeHeader || isPotentialChallengeStatus) {
-                            // Found the Cloudflare challenge page.
-                            challengeFound.set(true)
-                        } else {
-                            // Unlock thread, the challenge wasn't found.
-                            latch.countDown()
+                            manual = true
+                            showManualVerification(originalRequest, call, webView) {
+                                if (webView.url?.let { isVerificationOrigin(originalRequest.url, it) } == true) {
+                                    webView.evaluateJavascript(APPLY_VERIFICATION_PAGE_STYLES, null)
+                                }
+                                verification.await()
+                            }
                         }
                     }
+                } finally {
+                    verification.cancelAndJoin()
                 }
             }
+        } finally {
+            webView.stopLoading()
+            webView.destroy()
+        }
+        if (success == true) return
 
+        if (success == null && retryManualVerification(originalRequest, call, userAgent)) return
+
+        throw CloudflareBypassException()
+    }
+
+    private suspend fun retryManualVerification(
+        request: Request,
+        call: Call,
+        userAgent: String,
+    ): Boolean = withManualVerification(call) {
+        val webView = createWebView(MutableContextWrapper(context), userAgent)
+        try {
+            showManualVerification(request, call, webView) {
+                verifyInWebView(request, call, webView, userAgent) { true }
+            }
+        } finally {
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+
+    private suspend fun withManualVerification(call: Call, verify: suspend () -> Boolean): Boolean {
+        if (call.isCanceled()) return false
+        if (!manualCheck.compareAndSet(expect = false, update = true)) return false
+        return try {
+            verify()
+        } finally {
+            manualCheck.value = false
+        }
+    }
+
+    private fun isVerificationOrigin(origin: HttpUrl, url: String): Boolean {
+        val target = url.toHttpUrlOrNull() ?: return false
+        return target.isHttps && target.host == origin.host && target.port == origin.port
+    }
+
+    private fun isCloudflareChallengeRequest(request: WebResourceRequest): Boolean {
+        val url = request.url
+        val host = url.host?.lowercase(Locale.US) ?: return false
+        if (host == "cloudflare.com" || host.endsWith(".cloudflare.com")) return true
+        return url.encodedPath?.startsWith("/cdn-cgi/challenge-platform/") == true
+    }
+
+    private suspend fun loadCookiesForWebView(url: String) {
+        suspendCancellableCoroutine<Unit> { cont ->
             EhCookieStore.loadForWebView(
-                origRequestUrl,
+                url,
                 filter = { it.name != EhCookieStore.KEY_CLOUDFLARE },
             ) {
-                executor.execute {
-                    if (!cancelled.get()) {
-                        created.loadUrl(origRequestUrl, headers)
+                if (cont.isActive) {
+                    cont.resume(Unit)
+                }
+            }
+        }
+    }
+
+    private suspend fun verifyInWebView(
+        request: Request,
+        call: Call,
+        webView: WebView,
+        userAgent: String,
+        isManual: () -> Boolean,
+    ): Boolean = coroutineScope {
+        val origin = request.url
+        val originalUrl = origin.toString()
+        val result = CompletableDeferred<Boolean>()
+        var challengeFound = false
+
+        if (Settings.dF) {
+            webView.addJavascriptInterface(SniBypassInterface(webView, userAgent), "SniBridge")
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? {
+                if (isCloudflareChallengeRequest(request)) return null
+                return EhWebViewClientHelper.shouldInterceptRequest(view, request)
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                isManual() && request.isForMainFrame && !isVerificationOrigin(origin, request.url.toString())
+
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (isManual() && !isVerificationOrigin(origin, url)) {
+                    view.stopLoading()
+                    result.complete(false)
+                }
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (Settings.dF) {
+                    EhWebViewClientHelper.injectJavascript(view)
+                }
+                if (result.isCompleted || (isManual() && url != view.url)) return
+
+                val bypassed = EhCookieStore.saveFromWebView(originalUrl) {
+                    it.name == EhCookieStore.KEY_CLOUDFLARE
+                }
+                if (bypassed) {
+                    result.complete(true)
+                } else if (isManual()) {
+                    if (!result.isCompleted && url == view.url && isVerificationOrigin(origin, url)) {
+                        view.evaluateJavascript(APPLY_VERIFICATION_PAGE_STYLES, null)
                     }
+                } else if (url == originalUrl) {
+                    // onReceivedHttpError may fire before or after onPageFinished
+                    // depending on WebView implementation. Delay the "no challenge"
+                    // check to give onReceivedHttpError time to set challengeFound.
+                    view.postDelayed({
+                        if (!challengeFound && !isManual()) {
+                            result.complete(false)
+                        }
+                    }, NO_CHALLENGE_DELAY_MS)
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: WebResourceResponse,
+            ) {
+                if (!request.isForMainFrame) return
+                val hasChallengeHeader = errorResponse.responseHeaders?.entries?.any {
+                    it.key.equals(HEADER_NAME, ignoreCase = true) &&
+                        it.value.equals(HEADER_VALUE, ignoreCase = true)
+                } == true
+                if (hasChallengeHeader || errorResponse.statusCode in ERROR_CODES) {
+                    challengeFound = true
+                } else {
+                    result.complete(false)
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                error: WebResourceError,
+            ) {
+                if (request.isForMainFrame) {
+                    result.complete(false)
                 }
             }
         }
 
+        val cancellation = launch {
+            while (!call.isCanceled()) delay(CANCEL_POLL_INTERVAL_MS)
+            result.complete(false)
+        }
         try {
-            latch.await(BACKGROUND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        } finally {
-            cancelled.set(true)
-            executor.execute {
-                webviewRef.getAndSet(null)?.run {
-                    stopLoading()
-                    destroy()
-                }
+            loadCookiesForWebView(originalUrl)
+            if (call.isCanceled() || result.isCompleted) return@coroutineScope false
+            val headers = if (isManual()) {
+                emptyMap()
+            } else {
+                parseHeaders(request.headers) - "User-Agent" - "Cookie"
             }
-        }
-
-        // Throw exception if we failed to bypass Cloudflare
-        if (!cloudflareBypassed.get()) {
-            throw CloudflareBypassException()
+            webView.loadUrl(originalUrl, headers)
+            result.await()
+        } finally {
+            cancellation.cancel()
         }
     }
 }
 
-private const val BACKGROUND_TIMEOUT_SECONDS = 15L
 private const val COOKIE_NAME = "cf_clearance"
 private const val HEADER_NAME = "cf-mitigated"
 private const val HEADER_VALUE = "challenge"
+private val ERROR_CODES = listOf(403, 503)
+private val SERVER_CHECK = setOf("cloudflare-nginx", "cloudflare")
+private const val CHALLENGE_BODY_PEEK_BYTES = 128 * 1024L
+private const val SILENT_VERIFICATION_TIMEOUT_MS = 15_000L
+private const val NO_CHALLENGE_DELAY_MS = 500L
+private const val CANCEL_POLL_INTERVAL_MS = 500L
+
+private const val APPLY_VERIFICATION_PAGE_STYLES = """
+    document.querySelectorAll('h1').forEach(function (title) {
+        title.style.setProperty('display', 'none', 'important');
+    });
+    document.querySelectorAll('.main-content').forEach(function (content) {
+        content.style.setProperty('margin', '0 auto', 'important');
+    });
+"""
