@@ -137,6 +137,9 @@ class WebViewSignInScene : SolidScene() {
                         addCookie(EhUrl.DOMAIN_EX, it)
                         addCookie(EhUrl.DOMAIN_E, it)
                     }
+                    EhCookieStore.saveFromWebView(EhUrl.URL_FORUMS) {
+                        it.name == EhCookieStore.KEY_CLOUDFLARE
+                    }
                     withUIContext {
                         setResult(RESULT_OK, null)
                         finish()

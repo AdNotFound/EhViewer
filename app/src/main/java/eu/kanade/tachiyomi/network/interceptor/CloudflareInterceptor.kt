@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.network.interceptor
 
 import android.content.Context
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -148,6 +149,11 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
 
     private fun createWebView(userAgent: String): WebView = WebView(context).apply {
         setDefaultSettings(userAgent)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        val dm = context.resources.displayMetrics
+        val w = dm.widthPixels.takeIf { it > 0 } ?: 1080
+        val h = dm.heightPixels.takeIf { it > 0 } ?: 1920
+        layout(0, 0, w, h)
     }
 
     override fun shouldIntercept(response: Response): Boolean = response.header(HEADER_NAME) == HEADER_VALUE
@@ -239,15 +245,26 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
             val created = createWebView(userAgent)
             webviewRef.set(created)
 
-            created.addJavascriptInterface(SniBypassInterface(created), "SniBridge")
+            if (Settings.dF) {
+                created.addJavascriptInterface(SniBypassInterface(created), "SniBridge")
+            }
             created.webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: WebResourceRequest,
-                ): WebResourceResponse? = EhWebViewClientHelper.shouldInterceptRequest(view, request)
+                ): WebResourceResponse? {
+                    val path = request.url.path.orEmpty()
+                    val reqHost = request.url.host?.lowercase(Locale.US).orEmpty()
+                    if (path.startsWith("/cdn-cgi/challenge-platform/") || reqHost.contains("cloudflare.com")) {
+                        return null
+                    }
+                    return EhWebViewClientHelper.shouldInterceptRequest(view, request)
+                }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    EhWebViewClientHelper.injectJavascript(view)
+                    if (Settings.dF) {
+                        EhWebViewClientHelper.injectJavascript(view)
+                    }
                     val bypassed = EhCookieStore.saveFromWebView(origRequestUrl) {
                         it.name == EhCookieStore.KEY_CLOUDFLARE
                     }
@@ -302,7 +319,7 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         }
 
         try {
-            latch.awaitFor30Seconds()
+            latch.await(BACKGROUND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } finally {
             cancelled.set(true)
             executor.execute {
@@ -320,6 +337,7 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
     }
 }
 
+private const val BACKGROUND_TIMEOUT_SECONDS = 15L
 private const val COOKIE_NAME = "cf_clearance"
 private const val HEADER_NAME = "cf-mitigated"
 private const val HEADER_VALUE = "challenge"
