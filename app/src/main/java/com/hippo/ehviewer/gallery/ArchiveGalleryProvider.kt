@@ -55,12 +55,17 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow: Flow<String>) :
     GalleryProvider2(),
     CoroutineScope {
     private val providerJob = Job()
     private val stopped = AtomicBoolean(false)
+    private val archiveLock = ReentrantReadWriteLock()
+    private var closed = false
     override val coroutineContext = Dispatchers.IO + providerJob
     private lateinit var pfd: ParcelFileDescriptor
     private val hostJob = launch(start = CoroutineStart.LAZY) {
@@ -114,7 +119,13 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
         super.stop()
         providerJob.cancel()
         closeJob.updateAndGet { prevClose ->
-            scheduleClose(prevClose, providerJob, uri) {
+            scheduleClose(
+                prevClose = prevClose,
+                providerJob = providerJob,
+                uri = uri,
+                archiveLock = archiveLock,
+                onBeforeClose = { closed = true },
+            ) {
                 if (::pfd.isInitialized) {
                     runCatching { pfd.close() }
                 }
@@ -239,13 +250,26 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
         }
     }
 
+    private fun readFilename(index: Int): String = archiveLock.read {
+        if (closed) "" else getFilename(index)
+    }
+
     override fun getImageFilename(index: Int): String = FileUtils.getNameFromFilename(getImageFilenameWithExtension(index))
 
-    override fun getImageFilenameWithExtension(index: Int): String = FileUtils.sanitizeFilename(getFilename(index))
+    override fun getImageFilenameWithExtension(index: Int): String = FileUtils.sanitizeFilename(readFilename(index))
 
     override fun save(index: Int, file: UniFile) = runCatching {
         file.openFileDescriptor("w").use {
-            extractToFd(index, it.fd).also { _ -> runCatching { it.fileDescriptor.sync() } }
+            val extracted = archiveLock.read {
+                if (closed) false else extractToFd(index, it.fd)
+            }
+            if (extracted) {
+                try {
+                    it.fileDescriptor.sync()
+                } catch (_: Exception) {
+                }
+            }
+            extracted
         }
     }.getOrElse {
         it.printStackTrace()
@@ -271,12 +295,17 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
             prevClose: Job?,
             providerJob: Job,
             uri: Uri,
+            archiveLock: ReentrantReadWriteLock,
+            onBeforeClose: () -> Unit,
             closePfd: () -> Unit,
         ): Job = closeScope.launch {
             prevClose?.join()
             providerJob.join()
-            closeArchive()
-            closePfd()
+            archiveLock.write {
+                onBeforeClose()
+                closeArchive()
+                closePfd()
+            }
             Log.d(DEBUG_TAG, "Close archive $uri successfully!")
         }
     }
