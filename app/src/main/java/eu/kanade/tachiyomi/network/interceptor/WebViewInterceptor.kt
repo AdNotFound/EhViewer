@@ -2,15 +2,11 @@ package eu.kanade.tachiyomi.network.interceptor
 
 import android.content.Context
 import android.webkit.WebSettings
-import android.webkit.WebView
-import com.hippo.ehviewer.util.setDefaultSettings
 import okhttp3.Headers
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 abstract class WebViewInterceptor(protected val context: Context) : Interceptor {
     /**
@@ -53,14 +49,6 @@ abstract class WebViewInterceptor(protected val context: Context) : Interceptor 
         }
         .groupBy(keySelector = { (name, _) -> name }) { (_, value) -> value }
         .mapValues { it.value.getOrNull(0).orEmpty() }
-
-    fun CountDownLatch.awaitFor30Seconds() {
-        await(30, TimeUnit.SECONDS)
-    }
-
-    open fun createWebView(): WebView = WebView(context).apply {
-        setDefaultSettings()
-    }
 }
 
 // Based on [IsRequestHeaderSafe] in https://source.chromium.org/chromium/chromium/src/+/main:services/network/public/cpp/header_util.cc

@@ -528,7 +528,6 @@
     <string name="settings_download_concurrency_summary">同時に最大 %s 枚の画像をダウンロードします</string>
     <string name="settings_download_download_delay">ダウンロードの遅延</string>
     <string name="settings_download_download_delay_summary">ダウンロードで %s ミリ秒の遅延をさせます</string>
-    <string name="settings_download_download_timeout">ダウンロードのタイムアウト (秒単位)</string>
     <string name="settings_download_timeout_speed">最低ダウンロード速度 (KB/s)</string>
     <string name="settings_download_timeout_speed_summary">速度ベースのタイムアウト、0で無効化</string>
     <string name="settings_download_preload_image">画像をプリロード</string>

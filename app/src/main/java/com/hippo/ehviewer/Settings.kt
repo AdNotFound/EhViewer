@@ -199,8 +199,6 @@ object Settings {
     private const val DEFAULT_MULTI_THREAD_DOWNLOAD = 3
     const val KEY_DOWNLOAD_DELAY = "download_delay_2"
     private const val DEFAULT_DOWNLOAD_DELAY = 1000
-    private const val KEY_DOWNLOAD_TIMEOUT = "download_timeout"
-    private const val DEFAULT_DOWNLOAD_TIMEOUT = 60
     const val KEY_TIMEOUT_SPEED = "timeout_speed"
     private const val DEFAULT_TIMEOUT_SPEED = 16
     const val KEY_PRELOAD_IMAGE = "preload_image"
@@ -237,7 +235,6 @@ object Settings {
     private const val DEFAULT_APP_LANGUAGE = "system"
 
     private const val KEY_USER_AGENT = "user_agent"
-    val DEFAULT_USER_AGENT: String get() = UAPresets.CHROME_PC
     private const val KEY_PROXY_TYPE = "proxy_type"
     private const val DEFAULT_PROXY_TYPE = EhProxySelector.TYPE_SYSTEM
     private const val KEY_PROXY_IP = "proxy_ip"
@@ -337,8 +334,6 @@ object Settings {
     private const val DEFAULT_SORTING_METHOD = 0
     private const val KEY_DEFAULT_TOP_LIST = "default_top_list"
     private const val DEFAULT_TOP_LIST = "15"
-    private const val KEY_REMOVE_IMAGE_FILES = "include_pic"
-    private const val DEFAULT_REMOVE_IMAGE_FILES = true
     private const val KEY_CLIPBOARD_TEXT_HASH_CODE = "clipboard_text_hash_code"
     private const val DEFAULT_CLIPBOARD_TEXT_HASH_CODE = 0
     private const val KEY_ARCHIVE_PASSWDS = "archive_passwds"
@@ -657,9 +652,6 @@ object Settings {
     val highlightMyTagsListMode: String
         get() = getString(KEY_HIGHLIGHT_MY_TAGS_LIST_MODE, MY_TAGS_LIST_DOT) ?: MY_TAGS_LIST_DOT
 
-    val highlightMyTagsList: Boolean
-        get() = highlightMyTagsListMode != MY_TAGS_LIST_OFF
-
     val myTagsSortMode: String?
         get() = getString(KEY_MY_TAGS_SORT_MODE, null)
 
@@ -845,9 +837,6 @@ object Settings {
 
     val readImageLimit: Int
         get() = getInt(KEY_READ_IMAGE_LIMIT, DEFAULT_READ_IMAGE_LIMIT)
-    fun putReadImageLimit(value: Int) {
-        putInt(KEY_READ_IMAGE_LIMIT, value)
-    }
 
     val layoutEnabled: Boolean
         get() = getBoolean(KEY_LAYOUT_ENABLED, DEFAULT_LAYOUT_ENABLED)
@@ -902,9 +891,6 @@ object Settings {
             KEY_LAYOUT_READER_THUMBNAIL_SIDEBAR_TOGGLE_AUTO_HIDE,
             DEFAULT_LAYOUT_READER_THUMBNAIL_SIDEBAR_TOGGLE_AUTO_HIDE,
         )
-    fun putLayoutReaderThumbnailSidebarToggleAutoHide(value: Boolean) {
-        putBoolean(KEY_LAYOUT_READER_THUMBNAIL_SIDEBAR_TOGGLE_AUTO_HIDE, value)
-    }
 
     val layoutReaderThumbnailSidebarPosition: Int
         get() {
@@ -949,9 +935,6 @@ object Settings {
     val downloadDelay: Int
         get() = getIntFromStr(KEY_DOWNLOAD_DELAY, DEFAULT_DOWNLOAD_DELAY)
 
-    val downloadTimeout: Int
-        get() = getInt(KEY_DOWNLOAD_TIMEOUT, DEFAULT_DOWNLOAD_TIMEOUT)
-
     val timeoutSpeed: Int
         get() = getInt(KEY_TIMEOUT_SPEED, DEFAULT_TIMEOUT_SPEED)
 
@@ -993,9 +976,6 @@ object Settings {
 
     val developerMode: Boolean
         get() = getBoolean(KEY_DEVELOPER_MODE, DEFAULT_DEVELOPER_MODE)
-    fun putDeveloperMode(value: Boolean) {
-        putBoolean(KEY_DEVELOPER_MODE, value)
-    }
 
     val readCacheSize: Int
         get() = getIntFromStr(KEY_READ_CACHE_SIZE, DEFAULT_READ_CACHE_SIZE)
@@ -1015,23 +995,6 @@ object Settings {
     fun putUserAgent(value: String?) {
         putString(KEY_USER_AGENT, value)
     }
-
-    val builtInUserAgents: List<String>
-        get() = listOf(
-            UAPresets.CHROME_PC,
-            UAPresets.CHROME_ANDROID,
-            UAPresets.FIREFOX_PC,
-            UAPresets.SAFARI_PC,
-            UAPresets.WEBVIEW_ANDROID,
-        )
-
-    val builtInUserAgentNames = listOf(
-        "Chrome (PC)",
-        "Chrome (Android)",
-        "Firefox (PC)",
-        "Safari (PC)",
-        "WebView (Android)",
-    )
 
     val proxyType: Int
         get() = getInt(KEY_PROXY_TYPE, DEFAULT_PROXY_TYPE)
@@ -1059,9 +1022,6 @@ object Settings {
 
     val dOH: Boolean
         get() = getBoolean(KEY_DOH, DEFAULT_DOH)
-    fun putDoH(value: Boolean) {
-        putBoolean(KEY_DOH, value)
-    }
 
     val doHServer: String?
         get() = getString(KEY_DOH_SERVER, DEFAULT_DOH_SERVER)
@@ -1172,9 +1132,6 @@ object Settings {
 
     val rememberSearchCategory: Boolean
         get() = getBoolean(KEY_REMEMBER_SEARCH_CATEGORY, DEFAULT_REMEMBER_SEARCH_CATEGORY)
-    fun putRememberSearchCategory(value: Boolean) {
-        putBoolean(KEY_REMEMBER_SEARCH_CATEGORY, value)
-    }
 
     val defaultFavSlot: Int
         get() = getInt(KEY_DEFAULT_FAV_SLOT, DEFAULT_DEFAULT_FAV_SLOT)
@@ -1252,12 +1209,6 @@ object Settings {
         get() = getString(KEY_DEFAULT_TOP_LIST, DEFAULT_TOP_LIST)
     fun putDefaultTopList(value: String?) {
         putString(KEY_DEFAULT_TOP_LIST, value)
-    }
-
-    val removeImageFiles: Boolean
-        get() = getBoolean(KEY_REMOVE_IMAGE_FILES, DEFAULT_REMOVE_IMAGE_FILES)
-    fun putRemoveImageFiles(value: Boolean) {
-        putBoolean(KEY_REMOVE_IMAGE_FILES, value)
     }
 
     val clipboardTextHashCode: Int

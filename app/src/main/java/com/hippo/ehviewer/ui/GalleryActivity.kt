@@ -232,7 +232,6 @@ class GalleryActivity :
     }
     private val mNotifyTaskPool = ConcurrentPool<NotifyTask>(3)
     private var mAction: String? = null
-    private var mFilename: String? = null
     private var mUri: Uri? = null
     private var mGalleryInfo: GalleryInfo? = null
     private var mPage = 0
@@ -484,7 +483,6 @@ class GalleryActivity :
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         mAction = intent.action
-        mFilename = intent.getStringExtra(KEY_FILENAME)
         mUri = intent.data
         mGalleryInfo = intent.getParcelableExtraCompat(KEY_GALLERY_INFO)
         mInitialReaderPreviews = intent.getGalleryPreviewArrayListExtra(KEY_INITIAL_READER_PREVIEWS)
@@ -519,7 +517,6 @@ class GalleryActivity :
 
     private fun onRestore(savedInstanceState: Bundle) {
         mAction = savedInstanceState.getString(KEY_ACTION)
-        mFilename = savedInstanceState.getString(KEY_FILENAME)
         mUri = savedInstanceState.getParcelableCompat(KEY_URI)
         mGalleryInfo = savedInstanceState.getParcelableCompat(KEY_GALLERY_INFO)
         mInitialReaderPreviews = savedInstanceState.getGalleryPreviewArrayList(KEY_INITIAL_READER_PREVIEWS)
@@ -541,7 +538,6 @@ class GalleryActivity :
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_ACTION, mAction)
-        outState.putString(KEY_FILENAME, mFilename)
         outState.putParcelable(KEY_URI, mUri)
         if (mGalleryInfo != null) {
             val info = mGalleryInfo
@@ -568,9 +564,6 @@ class GalleryActivity :
 
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
-        if (Settings.readingFullscreen) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
-        }
         super.onCreate(savedInstanceState)
         if (isAtLeastU) {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.activity_open_enter, R.anim.activity_open_exit)
@@ -2049,7 +2042,6 @@ class GalleryActivity :
             }
             contentContainer.post {
                 mGLRootView?.requestLayout()
-                mGLRootView?.requestLayoutContentPane()
                 mGalleryView?.requestLayout()
                 if (mReaderSidebarVisible && !resizing) {
                     mReaderSidebarRecyclerView?.let { rv ->
@@ -2146,7 +2138,6 @@ class GalleryActivity :
                         mReaderSidebarDivider?.alpha = 1f
                         contentContainer.post {
                             mGLRootView?.requestLayout()
-                            mGLRootView?.requestLayoutContentPane()
                             mGalleryView?.requestLayout()
                             mReaderSidebarRecyclerView?.let { rv ->
                                 mReaderSidebarAdapter?.restoreVisiblePreviews(rv)
@@ -2161,7 +2152,6 @@ class GalleryActivity :
                         mReaderSidebarDivider?.alpha = 1f
                         contentContainer.post {
                             mGLRootView?.requestLayout()
-                            mGLRootView?.requestLayoutContentPane()
                             mGalleryView?.requestLayout()
                         }
                     }
@@ -3327,12 +3317,6 @@ class GalleryActivity :
         override fun run() {
             if (isFinishing) return
             when (mKey) {
-                NOTIFY_KEY_LAYOUT_MODE -> {
-                    mLayoutMode = mValue
-                    updateSlider()
-                    updateReaderSidebarData(forceCenter = !mSidebarUserHasScrolled)
-                }
-
                 NOTIFY_KEY_SIZE -> {
                     mSize = mValue
                     updateSlider()
@@ -3476,7 +3460,6 @@ class GalleryActivity :
         private const val SIDEBAR_SCROLL_DEBOUNCE_MS = 80L
         const val ACTION_EH = "eh"
         const val KEY_ACTION = "action"
-        const val KEY_FILENAME = "filename"
         const val KEY_URI = "uri"
         const val KEY_GALLERY_INFO = "gallery_info"
         const val KEY_INITIAL_READER_PREVIEWS = "initial_reader_previews"
@@ -3487,7 +3470,6 @@ class GalleryActivity :
         private const val READER_SIDEBAR_TOGGLE_OPEN_REST_ALPHA = 0.62f
         private const val READER_SIDEBAR_TOGGLE_REST_ALPHA = 0.45f
         private const val READER_SIDEBAR_TOGGLE_HIDDEN_ALPHA = 0f
-        private const val NOTIFY_KEY_LAYOUT_MODE = 0
         private const val NOTIFY_KEY_SIZE = 1
         private const val NOTIFY_KEY_CURRENT_INDEX = 2
         private const val NOTIFY_KEY_TAP_SLIDER_AREA = 3

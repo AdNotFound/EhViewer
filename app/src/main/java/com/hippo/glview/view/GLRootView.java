@@ -40,7 +40,6 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.hippo.glview.anim.CanvasAnimation;
 import com.hippo.glview.glrenderer.BasicTexture;
 import com.hippo.glview.glrenderer.GLCanvas;
-import com.hippo.glview.glrenderer.GLES11Canvas;
 import com.hippo.glview.glrenderer.GLES20Canvas;
 import com.hippo.image.AnimatedFrameRenderer;
 import com.hippo.glview.glrenderer.UploadedTexture;
@@ -116,7 +115,6 @@ public class GLRootView extends GLSurfaceView
     private SampleRegion[] mTopStripRegions;
     private Boolean[] mTopStripLights;
     private boolean mTopStripTrailingScheduled;
-    private boolean mTopStripGLES20;
     private int mSurfaceWidth;
     private int mSurfaceHeight;
     private long mLastTopStripSample;
@@ -214,7 +212,7 @@ public class GLRootView extends GLSurfaceView
         synchronized (mTopStripLock) {
             listener = mTopStripLightListener;
             regions = mTopStripRegions;
-            if (listener == null || regions == null || !mTopStripGLES20) {
+            if (listener == null || regions == null) {
                 mTopStripTrailingScheduled = false;
                 mTopStripBuffer = null;
                 return;
@@ -746,8 +744,7 @@ public class GLRootView extends GLSurfaceView
             mRenderLock.lock();
             try {
                 mGL = gl;
-                mCanvas = mEGLContextClientVersion == 2 ? new GLES20Canvas() : new GLES11Canvas(gl);
-                mTopStripGLES20 = mEGLContextClientVersion == 2;
+                mCanvas = new GLES20Canvas();
                 BasicTexture.invalidateAllTextures();
                 if (mContentView != null) {
                     mContentView.onContextCreated();
@@ -855,7 +852,7 @@ public class GLRootView extends GLSurfaceView
         @Override
         public EGLConfig chooseConfig(EGL10 egl, EGLDisplay display) {
             int[] num_config = new int[1];
-            int[] configSpec = new int[] { EGL10.EGL_NONE };
+            int[] configSpec = new int[] { EGL10.EGL_RENDERABLE_TYPE, 4 /* EGL_OPENGL_ES2_BIT */, EGL10.EGL_NONE };
             if (!egl.eglChooseConfig(display, configSpec, null, 0, num_config)) {
                 throw new IllegalArgumentException("eglChooseConfig failed");
             }
@@ -876,12 +873,7 @@ public class GLRootView extends GLSurfaceView
                 throw new IllegalArgumentException("No config chosen");
             }
 
-            int renderableType = findConfigAttrib(egl, display, config, EGL10.EGL_RENDERABLE_TYPE);
-            if ((renderableType & 0x0004) == 0x0004 /* EGL_OPENGL_ES2_BIT */) {
-                mEGLContextClientVersion = 2;
-            } else {
-                mEGLContextClientVersion = 1;
-            }
+            mEGLContextClientVersion = 2;
 
             return config;
         }

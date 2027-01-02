@@ -375,10 +375,6 @@ class ContentLayout @JvmOverloads constructor(
             mRefreshLayout!!.isEnabled = enable
         }
 
-        fun setEnable(enable: Boolean) {
-            mRefreshLayout!!.isEnabled = enable
-        }
-
         fun setEmptyAction(label: Int, action: () -> Unit) {
             mEmptyActionLabel = label
             mEmptyAction = action

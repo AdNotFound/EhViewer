@@ -459,21 +459,6 @@ object DownloadManager : OnSpiderListener {
         }
     }
 
-    fun stopCurrentDownload() {
-        val info = stopCurrentDownloadInternal()
-        if (info != null) {
-            // Update listener
-            val list: List<DownloadInfo>? = getInfoListForLabel(info.label)
-            if (list != null) {
-                for (l in mDownloadInfoListeners) {
-                    l!!.onUpdate(info, list)
-                }
-            }
-            // Ensure download
-            ensureDownload()
-        }
-    }
-
     fun stopRangeDownload(gidList: LongList) {
         stopRangeDownloadInternal(gidList)
 

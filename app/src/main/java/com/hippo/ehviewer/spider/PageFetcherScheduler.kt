@@ -42,7 +42,6 @@ internal class PageFetcherScheduler(
     private val scope: CoroutineScope,
     downloadThreadCount: Int,
     private val isPageFinished: (Int) -> Boolean,
-    private val onPromoteToVisible: () -> Unit = {},
     private val onFailure: (index: Int, throwable: Throwable) -> Unit,
     private val doDownload: suspend (index: Int, force: Boolean, skipHath: Boolean, isVisible: () -> Boolean) -> Unit,
 ) {
@@ -111,7 +110,6 @@ internal class PageFetcherScheduler(
         priority: FetchPriority = FetchPriority.VISIBLE,
         force: Boolean = false,
     ) {
-        var promotedToVisible = false
         var toStart: List<Job> = emptyList()
         synchronized(lock) {
             if (!force && isPageFinished(index)) return
@@ -120,7 +118,6 @@ internal class PageFetcherScheduler(
                 active?.job?.cancel(CancellationException(FORCE_RETRY))
                 val existing = pendingMap[index]
                 val newPriority = existing?.let { minPriority(it.priority, priority) } ?: priority
-                promotedToVisible = newPriority == FetchPriority.VISIBLE
                 upsertPendingLocked(
                     index = index,
                     priority = newPriority,
@@ -133,13 +130,11 @@ internal class PageFetcherScheduler(
                 val updated = minPriority(active.priority, priority)
                 if (updated != active.priority) {
                     active.priority = updated
-                    promotedToVisible = updated == FetchPriority.VISIBLE
                     toStart = dispatchLocked()
                 }
             } else {
                 val existing = pendingMap[index]
                 val newPriority = existing?.let { minPriority(it.priority, priority) } ?: priority
-                promotedToVisible = newPriority == FetchPriority.VISIBLE
                 upsertPendingLocked(
                     index = index,
                     priority = newPriority,
@@ -150,9 +145,6 @@ internal class PageFetcherScheduler(
                 toStart = dispatchLocked()
             }
         }
-        if (promotedToVisible) {
-            onPromoteToVisible()
-        }
         toStart.forEach { it.start() }
     }
 
@@ -162,7 +154,6 @@ internal class PageFetcherScheduler(
         preloadPages: List<Int>,
         keepBounds: Pair<Int, Int>,
     ) {
-        var promotedToVisible = false
         val toStart: List<Job>
         synchronized(lock) {
             val preloadSet = preloadPages.toHashSet()
@@ -172,9 +163,6 @@ internal class PageFetcherScheduler(
                 val target = classifyWindowPriority(active.index, visiblePages, adjacentPages, preloadSet, fallbackPriority)
                 if (target != active.priority) {
                     active.priority = target
-                    if (target == FetchPriority.VISIBLE) {
-                        promotedToVisible = true
-                    }
                 }
             }
 
@@ -192,16 +180,12 @@ internal class PageFetcherScheduler(
                 }
                 if (task.priority != target) {
                     updatePendingPriorityLocked(task, target)
-                    if (target == FetchPriority.VISIBLE) {
-                        promotedToVisible = true
-                    }
                 }
             }
 
             for (idx in preloadPages) {
                 if (isPageFinished(idx) || idx in activeMap || idx in pendingMap) continue
                 val target = classifyWindowPriority(idx, visiblePages, adjacentPages, preloadSet, FetchPriority.PRELOAD)
-                if (target == FetchPriority.VISIBLE) promotedToVisible = true
                 insertPendingLocked(
                     PendingTask(
                         index = idx,
@@ -215,9 +199,6 @@ internal class PageFetcherScheduler(
 
             lastWindowPages = visiblePages + adjacentPages + preloadSet
             toStart = dispatchLocked()
-        }
-        if (promotedToVisible) {
-            onPromoteToVisible()
         }
         toStart.forEach { it.start() }
     }
@@ -250,8 +231,6 @@ internal class PageFetcherScheduler(
         toCancel.forEach { it.cancel() }
         toComplete.forEach { it.complete(Unit) }
     }
-
-    fun activeJob(index: Int): Job? = synchronized(lock) { activeMap[index]?.job }
 
     private fun minPriority(a: FetchPriority, b: FetchPriority): FetchPriority = if (a.rank <= b.rank) a else b
 

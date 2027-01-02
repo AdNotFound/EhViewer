@@ -268,8 +268,6 @@ abstract class StageActivity : EhActivity() {
 
         var rootToReset: SceneFragment? = null
         when (plan) {
-            is FixedRootPlan.NoOp -> return
-
             is FixedRootPlan.PopToRoot -> {
                 removeTags(plan.removeTags)
                 val rootFragment = fragmentManager.findFragmentByTag(plan.rootTag) as? SceneFragment
