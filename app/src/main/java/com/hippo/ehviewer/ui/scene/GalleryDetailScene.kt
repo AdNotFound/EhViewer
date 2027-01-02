@@ -77,6 +77,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentTransaction
 import androidx.lifecycle.Lifecycle
@@ -228,6 +230,7 @@ class GalleryDetailScene :
     private var mLeftViewTransition: ViewTransition? = null
     private var mRightScrollView: View? = null
     private var mRightOverlayContainer: ViewGroup? = null
+    private var mRightStatusBarBg: View? = null
 
     // Info
     private var mInfo: View? = null
@@ -306,12 +309,20 @@ class GalleryDetailScene :
         val container = mRightOverlayContainer ?: return@Runnable
         if (childFragmentManager.findFragmentById(R.id.right_overlay_container) == null) {
             container.visibility = View.GONE
+            updateRightStatusBarBg()
             updateBackHandling()
         }
     }
 
     private val isDetailOverlayVisible: Boolean
         get() = mUseLargeTwoPaneLayout && mRightOverlayContainer?.visibility == View.VISIBLE
+
+    private fun updateRightStatusBarBg(state: Int = mState) {
+        val show = (state == STATE_NORMAL || state == STATE_REFRESH_HEADER) &&
+            !isDetailOverlayVisible &&
+            theme.resolveBoolean(androidx.appcompat.R.attr.isLightTheme, false)
+        mRightStatusBarBg?.isVisible = show
+    }
 
     @StringRes
     private fun getRatingText(rating: Float): Int = when ((rating * 2).roundToInt()) {
@@ -648,6 +659,18 @@ class GalleryDetailScene :
         val mainView = ViewUtils.`$$`(main, R.id.scroll_view) as ScrollView
         mRightScrollView = mainView
         mRightOverlayContainer = view.findViewById(R.id.right_overlay_container)
+        if (mUseLargeTwoPaneLayout) {
+            mRightStatusBarBg = view.findViewById<View>(R.id.right_status_bar_bg)?.also { bar ->
+                ViewCompat.setOnApplyWindowInsetsListener(bar) { v, insets ->
+                    val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+                    if (v.layoutParams.height != statusTop) {
+                        v.layoutParams = v.layoutParams.apply { height = statusTop }
+                    }
+                    insets
+                }
+                ViewCompat.requestApplyInsets(bar)
+            }
+        }
         mainView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
             if (!mUseLargeTwoPaneLayout && isResumed && !isHidden && !isBackPreview && mActionGroup != null && mHeader != null) {
                 setLightStatusBar(
@@ -768,6 +791,7 @@ class GalleryDetailScene :
         if (mUseLargeTwoPaneLayout && childFragmentManager.findFragmentById(R.id.right_overlay_container) != null) {
             mRightOverlayContainer?.visibility = View.VISIBLE
         }
+        updateRightStatusBarBg()
         return view
     }
 
@@ -825,6 +849,7 @@ class GalleryDetailScene :
         mUseLargeTwoPaneLayout = false
         mRightScrollView = null
         mRightOverlayContainer = null
+        mRightStatusBarBg = null
     }
 
     private fun finishDetailScene() {
@@ -839,6 +864,7 @@ class GalleryDetailScene :
         container.translationX = 0f
         container.alpha = 1f
         container.visibility = View.VISIBLE
+        updateRightStatusBarBg()
         childFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
             .setCustomAnimations(
@@ -891,6 +917,7 @@ class GalleryDetailScene :
         container.translationX = 0f
         container.alpha = 1f
         container.visibility = View.GONE
+        updateRightStatusBarBg()
         updateBackHandling()
     }
 
@@ -1040,6 +1067,7 @@ class GalleryDetailScene :
         val oldState = mState
         mState = state
         val doAnimation = !TRANSITION_ANIMATION_DISABLED && animation
+        updateRightStatusBarBg(state)
         when (state) {
             STATE_NORMAL -> {
                 setLightStatusBar(false)
