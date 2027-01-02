@@ -29,42 +29,63 @@
 
         </FrameLayout>
 
-        <com.hippo.ehviewer.widget.SidebarResizeHandle
-            android:id="@+id/detail_resize_handle"
-            android:layout_width="24dp"
-            android:layout_height="match_parent" />
-
         <FrameLayout
-            android:id="@+id/right_panel"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1">
 
-            <ScrollView
-                android:id="@+id/scroll_view"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:fillViewport="true"
-                android:overScrollMode="never"
-                android:scrollbars="none">
+                android:orientation="horizontal">
 
-                <include layout="@layout/gallery_detail_content_large" />
+                <com.hippo.ehviewer.widget.SidebarResizeHandle
+                    android:id="@+id/detail_resize_handle"
+                    android:layout_width="24dp"
+                    android:layout_height="match_parent" />
 
-            </ScrollView>
+                <FrameLayout
+                    android:id="@+id/right_panel"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1">
 
-            <com.google.android.material.progressindicator.CircularProgressIndicator
-                android:id="@+id/progress"
-                style="@style/ProgressView"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_margin="@dimen/keyline_margin" />
+                    <ScrollView
+                        android:id="@+id/scroll_view"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:fillViewport="true"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
 
-            <FrameLayout
-                android:id="@+id/right_overlay_container"
+                        <include layout="@layout/gallery_detail_content_large" />
+
+                    </ScrollView>
+
+                    <com.google.android.material.progressindicator.CircularProgressIndicator
+                        android:id="@+id/progress"
+                        style="@style/ProgressView"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:layout_margin="@dimen/keyline_margin" />
+
+                    <FrameLayout
+                        android:id="@+id/right_overlay_container"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="?android:attr/colorBackground"
+                        android:visibility="gone" />
+
+                </FrameLayout>
+
+            </LinearLayout>
+
+            <View
+                android:id="@+id/right_status_bar_bg"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="?android:attr/colorBackground"
+                android:layout_height="0dp"
+                android:background="@drawable/scrim_status_bar_top"
                 android:visibility="gone" />
 
         </FrameLayout>
