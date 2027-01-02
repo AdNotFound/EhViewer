@@ -660,9 +660,6 @@ class SearchBar @JvmOverloads constructor(
         }
     }
 
-    private fun wrapTagKeyword(keyword: String): String =
-        SearchSyntaxHelper.wrapTagKeyword(keyword)
-
     interface Helper {
         fun onClickTitle()
         fun onClickLeftIcon()
@@ -879,7 +876,7 @@ class SearchBar @JvmOverloads constructor(
         override fun onClick() {
             val editable = mEditText.text as Editable
             val current = editable.toString()
-            val keyword = wrapTagKeyword("$operatorPrefix${result.fullKeyword}")
+            val keyword = SearchSyntaxHelper.wrapTagKeyword("$operatorPrefix${result.fullKeyword}")
             val safeStart = replaceStart.coerceIn(0, current.length)
             val newKeywords = current.substring(0, safeStart) + keyword
             mEditText.setText(newKeywords)

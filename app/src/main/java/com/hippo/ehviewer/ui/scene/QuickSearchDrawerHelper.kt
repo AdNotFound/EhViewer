@@ -30,6 +30,7 @@ import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.PopupMenu
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -120,6 +121,34 @@ class QuickSearchItemTouchHelperCallback(
 object QuickSearchDrawerHelper {
     private const val MAX_TAG_SUGGESTIONS = 20
     private const val MAX_SUGGESTION_LIST_HEIGHT_DP = 180f
+
+    fun showOptionMenu(
+        context: Context,
+        anchor: View,
+        quickSearchList: List<QuickSearch>,
+        quickSearch: QuickSearch,
+    ) {
+        val popupMenu = PopupMenu(context, anchor)
+        popupMenu.inflate(R.menu.quicksearch_option)
+        popupMenu.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                R.id.menu_qs_edit -> {
+                    showEditDialog(context, quickSearchList, quickSearch)
+                    true
+                }
+
+                R.id.menu_qs_remove -> {
+                    showDeleteDialog(context, quickSearch) {
+                        QuickSearchStore.delete(quickSearch)
+                    }
+                    true
+                }
+
+                else -> false
+            }
+        }
+        popupMenu.show()
+    }
 
     fun showTipDialog(context: Context) {
         AlertDialog.Builder(context)

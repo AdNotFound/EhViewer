@@ -105,7 +105,7 @@ import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.client.data.isWebtoon
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
-import com.hippo.ehviewer.coil.saveReaderPreviewCache
+import com.hippo.ehviewer.coil.mergeReaderPreviewCache
 import com.hippo.ehviewer.gallery.ArchiveGalleryProvider
 import com.hippo.ehviewer.gallery.EhGalleryProvider
 import com.hippo.ehviewer.gallery.GalleryProvider2
@@ -567,7 +567,6 @@ class GalleryActivity :
         super.attachBaseContext(newBase)
     }
 
-    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (isAtLeastU) {
@@ -1668,8 +1667,8 @@ class GalleryActivity :
                         delay(100L)
                     }
                 }
-                val snapshot = withUIContext { mReaderSidebarPreviewMap.toMap() }
-                saveReaderPreviewCache(galleryInfo.gid, token, snapshot)
+                val snapshot = withUIContext { mReaderSidebarPreviewMap.values.toList() }
+                mergeReaderPreviewCache(galleryInfo.gid, token, snapshot)
             }.onFailure {
                 it.printStackTrace()
                 val local = LocalGalleryPreviews.loadPage(

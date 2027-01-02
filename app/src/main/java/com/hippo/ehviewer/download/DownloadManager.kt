@@ -584,36 +584,21 @@ object DownloadManager : OnSpiderListener {
     }
 
     fun moveDownload(fromPosition: Int, toPosition: Int, persist: Boolean = true) {
-        if (fromPosition == toPosition) {
+        if (fromPosition == toPosition ||
+            fromPosition !in mAllInfoList.indices ||
+            toPosition !in mAllInfoList.indices
+        ) {
             return
         }
-        val low = minOf(fromPosition, toPosition)
-        val high = maxOf(fromPosition, toPosition)
-        val oldTimes = LongArray(high - low + 1) { mAllInfoList[low + it].time }
-        val moved = mAllInfoList.removeAt(fromPosition)
-        mAllInfoList.add(toPosition, moved)
-
-        val changed = ArrayList<DownloadInfo>(high - low + 1)
-        var prevTime = if (low > 0) mAllInfoList[low - 1].time else Long.MAX_VALUE
-        for (i in low..high) {
-            val maxAllowed = if (prevTime == Long.MAX_VALUE) Long.MAX_VALUE else prevTime - 1
-            val targetTime = minOf(oldTimes[i - low], maxAllowed)
-            val info = mAllInfoList[i]
-            if (info.time != targetTime) {
-                info.time = targetTime
-                changed.add(info)
-            }
-            prevTime = targetTime
-        }
-        var nextIndex = high + 1
-        while (nextIndex < mAllInfoList.size && mAllInfoList[nextIndex].time >= prevTime) {
-            prevTime -= 1
-            val info = mAllInfoList[nextIndex]
-            info.time = prevTime
-            changed.add(info)
-            nextIndex++
-        }
-
+        val moved = mAllInfoList[fromPosition]
+        val changed = TimeOrderRebalancer.moveAndRebalance(
+            list = mAllInfoList,
+            fromPosition = fromPosition,
+            toPosition = toPosition,
+            descending = true,
+            getTime = DownloadInfo::time,
+            setTime = { info, time -> info.time = time },
+        )
         if (changed.isNotEmpty()) {
             if (persist) {
                 mStore.upsertDownloads(changed)
@@ -802,34 +787,14 @@ object DownloadManager : OnSpiderListener {
         ) {
             return
         }
-        val low = minOf(fromPosition, toPosition)
-        val high = maxOf(fromPosition, toPosition)
-        val oldTimes = LongArray(high - low + 1) { mLabelList[low + it].time }
-        val item = mLabelList.removeAt(fromPosition)
-        mLabelList.add(toPosition, item)
-
-        val changed = ArrayList<DownloadLabel>(high - low + 1)
-        var prevTime = if (low > 0) mLabelList[low - 1].time else Long.MIN_VALUE
-        for (i in low..high) {
-            val minAllowed = if (prevTime == Long.MIN_VALUE) Long.MIN_VALUE else prevTime + 1
-            val targetTime = maxOf(oldTimes[i - low], minAllowed)
-            val label = mLabelList[i]
-            if (label.time != targetTime) {
-                label.time = targetTime
-                changed.add(label)
-            }
-            prevTime = targetTime
-        }
-        var nextIndex = high + 1
-        while (nextIndex < mLabelList.size && mLabelList[nextIndex].time <= prevTime) {
-            if (prevTime == Long.MAX_VALUE) break
-            prevTime += 1
-            val label = mLabelList[nextIndex]
-            label.time = prevTime
-            changed.add(label)
-            nextIndex++
-        }
-
+        val changed = TimeOrderRebalancer.moveAndRebalance(
+            list = mLabelList,
+            fromPosition = fromPosition,
+            toPosition = toPosition,
+            descending = false,
+            getTime = DownloadLabel::time,
+            setTime = { label, time -> label.time = time },
+        )
         if (changed.isNotEmpty()) {
             if (persist) {
                 mStore.updateLabels(changed)

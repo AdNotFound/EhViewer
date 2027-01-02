@@ -33,7 +33,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.Toolbar
 import androidx.core.util.size
 import androidx.core.view.GravityCompat
@@ -44,12 +43,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.datepicker.CalendarConstraints
-import com.google.android.material.datepicker.CalendarConstraints.DateValidator
-import com.google.android.material.datepicker.CompositeDateValidator
-import com.google.android.material.datepicker.DateValidatorPointBackward
-import com.google.android.material.datepicker.DateValidatorPointForward
-import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.hippo.drawable.AddDeleteDrawable
 import com.hippo.drawable.DrawerArrowDrawable
@@ -62,8 +55,6 @@ import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.WindowInsetsAnimationHelper
 import com.hippo.ehviewer.client.EhClient
-import com.hippo.ehviewer.client.EhCookieStore
-import com.hippo.ehviewer.client.EhEngine
 import com.hippo.ehviewer.client.EhRequest
 import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.FavListUrlBuilder
@@ -84,7 +75,6 @@ import com.hippo.scene.LocalBackPreview
 import com.hippo.util.getParcelableCompat
 import com.hippo.util.launchIO
 import com.hippo.util.withUIContext
-import com.hippo.util.toEpochMillis
 import com.hippo.view.ViewTransition
 import com.hippo.widget.ContentLayout
 import com.hippo.widget.FabLayout
@@ -98,15 +88,8 @@ import java.lang.ref.WeakReference
 import com.hippo.yorozuya.ViewUtils
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.minus
-import kotlinx.datetime.todayIn
 import rikka.core.res.resolveColor
 import rikka.preference.simplemenu.SimpleMenuPopupWindow
-import kotlin.time.Clock
 
 @SuppressLint("NotifyDataSetChanged", "RtlHardcoded")
 class FavoritesScene :
@@ -214,19 +197,10 @@ class FavoritesScene :
         mLastHighlightMyTagsMode = highlightMode
         mMyTagsCacheVersion = currentTagsVersion
         if (highlightMyTags) {
-            val memberId = EhUrl.HOST_E.toHttpUrlOrNull()
-                ?.let { EhCookieStore.getCookieValue(it, EhCookieStore.KEY_IPB_MEMBER_ID) }
-            val site = Settings.gallerySite
-            if (MyTagsCache.tryAcquirePrefetchSlot(memberId, site)) {
-                lifecycleScope.launchIO {
-                    MyTagsCache.fetchAndCacheAll(memberId, site, EhEngine::getMyTags) {
-                        withUIContext {
-                            if (isAdded) {
-                                mMyTagsCacheVersion = MyTagsCache.version
-                                mAdapter?.notifyDataSetChanged()
-                            }
-                        }
-                    }
+            prefetchMyTagsIfNeeded(lifecycleScope) {
+                if (isAdded) {
+                    mMyTagsCacheVersion = MyTagsCache.version
+                    mAdapter?.notifyDataSetChanged()
                 }
             }
         }
@@ -931,28 +905,8 @@ class FavoritesScene :
         if (null == context || null == mHelper) {
             return
         }
-        val initial = LocalDate(2007, 3, 21)
-        val yesterday = Clock.System.todayIn(TimeZone.UTC).minus(1, DateTimeUnit.DAY)
-        val initialMillis = initial.toEpochMillis()
-        val yesterdayMillis = yesterday.toEpochMillis()
-        val listValidators = ArrayList<DateValidator>()
-        listValidators.add(DateValidatorPointForward.from(initialMillis))
-        listValidators.add(DateValidatorPointBackward.before(yesterdayMillis))
-        val constraintsBuilder = CalendarConstraints.Builder()
-            .setStart(initialMillis)
-            .setEnd(yesterdayMillis)
-            .setValidator(CompositeDateValidator.allOf(listValidators))
-        val datePicker = MaterialDatePicker.Builder.datePicker()
-            .setCalendarConstraints(constraintsBuilder.build())
-            .setTitleText(R.string.go_to)
-            .setSelection(yesterdayMillis)
-            .build()
-        datePicker.show(requireActivity().supportFragmentManager, "date-picker")
-        datePicker.addOnPositiveButtonClickListener { v: Long? ->
-            mHelper!!.goTo(
-                v!!,
-                true,
-            )
+        showGoToDatePicker(requireActivity().supportFragmentManager) { timestamp ->
+            mHelper?.goTo(timestamp, true)
         }
     }
 
@@ -1602,29 +1556,12 @@ class FavoritesScene :
                 if (index == RecyclerView.NO_POSITION) {
                     return@setOnLongClickListener true
                 }
-                val quickSearch = mQuickSearchList[index]
-                val popupMenu = PopupMenu(requireContext(), holder.option)
-                popupMenu.inflate(R.menu.quicksearch_option)
-                popupMenu.setOnMenuItemClickListener { item ->
-                    when (item.itemId) {
-                        R.id.menu_qs_edit -> {
-                            QuickSearchDrawerHelper.showEditDialog(
-                                requireContext(),
-                                mQuickSearchList,
-                                quickSearch,
-                            )
-                            true
-                        }
-                        R.id.menu_qs_remove -> {
-                            QuickSearchDrawerHelper.showDeleteDialog(requireContext(), quickSearch) {
-                                QuickSearchStore.delete(quickSearch)
-                            }
-                            true
-                        }
-                        else -> false
-                    }
-                }
-                popupMenu.show()
+                QuickSearchDrawerHelper.showOptionMenu(
+                    requireContext(),
+                    holder.option,
+                    mQuickSearchList,
+                    mQuickSearchList[index],
+                )
                 true
             }
             return holder

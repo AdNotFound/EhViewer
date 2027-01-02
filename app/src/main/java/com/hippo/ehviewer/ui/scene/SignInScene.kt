@@ -248,12 +248,12 @@ class SignInScene :
             }.onSuccess {
                 Settings.putDisplayName(null)
                 ProfileSync.sync(showToastOnFailure = true)
-                finishSignIn()
+                finishSignIn(fetchEConfig = false)
             }
         }
     }
 
-    private fun finishSignIn(signedIn: Boolean = true) {
+    private fun finishSignIn(signedIn: Boolean = true, fetchEConfig: Boolean = true) {
         lifecycleScope.launchIO {
             withUIContext {
                 showProgress()
@@ -264,8 +264,10 @@ class SignInScene :
                     EhEngine.getNews(false)
                     EhCookieStore.copyCookie(EhUrl.DOMAIN_E, EhUrl.DOMAIN_EX, EhCookieStore.KEY_STAR)
 
-                    // Get cookies for image limits
-                    launch { runCatching { EhEngine.getUConfig(EhUrl.URL_UCONFIG_E) } }
+                    // Get cookies for image limits (already fetched when coming from getProfile())
+                    if (fetchEConfig) {
+                        launch { runCatching { EhEngine.getUConfig(EhUrl.URL_UCONFIG_E) } }
+                    }
 
                     // Sad panda check
                     EhEngine.getUConfig(EhUrl.URL_UCONFIG_EX)
