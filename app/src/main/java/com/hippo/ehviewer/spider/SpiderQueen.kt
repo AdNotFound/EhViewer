@@ -1237,12 +1237,6 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
                 }
             }.onFailure {
                 if (it is CancellationException) {
-                    if (mReadReference > 0) {
-                        Log.d(WORKER_DEBUG_TAG, "Download image $index cancelled")
-                        if (it.message != FORCE_RETRY) {
-                            updatePageState(index, STATE_FAILED, "Cancelled")
-                        }
-                    }
                     throw it
                 }
                 errorMessage = ExceptionUtils.getReadableString(it)

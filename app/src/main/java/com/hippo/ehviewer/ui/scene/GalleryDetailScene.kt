@@ -1053,7 +1053,7 @@ class GalleryDetailScene :
         val gd = mGalleryDetail ?: return
         val grid = mGridLayout ?: return
         if (grid.childCount == 0) return
-        val blockedPages = withIOContext { computeBlockedPages(gd) }
+        val blockedPages = withIOContext { AdPageStateStore.loadEffectiveBlockedPages(gd.gid) }
         val currentGd = mGalleryDetail ?: return
         val currentGrid = mGridLayout ?: return
         val currentPreviewSet = currentGd.previewSet ?: return
@@ -1099,7 +1099,7 @@ class GalleryDetailScene :
                 // never replayed (adBlockEvents is a replay-0 SharedFlow), so
                 // rebind on UI thread only when the persisted blocked set differs.
                 val targetGid = galleryDetail.gid
-                lifecycleScope.launchIO {
+                viewLifecycleOwner.lifecycleScope.launchIO {
                     val loaded = AdPageStateStore.loadEffectiveBlockedPages(targetGid)
                     withUIContext {
                         if (!isAdded || mGalleryDetail?.gid != targetGid) {
@@ -1127,7 +1127,7 @@ class GalleryDetailScene :
         val targetGid = cachedDetail.gid
         mGalleryDetail = cachedDetail
         mPreviews?.visibility = View.VISIBLE
-        lifecycleScope.launchIO {
+        viewLifecycleOwner.lifecycleScope.launchIO {
             val loaded = AdPageStateStore.loadEffectiveBlockedPages(targetGid)
             withUIContext {
                 if (!isAdded || mGalleryDetail?.gid != targetGid) {
@@ -1514,8 +1514,6 @@ class GalleryDetailScene :
         return if (remainder == 0) minPreviews else minPreviews + (spanCount - remainder)
     }
 
-    private fun computeBlockedPages(gd: GalleryDetail): Set<Int> = AdPageStateStore.loadEffectiveBlockedPages(gd.gid)
-
     private fun bindPreviews(gd: GalleryDetail, preloadedBlockedPages: Set<Int>? = null) {
         val inflater = layoutInflater
         val resources = resourcesOrNull
@@ -1554,7 +1552,7 @@ class GalleryDetailScene :
         mBoundBlockedPages = blockedPages
         if (preloadedBlockedPages == null) {
             val targetGid = gd.gid
-            lifecycleScope.launchIO {
+            viewLifecycleOwner.lifecycleScope.launchIO {
                 val loaded = AdPageStateStore.loadEffectiveBlockedPages(targetGid)
                 withUIContext {
                     val currentDetail = mGalleryDetail

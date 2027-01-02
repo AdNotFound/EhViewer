@@ -133,7 +133,7 @@ object EhCookieStore : CookieJar {
                             if (it.hostOnly) hostOnlyDomain(it.domain)
                         }
                         .build()
-                    addCookieInMemory(persistentCookie)
+                    addCookie(persistentCookie)
                     saved = true
                 }
             }
@@ -202,10 +202,6 @@ object EhCookieStore : CookieJar {
             val (toAdd, toUpdate, toRemove) = updateMapLocked(cookie)
             enqueuePersistLocked(toAdd, toUpdate, toRemove)
         }
-    }
-
-    private fun addCookieInMemory(cookie: Cookie) {
-        addCookie(cookie)
     }
 
     private fun enqueuePersistLocked(toAdd: Cookie?, toUpdate: Cookie?, toRemove: Cookie?) {

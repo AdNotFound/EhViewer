@@ -16,7 +16,7 @@ import com.hippo.ehviewer.client.EhUrl
 import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
 import com.hippo.ehviewer.coil.loadReaderPreviewCache
-import com.hippo.ehviewer.coil.saveReaderPreviewCache
+import com.hippo.ehviewer.coil.mergeReaderPreviewCache
 import com.hippo.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -233,7 +233,7 @@ object ThumbnailAdScanner {
                 }
             }.onFailure { it.printStackTrace() }
         }
-        saveReaderPreviewCache(gid, token, previewMap)
+        mergeReaderPreviewCache(gid, token, previewMap.values)
         return previewMap
     }
 
