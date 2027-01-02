@@ -148,10 +148,6 @@ class DownloadService :
             if (gid != -1L && mDownloadManager != null) {
                 mDownloadManager!!.stopDownload(gid)
             }
-        } else if (ACTION_STOP_CURRENT == action) {
-            if (mDownloadManager != null) {
-                mDownloadManager!!.stopCurrentDownload()
-            }
         } else if (ACTION_STOP_RANGE == action) {
             val gidList = intent!!.getParcelableExtraCompat<LongList>(KEY_GID_LIST)
             if (gidList != null && mDownloadManager != null) {
@@ -160,16 +156,6 @@ class DownloadService :
         } else if (ACTION_STOP_ALL == action) {
             if (mDownloadManager != null) {
                 mDownloadManager!!.stopAllDownload()
-            }
-        } else if (ACTION_DELETE == action) {
-            val gid = intent!!.getLongExtra(KEY_GID, -1)
-            if (gid != -1L && mDownloadManager != null) {
-                mDownloadManager!!.deleteDownload(gid)
-            }
-        } else if (ACTION_DELETE_RANGE == action) {
-            val gidList = intent!!.getParcelableExtraCompat<LongList>(KEY_GID_LIST)
-            if (gidList != null && mDownloadManager != null) {
-                mDownloadManager!!.deleteRangeDownload(gidList)
             }
         } else if (ACTION_CLEAR == action) {
             clear()
@@ -531,10 +517,7 @@ class DownloadService :
         const val ACTION_START_ALL = "start_all"
         const val ACTION_STOP = "stop"
         const val ACTION_STOP_RANGE = "stop_range"
-        const val ACTION_STOP_CURRENT = "stop_current"
         const val ACTION_STOP_ALL = "stop_all"
-        const val ACTION_DELETE = "delete"
-        const val ACTION_DELETE_RANGE = "delete_range"
         const val ACTION_CLEAR = "clear"
         const val KEY_GALLERY_INFO = "gallery_info"
         const val KEY_LABEL = "label"

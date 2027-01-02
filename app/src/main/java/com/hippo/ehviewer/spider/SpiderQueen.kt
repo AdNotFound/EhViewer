@@ -42,7 +42,6 @@ import com.hippo.ehviewer.client.exception.InsufficientFundsException
 import com.hippo.ehviewer.client.exception.NotLoggedInException
 import com.hippo.ehviewer.client.exception.QuotaExceededException
 import com.hippo.ehviewer.client.parser.GalleryDetailParser
-import com.hippo.ehviewer.client.parser.GalleryPageUrlParser
 import com.hippo.ehviewer.coil.BitmapImageWithExtraInfo
 import com.hippo.ehviewer.debug.DevDiagnostics
 import com.hippo.image.AdDetectedException
@@ -1465,13 +1464,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
             }
             synchronized(spiderInfo.pTokenMap) {
                 for (i in 0 until previewSet.size()) {
-                    if (GET_FULL_HASH) {
-                        spiderInfo.pTokenMap[previewSet.getPosition(i)] = previewSet.getSha1At(i)
-                    } else {
-                        GalleryPageUrlParser.parse(previewSet.getPageUrlAt(i))?.let {
-                            spiderInfo.pTokenMap[it.page] = it.pToken
-                        }
-                    }
+                    spiderInfo.pTokenMap[previewSet.getPosition(i)] = previewSet.getSha1At(i)
                 }
             }
         }

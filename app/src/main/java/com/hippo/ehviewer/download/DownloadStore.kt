@@ -196,13 +196,6 @@ class DownloadStore(
         }
     }
 
-    fun putHistory(info: DownloadInfo) {
-        val snapshot = DownloadInfoSnapshot.from(info)
-        queue.enqueue("putHistory") {
-            EhDB.putHistoryInfo(snapshot.toDownloadInfo())
-        }
-    }
-
     fun flushBlocking(timeoutMs: Long = DEFAULT_FLUSH_TIMEOUT_MS): Boolean = queue.flushBlocking(timeoutMs)
 
     companion object {

@@ -168,8 +168,6 @@ class CloudflareInterceptor(context: Context) : WebViewInterceptor(context) {
         private val manualCheck = MutableStateFlow(false)
     }
 
-    override fun createWebView(): WebView = createWebView(context, Settings.userAgent)
-
     private fun createWebView(viewContext: Context, userAgent: String): WebView = WebView(viewContext).apply {
         setDefaultSettings(userAgent)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)

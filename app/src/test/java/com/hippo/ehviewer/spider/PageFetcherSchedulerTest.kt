@@ -16,7 +16,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 
 class PageFetcherSchedulerTest {
     @Test
@@ -150,13 +149,11 @@ class PageFetcherSchedulerTest {
                 val page30Finished = CompletableDeferred<Unit>()
                 val finishedPages = ConcurrentHashMap.newKeySet<Int>()
                 val failures = ConcurrentHashMap<Int, Throwable>()
-                val promotedCalls = AtomicInteger(0)
 
                 val scheduler = PageFetcherScheduler(
                     scope = scope,
                     downloadThreadCount = 1,
                     isPageFinished = { it in finishedPages },
-                    onPromoteToVisible = { promotedCalls.incrementAndGet() },
                     onFailure = { index, throwable -> failures[index] = throwable },
                     doDownload = { index, _, _, _ ->
                         if (index == 0) {
@@ -200,7 +197,6 @@ class PageFetcherSchedulerTest {
                 assertFalse("Trimmed preload 3 should not download", 3 in finishedPages)
                 assertFalse("Trimmed preload 4 should not download", 4 in finishedPages)
                 assertTrue("Trimming pending preloads must not emit failures", failures.isEmpty())
-                assertTrue("Promoting visible pages should trigger callback", promotedCalls.get() >= 2)
             } finally {
                 scope.cancel()
             }
@@ -269,13 +265,11 @@ class PageFetcherSchedulerTest {
                 val checkVisibility = CompletableDeferred<Unit>()
                 val visibilityDuringDownload = CompletableDeferred<Boolean>()
                 val finishedPages = ConcurrentHashMap.newKeySet<Int>()
-                val promotedCount = AtomicInteger(0)
 
                 val scheduler = PageFetcherScheduler(
                     scope = scope,
                     downloadThreadCount = 1,
                     isPageFinished = { it in finishedPages },
-                    onPromoteToVisible = { promotedCount.incrementAndGet() },
                     onFailure = { _, _ -> },
                     doDownload = { index, _, _, isVisible ->
                         assertFalse(isVisible())
@@ -295,7 +289,6 @@ class PageFetcherSchedulerTest {
                 jobStarted.await()
 
                 scheduler.launchForeground(7, FetchPriority.VISIBLE)
-                assertEquals(1, promotedCount.get())
                 checkVisibility.complete(Unit)
 
                 assertTrue("Live isVisible() should flip to true on promotion", visibilityDuringDownload.await())
