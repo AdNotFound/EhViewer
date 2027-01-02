@@ -16,6 +16,8 @@
 package com.hippo.ehviewer.ui.scene
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
@@ -208,6 +210,7 @@ class GalleryDetailScene :
     // Header
     private var mHeader: FrameLayout? = null
     private var mColorBg: View? = null
+    private var mCircularRevealAnimator: Animator? = null
     private var mThumb: LoadImageView? = null
     private var mTitle: TextView? = null
     private var mUploader: TextView? = null
@@ -770,6 +773,7 @@ class GalleryDetailScene :
 
     override fun onDestroyView() {
         super.onDestroyView()
+        endCircularReveal()
         mRightOverlayContainer?.removeCallbacks(mHideDetailOverlayRunnable)
         mDetailOverlayClosing = false
         EhDownloadManager.removeDownloadInfoListener(this)
@@ -1001,11 +1005,31 @@ class GalleryDetailScene :
             val radiusX = max(abs(x), abs(w - x)).toDouble()
             val radiusY = max(abs(y), abs(h - y)).toDouble()
             val radius = hypot(radiusX, radiusY).toFloat()
-            ViewAnimationUtils.createCircularReveal(mColorBg!!, x, y, 0f, radius).setDuration(AnimationConstants.CIRCULAR_REVEAL_DURATION).start()
+            val animator = ViewAnimationUtils.createCircularReveal(mColorBg!!, x, y, 0f, radius)
+                .setDuration(AnimationConstants.CIRCULAR_REVEAL_DURATION)
+            mCircularRevealAnimator = animator
+            animator.addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (mCircularRevealAnimator === animation) {
+                        mCircularRevealAnimator = null
+                    }
+                }
+            })
+            animator.start()
             true
         } else {
             false
         }
+    }
+
+    private fun endCircularReveal() {
+        val animator = mCircularRevealAnimator ?: return
+        mCircularRevealAnimator = null
+        animator.end()
+    }
+
+    override fun onBackPreviewStarted() {
+        endCircularReveal()
     }
 
     @Suppress("KotlinConstantConditions", "SimplifyBooleanWithConstants")
