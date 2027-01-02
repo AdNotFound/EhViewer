@@ -630,11 +630,11 @@ object EhEngine {
     }
 
     suspend fun getUConfig(url: String = EhUrl.uConfigUrl) {
-        runCatching {
+        runSuspendCatching {
             getUConfigInternal(url)
         }.onFailure {
             // It may get redirected when accessing ex for the first time
-            if (EhUtils.isExHentai) {
+            if (EhUtils.isExHentai && (it is IllegalStateException || it is NoSuchElementException)) {
                 it.printStackTrace()
                 getUConfigInternal(url)
             } else {

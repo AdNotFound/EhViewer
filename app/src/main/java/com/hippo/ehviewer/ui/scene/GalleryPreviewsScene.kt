@@ -44,7 +44,7 @@ import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.client.data.PreviewSet
 import com.hippo.ehviewer.client.exception.EhException
-import com.hippo.ehviewer.coil.saveReaderPreviewCache
+import com.hippo.ehviewer.coil.mergeReaderPreviewCache
 import com.hippo.ehviewer.ui.GalleryActivity
 import com.hippo.util.getParcelableCompat
 import com.hippo.widget.ContentLayout
@@ -55,6 +55,7 @@ import com.hippo.widget.recyclerview.AutoGridLayoutManager
 import com.hippo.yorozuya.LayoutUtils
 import com.hippo.yorozuya.ViewUtils
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class GalleryPreviewsScene : ToolbarScene() {
@@ -241,7 +242,10 @@ class GalleryPreviewsScene : ToolbarScene() {
                 val data = mHelper!!.data
                 val token = info.token
                 if (token != null && data.isNotEmpty()) {
-                    saveReaderPreviewCache(info.gid, token, data.associateBy { it.position })
+                    val snapshot = data.toList()
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        mergeReaderPreviewCache(info.gid, token, snapshot)
+                    }
                 }
                 val initialPreviews = if (data.isNotEmpty()) {
                     val start = maxOf(0, position - 20)

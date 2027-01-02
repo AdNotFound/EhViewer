@@ -195,24 +195,28 @@ class GalleryActivity :
             val filepath = AppConfig.getExternalTempDir().toString() + File.separator + mCacheFileName
             val cacheFile = File(filepath)
             lifecycleScope.launchIO {
+                var saved = false
                 try {
                     ParcelFileDescriptor.open(cacheFile, MODE_READ_ONLY).use { from ->
-                        contentResolver.openFileDescriptor(uri, "w")!!.use {
+                        val dst = contentResolver.openFileDescriptor(uri, "w")
+                            ?: throw IOException("Failed to open destination URI")
+                        dst.use {
                             from sendTo it
                         }
                     }
+                    saved = true
                 } catch (e: IOException) {
                     e.printStackTrace()
                 } finally {
-                    runOnUiThread {
-                        Toast.makeText(
-                            this@GalleryActivity,
-                            getString(R.string.image_saved, uri.path),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
+                    cacheFile.delete()
                 }
-                cacheFile.delete()
+                withUIContext {
+                    Toast.makeText(
+                        this@GalleryActivity,
+                        if (saved) getString(R.string.image_saved, uri.path) else getString(R.string.error_cant_save_image),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
             }
         }
     }
@@ -221,6 +225,7 @@ class GalleryActivity :
     }
     private val mHideSliderListener: SimpleAnimatorListener = object : SimpleAnimatorListener() {
         override fun onAnimationEnd(animation: Animator) {
+            if (mSeekBarPanelAnimator !== animation) return
             mSeekBarPanelAnimator = null
             mSeekBarPanel?.visibility = View.INVISIBLE
         }
@@ -1108,6 +1113,7 @@ class GalleryActivity :
         mDevHudOverlay?.stop()
         mDevHudOverlay = null
         mMaskView = null
+        mWarmMaskView = null
         mClock = null
         mProgress = null
         mBattery = null
@@ -1115,12 +1121,17 @@ class GalleryActivity :
         mGLLoading = null
         mReaderSidebarPreviewJob?.cancel()
         mReaderSidebarPreviewJob = null
-        mSidebarScrollRunnable?.let { mSidebarScrollHandler.removeCallbacks(it) }
+        mSidebarScrollRunnable?.let {
+            mSidebarScrollHandler.removeCallbacks(it)
+            mReaderSidebarRecyclerView?.removeCallbacks(it)
+        }
         mSidebarScrollHandler.removeCallbacksAndMessages(null)
         mSidebarAnimator?.cancel()
         mSidebarAnimator = null
-        mSeekBarPanelAnimator?.cancel()
-        mSeekBarPanelAnimator = null
+        mSeekBarPanelAnimator?.let {
+            mSeekBarPanelAnimator = null
+            it.cancel()
+        }
         if (::dialog.isInitialized && dialog.isShowing) {
             dialog.dismiss()
         }
@@ -1324,7 +1335,7 @@ class GalleryActivity :
 
     @SuppressLint("SetTextI18n")
     private fun updateProgress() {
-        if (mCurrentIndex + 1 == mSize) autoTransfer()
+        if (mCurrentIndex + 1 == mSize) stopAutoTransfer()
         if (mSize <= 0 || mCurrentIndex < 0) {
             mProgress?.text = null
             return
@@ -1516,7 +1527,10 @@ class GalleryActivity :
         // When the distance is large, smooth scrolling through hundreds of items takes seconds
         // and floods layout/binding. Jump directly to the centered position instead.
         if (distance > 8) {
-            mSidebarScrollRunnable?.let { mSidebarScrollHandler.removeCallbacks(it) }
+            mSidebarScrollRunnable?.let {
+                mSidebarScrollHandler.removeCallbacks(it)
+                recyclerView.removeCallbacks(it)
+            }
             recyclerView.stopScroll()
             mSidebarProgrammaticScroll = false
             val child = layoutManager.getChildAt(0)
@@ -1533,7 +1547,10 @@ class GalleryActivity :
         }
 
         // Debounce: cancel pending scroll
-        mSidebarScrollRunnable?.let { mSidebarScrollHandler.removeCallbacks(it) }
+        mSidebarScrollRunnable?.let {
+            mSidebarScrollHandler.removeCallbacks(it)
+            recyclerView.removeCallbacks(it)
+        }
 
         val scrollRunnable = Runnable {
             mSidebarProgrammaticScroll = true
@@ -2234,9 +2251,9 @@ class GalleryActivity :
                 }
             }
         }
-        if (null != mSeekBarPanelAnimator) {
-            mSeekBarPanelAnimator!!.cancel()
+        mSeekBarPanelAnimator?.let {
             mSeekBarPanelAnimator = null
+            it.cancel()
         }
         if (sliderPanel.visibility != View.VISIBLE) {
             // Fresh show starts below; interrupting the hide animation
@@ -2261,9 +2278,9 @@ class GalleryActivity :
         if (mReaderSidebarDock == ReaderSidebarDock.BOTTOM) {
             mReaderSidebarToggleController?.setSuppressed(false, animated = true)
         }
-        if (null != mSeekBarPanelAnimator) {
-            mSeekBarPanelAnimator!!.cancel()
+        mSeekBarPanelAnimator?.let {
             mSeekBarPanelAnimator = null
+            it.cancel()
         }
         mSeekBarPanelAnimator =
             ObjectAnimator.ofFloat(sliderPanel, "translationY", sliderPanel.height.toFloat())
@@ -2275,9 +2292,6 @@ class GalleryActivity :
         if (Settings.readingFullscreen) insetsController?.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    /**
-     * @param lightness 0 - 200
-     */
     private fun setWarmTint(enable: Boolean, strength: Int) {
         val warmMask = mWarmMaskView ?: return
         if (enable) {
@@ -2289,6 +2303,9 @@ class GalleryActivity :
         }
     }
 
+    /**
+     * @param lightness 0 - 200
+     */
     private fun setScreenLightness(enable: Boolean, lightness: Int) {
         var mLightness = lightness
         if (null == mMaskView) {
@@ -2499,10 +2516,8 @@ class GalleryActivity :
     }
 
     private fun saveImageTo(page: Int, original: Boolean = false) {
+        val provider = mGalleryProvider ?: return
         lifecycleScope.launchIO {
-            if (null == mGalleryProvider) {
-                return@launchIO
-            }
             val dir = AppConfig.getExternalTempDir()
             if (null == dir) {
                 withUIContext {
@@ -2522,16 +2537,16 @@ class GalleryActivity :
                         Toast.LENGTH_SHORT,
                     ).show()
                 }
-                mGalleryProvider!!.downloadOriginal(
+                provider.downloadOriginal(
                     page,
                     UniFile.fromFile(dir)!!,
-                    mGalleryProvider!!.getImageFilename(page),
+                    provider.getImageFilename(page),
                 )
             } else {
-                mGalleryProvider!!.save(
+                provider.save(
                     page,
                     UniFile.fromFile(dir)!!,
-                    mGalleryProvider!!.getImageFilename(page),
+                    provider.getImageFilename(page),
                 )
             }
             if (file == null) {
@@ -2555,12 +2570,12 @@ class GalleryActivity :
                 }
                 return@launchIO
             }
-            mCacheFileName = filename
-            try {
-                saveImageToLauncher.launch(filename)
-            } catch (e: Throwable) {
-                ExceptionUtils.throwIfFatal(e)
-                withUIContext {
+            withUIContext {
+                mCacheFileName = filename
+                try {
+                    saveImageToLauncher.launch(filename)
+                } catch (e: Throwable) {
+                    ExceptionUtils.throwIfFatal(e)
                     Toast.makeText(
                         this@GalleryActivity,
                         R.string.error_cant_find_activity,

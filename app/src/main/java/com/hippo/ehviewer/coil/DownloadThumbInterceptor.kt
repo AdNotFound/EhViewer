@@ -17,6 +17,7 @@
  */
 package com.hippo.ehviewer.coil
 
+import androidx.collection.LruCache
 import coil3.intercept.Interceptor
 import coil3.request.ErrorResult
 import coil3.request.ImageResult
@@ -33,6 +34,8 @@ import java.util.Locale
 
 object DownloadThumbInterceptor : Interceptor {
     const val THUMB_FILE = ".thumb"
+    private const val FIRST_IMAGE_CACHE_SIZE = 256
+    private val firstImageCache = LruCache<String, String>(FIRST_IMAGE_CACHE_SIZE)
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val magicOrUrl = chain.request.data as? String
@@ -85,6 +88,12 @@ object DownloadThumbInterceptor : Interceptor {
 
     private fun findFirstImageFile(dir: UniFile): UniFile? {
         SpiderDen.findImageFile(dir, 0)?.let { return it }
+        val dirKey = dir.uri.toString()
+        val cachedName = firstImageCache[dirKey]
+        if (cachedName != null) {
+            dir.findFile(cachedName)?.takeIf { it.isFile }?.let { return it }
+            firstImageCache.remove(dirKey)
+        }
         val files = dir.listFiles() ?: return null
         var best: UniFile? = null
         var bestName: String? = null
@@ -100,7 +109,9 @@ object DownloadThumbInterceptor : Interceptor {
                 bestName = name
             }
         }
+        if (bestName != null) {
+            firstImageCache.put(dirKey, bestName)
+        }
         return best
     }
-
 }
