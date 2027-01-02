@@ -668,6 +668,11 @@ abstract class StageActivity : EhActivity() {
 
             // Keep the stack and the foreground scene intact until the gesture commits.
             endContainerTransitions()
+            // ChangeBounds / ChangeImageTransform end while GhostViewPort still holds the
+            // shared ImageView INVISIBLE (skipInvalidate drops their invalidations), and
+            // GhostViewPort.onDetachedFromWindow only invalidates the parent. Re-invalidate
+            // the shared ImageView now that it is visible so its RenderNode updates.
+            current.backTransition()?.sharedImage(previous)?.invalidate()
             previous.isBackPreview = true
             previous.clearTransitions()
             supportFragmentManager.beginTransaction()
