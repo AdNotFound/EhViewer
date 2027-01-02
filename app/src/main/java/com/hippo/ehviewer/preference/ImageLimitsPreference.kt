@@ -32,6 +32,7 @@ import com.hippo.ehviewer.ui.scene.BaseScene
 import com.hippo.preference.DialogPreference
 import com.hippo.util.ReadableTime
 import com.hippo.util.launchIO
+import com.hippo.util.runSuspendCatching
 import com.hippo.util.withUIContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -94,7 +95,7 @@ class ImageLimitsPreference(
     }
 
     private suspend fun getImageLimits(showError: Boolean = false, onSuccess: () -> Unit) {
-        runCatching {
+        runSuspendCatching {
             EhEngine.getImageLimits()
         }.onFailure {
             it.printStackTrace()
@@ -146,7 +147,7 @@ class ImageLimitsPreference(
         resetButton.isEnabled = false
         mDialog.setMessage(placeholder)
         coroutineScope.launchIO {
-            runCatching {
+            runSuspendCatching {
                 EhEngine.resetImageLimits(mLimits.maximum < 0)
             }.onFailure {
                 it.printStackTrace()
