@@ -202,6 +202,14 @@ abstract class BaseScene : SceneFragment() {
         applySceneUi()
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden && !isBackPreview && view != null) {
+            recreateDrawerView()
+            applySceneUi()
+        }
+    }
+
     @SuppressLint("RtlHardcoded")
     private fun applySceneUi() {
         // Update left drawer locked state

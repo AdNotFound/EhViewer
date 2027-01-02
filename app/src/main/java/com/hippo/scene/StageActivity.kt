@@ -225,7 +225,7 @@ abstract class StageActivity : EhActivity() {
                     isRootClass = root.clazz.isInstance(fragment),
                     matchesRoot = root.clazz.isInstance(fragment) && rootMatches(fragment),
                     matchesTarget = target.clazz.isInstance(fragment) && targetMatches(fragment),
-                    isDetached = fragment.isDetached,
+                    isDetached = fragment.isDetached || fragment.isHidden,
                 )
             }
         }
@@ -273,9 +273,9 @@ abstract class StageActivity : EhActivity() {
                 removeTags(plan.removeTags)
                 val rootFragment = fragmentManager.findFragmentByTag(plan.rootTag) as? SceneFragment
                 if (rootFragment != null) {
-                    if (plan.attachRoot && rootFragment.isDetached) {
+                    if (plan.attachRoot && (rootFragment.isDetached || rootFragment.isHidden)) {
                         rootFragment.clearTransitions()
-                        transaction.attach(rootFragment)
+                        showOrAttachScene(transaction, rootFragment)
                     }
                     if (plan.resetRootArgs) {
                         rootToReset = rootFragment
@@ -288,9 +288,9 @@ abstract class StageActivity : EhActivity() {
             is FixedRootPlan.PopToExistingTarget -> {
                 removeTags(plan.removeTags)
                 val targetFragment = fragmentManager.findFragmentByTag(plan.targetTag) as? SceneFragment
-                if (targetFragment != null && plan.attachTarget && targetFragment.isDetached) {
+                if (targetFragment != null && plan.attachTarget && (targetFragment.isDetached || targetFragment.isHidden)) {
                     targetFragment.clearTransitions()
-                    transaction.attach(targetFragment)
+                    showOrAttachScene(transaction, targetFragment)
                 }
                 mSceneTagList.clear()
                 mSceneTagList.addAll(plan.nextStackTags)
@@ -399,10 +399,10 @@ abstract class StageActivity : EhActivity() {
                     // Remove tag from index i+1
                     mSceneTagList.subList(i + 1, mSceneTagList.size).clear()
 
-                    // Attach fragment
-                    if (fragment.isDetached) {
+                    // Attach or show fragment
+                    if (fragment.isDetached || fragment.isHidden) {
                         fragment.clearTransitions()
-                        transaction.attach(fragment)
+                        showOrAttachScene(transaction, fragment)
                     }
 
                     // Commit
@@ -474,9 +474,24 @@ abstract class StageActivity : EhActivity() {
                     transaction.setCustomAnimations(R.anim.scene_open_enter, R.anim.scene_open_exit)
                 }
             }
-            // Detach current scene
+            // Keep only top-minus-1 view alive (hidden at STARTED); detach deeper scenes.
+            // Note: newTag has already been appended to mSceneTagList, so currentScene is at lastIndex - 1.
+            if (mSceneTagList.size >= 3) {
+                val oldPrev = findSceneByTag(mSceneTagList[mSceneTagList.lastIndex - 2])
+                if (oldPrev != null && oldPrev !== currentScene && !oldPrev.isDetached) {
+                    transaction.detach(oldPrev)
+                }
+            }
+            // Hide current scene (or detach SolidScene / already detached)
             if (!currentScene.isDetached) {
-                transaction.detach(currentScene)
+                if (canKeepAliveScene(currentScene)) {
+                    if (!currentScene.isHidden) {
+                        transaction.hide(currentScene)
+                    }
+                    transaction.setMaxLifecycle(currentScene, Lifecycle.State.STARTED)
+                } else {
+                    transaction.detach(currentScene)
+                }
             } else {
                 Log.e(TAG, "Current scene is detached")
             }
@@ -553,8 +568,8 @@ abstract class StageActivity : EhActivity() {
                 // Do not show animate if it is not the first fragment
                 transaction.setCustomAnimations(0, R.anim.scene_close_exit)
             }
-            // Attach fragment
-            transaction.attach(next)
+            // Attach or show fragment
+            showOrAttachScene(transaction, next)
         }
         transaction.remove(scene)
         transaction.commitAllowingStateLoss()
@@ -584,8 +599,20 @@ abstract class StageActivity : EhActivity() {
     protected val topScene: SceneFragment?
         get() = mSceneTagList.lastOrNull()?.let(::findSceneByTag)
             ?: supportFragmentManager.fragments.lastOrNull {
-                it is SceneFragment && !it.isDetached && it.isAdded && !it.isBackPreview
+                it is SceneFragment && !it.isDetached && !it.isHidden && it.isAdded && !it.isBackPreview
             } as? SceneFragment
+
+    private fun canKeepAliveScene(scene: SceneFragment): Boolean = scene.isAdded && !scene.isDetached && scene.canKeepAlive()
+
+    private fun showOrAttachScene(transaction: androidx.fragment.app.FragmentTransaction, scene: Fragment) {
+        if (scene.isDetached) {
+            transaction.attach(scene)
+        }
+        if (scene.isHidden) {
+            transaction.show(scene)
+        }
+        transaction.setMaxLifecycle(scene, Lifecycle.State.RESUMED)
+    }
 
     protected open fun localBackAction(): (() -> Unit)? = topScene?.localBackAction()
 
@@ -637,7 +664,7 @@ abstract class StageActivity : EhActivity() {
             if (sceneCount < 2) return
             val previous = findSceneByTag(mSceneTagList[mSceneTagList.lastIndex - 1]) ?: return
             val view = current.view ?: return
-            if (!previous.isDetached || !view.isLaidOut || view.animation != null) return
+            if ((!previous.isDetached && !previous.isHidden) || !view.isLaidOut || view.animation != null) return
 
             // Keep the stack and the foreground scene intact until the gesture commits.
             endContainerTransitions()
@@ -645,7 +672,14 @@ abstract class StageActivity : EhActivity() {
             previous.clearTransitions()
             supportFragmentManager.beginTransaction()
                 .setReorderingAllowed(true)
-                .attach(previous)
+                .apply {
+                    if (previous.isDetached) {
+                        attach(previous)
+                    }
+                    if (previous.isHidden) {
+                        show(previous)
+                    }
+                }
                 .setMaxLifecycle(previous, Lifecycle.State.STARTED)
                 .commitNow()
             view.bringToFront()
@@ -729,19 +763,25 @@ abstract class StageActivity : EhActivity() {
         }
         val transaction = supportFragmentManager.beginTransaction()
             .setReorderingAllowed(true)
-            .setMaxLifecycle(previous, Lifecycle.State.RESUMED)
         if (active.committed) {
             if (mSceneTagList.lastOrNull() == active.current.tag) {
                 mSceneTagList.removeAt(mSceneTagList.lastIndex)
             }
             active.current.clearTransitions()
             previous.isBackPreview = false
+            showOrAttachScene(transaction, previous)
             transaction.remove(active.current).commitNowAllowingStateLoss()
             previous.onPreviewCommitted()
             onTransactScene()
             active.current.returnResult(this)
         } else {
-            transaction.detach(previous).commitNowAllowingStateLoss()
+            if (canKeepAliveScene(previous)) {
+                transaction.setMaxLifecycle(previous, Lifecycle.State.STARTED)
+                    .hide(previous)
+                    .commitNowAllowingStateLoss()
+            } else {
+                transaction.detach(previous).commitNowAllowingStateLoss()
+            }
             previous.isBackPreview = false
         }
     }

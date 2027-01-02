@@ -426,6 +426,7 @@ class GalleryDetailScene :
 
     override fun onResume() {
         super.onResume()
+        EhDownloadManager.addDownloadInfoListener(this)
         refreshPreviewSectionFromCache()
         val highlightMyTags = Settings.highlightMyTags
         if (mGalleryDetail != null && mTags != null &&
@@ -457,6 +458,13 @@ class GalleryDetailScene :
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        EhDownloadManager.removeDownloadInfoListener(this)
+        mPopupMenu?.dismiss()
+        mPopupMenu = null
+        super.onPause()
     }
 
     private fun onInit() {
@@ -686,7 +694,7 @@ class GalleryDetailScene :
         mRightScrollView = mainView
         mRightOverlayContainer = view.findViewById(R.id.right_overlay_container)
         mainView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            if (!mUseLargeTwoPaneLayout && mActionGroup != null && mHeader != null) {
+            if (!mUseLargeTwoPaneLayout && isResumed && !isHidden && !isBackPreview && mActionGroup != null && mHeader != null) {
                 setLightStatusBar(
                     (
                         mActionGroup!!.y - mHeader!!.findViewById<View>(R.id.header_content)
@@ -771,14 +779,14 @@ class GalleryDetailScene :
         mProgress = ViewUtils.`$$`(view, R.id.progress)
         mViewTransition2 = ViewTransition(mBelowHeader, mProgress)
         viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 LocalFavoritesStore.updates.collect {
                     updateFavoriteDrawable()
                 }
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 galleryDetailPreviewUpdates.collect { updatedGid ->
                     if (updatedGid == gid) {
                         refreshPreviewSectionFromCache(force = true)
@@ -787,7 +795,7 @@ class GalleryDetailScene :
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 ThumbnailAdScanner.adBlockEvents.onSubscription {
                     // Reconcile after subscribing; events received during the disk
                     // read stay buffered until this snapshot has been applied.
@@ -841,7 +849,6 @@ class GalleryDetailScene :
         if (mUseLargeTwoPaneLayout && childFragmentManager.findFragmentById(R.id.right_overlay_container) != null) {
             mRightOverlayContainer?.visibility = View.VISIBLE
         }
-        EhDownloadManager.addDownloadInfoListener(this)
         return view
     }
 

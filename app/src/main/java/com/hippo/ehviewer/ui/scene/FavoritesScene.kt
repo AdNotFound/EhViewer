@@ -201,6 +201,7 @@ class FavoritesScene :
     @SuppressLint("NotifyDataSetChanged")
     override fun onResume() {
         super.onResume()
+        mFabLayout?.let(::addAboveSnackView)
         mAdapter?.type = Settings.listMode
         val highlightMode = Settings.highlightMyTagsListMode
         val highlightMyTags = highlightMode != Settings.MY_TAGS_LIST_OFF
@@ -336,7 +337,6 @@ class FavoritesScene :
         mFabLayout!!.setHidePrimaryFab(false)
         mFabLayout!!.setOnClickFabListener(this)
         mFabLayout!!.setOnExpandListener(this)
-        addAboveSnackView(mFabLayout!!)
 
         // Restore search mode
         if (mSearchMode) {
@@ -410,6 +410,12 @@ class FavoritesScene :
         }
         mDrawerToolbar?.menu?.findItem(R.id.action_favorites_sort)?.isVisible =
             !mDrawerQuickSearch && isCloudFav
+    }
+
+    override fun onPause() {
+        mFabLayout?.let(::removeAboveSnackView)
+        mSearchBarMover?.cancelAnimation()
+        super.onPause()
     }
 
     override fun onDestroyView() {

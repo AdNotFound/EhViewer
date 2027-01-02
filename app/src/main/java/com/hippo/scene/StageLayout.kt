@@ -125,7 +125,10 @@ open class StageLayout @JvmOverloads constructor(
             if (child === mDumpView) {
                 var more = false
                 for (i in 0 until sortedScenes!!.size) {
-                    more = more or super.drawChild(canvas, sortedScenes[i], drawingTime)
+                    val sceneView = sortedScenes[i]
+                    if (sceneView.visibility != GONE) {
+                        more = more or super.drawChild(canvas, sceneView, drawingTime)
+                    }
                 }
                 return more
             } else if (sortedScenes!!.contains(child)) {

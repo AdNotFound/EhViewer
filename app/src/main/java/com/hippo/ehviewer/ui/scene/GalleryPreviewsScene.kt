@@ -220,7 +220,7 @@ class GalleryPreviewsScene : ToolbarScene() {
         setTitle(R.string.gallery_previews)
         setNavigationIcon(R.drawable.v_arrow_left_dark_x24)
         viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 ThumbnailAdScanner.adBlockEvents.onSubscription {
                     // Subscribe first so events arriving during the cache read are
                     // applied after the snapshot, rather than lost or overwritten.

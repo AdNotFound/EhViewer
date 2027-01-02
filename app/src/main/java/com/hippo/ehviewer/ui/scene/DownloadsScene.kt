@@ -309,9 +309,18 @@ class DownloadsScene :
         mFabLayout!!.setHidePrimaryFab(true)
         mFabLayout!!.setAutoCancel(false)
         mFabLayout!!.setOnClickFabListener(this)
-        addAboveSnackView(mFabLayout!!)
         updateView()
         return view
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mFabLayout?.let(::addAboveSnackView)
+    }
+
+    override fun onPause() {
+        mFabLayout?.let(::removeAboveSnackView)
+        super.onPause()
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
