@@ -58,6 +58,7 @@ import com.hippo.ehviewer.client.parser.VoteTagParser
 import com.hippo.ehviewer.store.LocalFavoriteNoteStore
 import com.hippo.network.StatusCodeException
 import com.hippo.okhttp.UAPresets
+import com.hippo.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -572,7 +573,9 @@ object EhEngine {
             getImageLimitsInternal()
         }
         val fundsDeferred = async {
-            getFunds()
+            runSuspendCatching { getFunds() }
+                .onFailure { Log.d(TAG, "Failed to get funds", it) }
+                .getOrNull()
         }
         HomeParser.Result(limitsDeferred.await(), fundsDeferred.await())
     }

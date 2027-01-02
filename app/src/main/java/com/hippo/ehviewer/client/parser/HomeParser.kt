@@ -62,5 +62,5 @@ object HomeParser {
 
     data class Limits(val current: Int = 0, val maximum: Int, val resetCost: Int = 0)
     data class Funds(val fundsGP: Int, val fundsC: Int)
-    class Result(val limits: Limits, val funds: Funds)
+    class Result(val limits: Limits, val funds: Funds?)
 }
