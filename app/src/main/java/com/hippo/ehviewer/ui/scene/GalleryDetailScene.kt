@@ -2907,8 +2907,10 @@ class GalleryDetailScene :
                 val name = "${info.gid}-${EhUtils.getSuitableTitle(info)}.zip"
                 try {
                     try {
-                        application.topActivity!!.startActivity(intent)
-                        application.topActivity!!.addTextToClipboard(name, false)
+                        val activity = application.topActivity
+                            ?: throw ActivityNotFoundException()
+                        activity.startActivity(intent)
+                        activity.addTextToClipboard(name, false)
                     } catch (_: ActivityNotFoundException) {
                         val r = DownloadManager.Request(uri)
                         r.setDestinationInExternalPublicDir(
@@ -2925,12 +2927,13 @@ class GalleryDetailScene :
                         }
                         application.getSystemService<DownloadManager>()!!.enqueue(r)
                     }
+                    showTip(R.string.download_archive_started, LENGTH_SHORT)
                 } catch (e: Throwable) {
                     e.printStackTrace()
                     ExceptionUtils.throwIfFatal(e)
+                    showTip(R.string.download_archive_failure, LENGTH_LONG)
                 }
-            }
-            showTip(R.string.download_archive_started, LENGTH_SHORT)
+            } ?: showTip(R.string.download_archive_started, LENGTH_SHORT)
         }
 
         override fun onFailure(e: Exception) {
