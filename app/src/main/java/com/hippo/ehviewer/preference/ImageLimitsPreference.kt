@@ -46,7 +46,7 @@ class ImageLimitsPreference(
     private lateinit var resetButton: Button
     private lateinit var mDialog: AlertDialog
     private lateinit var mLimits: HomeParser.Limits
-    private lateinit var mFunds: HomeParser.Funds
+    private var mFunds: HomeParser.Funds? = null
 
     init {
         if (EhCookieStore.hasSignedIn()) {
@@ -114,7 +114,6 @@ class ImageLimitsPreference(
 
     private fun bind() {
         val (_, maximum, resetCost) = mLimits
-        val (fundsGP, fundsC) = mFunds
         var quotaExpire = 0L
         EhCookieStore.getCookies(EhUrl.HOST_E.toHttpUrl()).forEach {
             if (it.name == EhCookieStore.KEY_QUOTA) {
@@ -129,8 +128,10 @@ class ImageLimitsPreference(
             mActivity.getString(R.string.settings_eh_unlock_cost, resetCost)
         } else {
             mActivity.getString(R.string.settings_eh_reset_cost, resetCost)
-        } +
-            "\n" + mActivity.getString(R.string.current_funds, "$fundsGP+", fundsC)
+        }
+        mFunds?.let { (fundsGP, fundsC) ->
+            message += "\n" + mActivity.getString(R.string.current_funds, "$fundsGP+", fundsC)
+        }
         mDialog.setMessage(message)
         resetButton.text = if (maximum < 0) {
             mActivity.getString(R.string.settings_eh_unlock)
