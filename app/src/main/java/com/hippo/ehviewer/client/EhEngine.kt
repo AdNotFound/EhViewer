@@ -556,11 +556,13 @@ object EhEngine {
         return null
     }
 
-    private suspend fun getFunds(): HomeParser.Funds {
+    private suspend fun getFunds(): HomeParser.Funds? = runSuspendCatching {
         val url = EhUrl.URL_FUNDS
         Log.d(TAG, url)
-        return EhRequestBuilder(url).executeAndParsingWith(HomeParser::parseFunds)
-    }
+        EhRequestBuilder(url).executeAndParsingWith(HomeParser::parseFunds)
+    }.onFailure {
+        Log.d(TAG, "Failed to get funds", it)
+    }.getOrNull()
 
     private suspend fun getImageLimitsInternal(): HomeParser.Limits {
         val url = EhUrl.URL_HOME
@@ -573,9 +575,7 @@ object EhEngine {
             getImageLimitsInternal()
         }
         val fundsDeferred = async {
-            runSuspendCatching { getFunds() }
-                .onFailure { Log.d(TAG, "Failed to get funds", it) }
-                .getOrNull()
+            getFunds()
         }
         HomeParser.Result(limitsDeferred.await(), fundsDeferred.await())
     }
