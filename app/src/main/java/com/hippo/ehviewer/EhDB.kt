@@ -32,6 +32,7 @@ import com.hippo.ehviewer.dao.EhDatabase
 import com.hippo.ehviewer.dao.Filter
 import com.hippo.ehviewer.dao.HistoryInfo
 import com.hippo.ehviewer.dao.LocalFavoriteInfo
+import com.hippo.ehviewer.dao.LocalFavoritesDao
 import com.hippo.ehviewer.dao.ProgressInfo
 import com.hippo.ehviewer.dao.QuickSearch
 import com.hippo.ehviewer.download.DownloadManager
@@ -91,10 +92,13 @@ object EhDB {
         db.localFavoritesDao().deleteByKey(gid)
     }
 
-    fun removeLocalFavorites(gidArray: LongArray) = accessDb {
-        val dao = db.localFavoritesDao()
-        for (gid in gidArray) {
-            dao.deleteByKey(gid)
+    fun removeLocalFavorites(gidArray: LongArray) {
+        if (gidArray.isEmpty()) return
+        withDbTransaction { db ->
+            val dao = db.localFavoritesDao()
+            for (gid in gidArray) {
+                dao.deleteByKey(gid)
+            }
         }
     }
 
@@ -103,8 +107,7 @@ object EhDB {
         dao.contains(gid)
     }
 
-    fun putLocalFavorites(galleryInfo: GalleryInfo) = accessDb {
-        val dao = db.localFavoritesDao()
+    private fun putLocalFavorite(dao: LocalFavoritesDao, galleryInfo: GalleryInfo) {
         if (null == dao.load(galleryInfo.gid)) {
             val info: LocalFavoriteInfo
             if (galleryInfo is LocalFavoriteInfo) {
@@ -117,9 +120,17 @@ object EhDB {
         }
     }
 
-    fun putLocalFavorites(galleryInfoList: List<GalleryInfo>) = accessDb {
-        for (gi in galleryInfoList) {
-            putLocalFavorites(gi)
+    fun putLocalFavorites(galleryInfo: GalleryInfo) = accessDb {
+        putLocalFavorite(db.localFavoritesDao(), galleryInfo)
+    }
+
+    fun putLocalFavorites(galleryInfoList: List<GalleryInfo>) {
+        if (galleryInfoList.isEmpty()) return
+        withDbTransaction { db ->
+            val dao = db.localFavoritesDao()
+            for (gi in galleryInfoList) {
+                putLocalFavorite(dao, gi)
+            }
         }
     }
 
@@ -386,9 +397,7 @@ object EhDB {
             }.onFailure { errorList.add("QuickSearch: " + it.message) }
             // LocalFavorites
             runCatching {
-                importDb.localFavoritesDao().list().forEach {
-                    putLocalFavorites(it)
-                }
+                putLocalFavorites(importDb.localFavoritesDao().list())
             }.onFailure { errorList.add("LocalFavorites: " + it.message) }
             // Filter
             runCatching {

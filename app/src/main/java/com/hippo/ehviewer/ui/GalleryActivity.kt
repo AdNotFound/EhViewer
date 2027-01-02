@@ -146,7 +146,6 @@ import com.hippo.util.sendTo
 import com.hippo.util.withUIContext
 import com.hippo.widget.BatteryView
 import com.hippo.widget.ColorView
-import com.hippo.widget.LoadImageView
 import com.hippo.widget.MaxHeightFrameLayout
 import com.hippo.yorozuya.AnimationUtils
 import com.hippo.yorozuya.ConcurrentPool
@@ -170,6 +169,7 @@ import rikka.core.res.resolveColor
 import java.io.File
 import java.io.IOException
 import java.util.BitSet
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
@@ -278,7 +278,6 @@ class GalleryActivity :
     private var mInitialReaderPreviews: ArrayList<GalleryPreview>? = null
     private val mSpreadPages = BitSet()
     private var mReaderPreviewMetadataRequested = false
-    private var mReaderPreviewCacheLoaded = false
     private var mReaderSidebarPageStarts: List<Int> = emptyList()
     private var mReaderSidebarWidthPreview: Int? = null
     private var mReaderSidebarVisible = true
@@ -1391,7 +1390,6 @@ class GalleryActivity :
         mReaderSidebarPreviewMap.clear()
         mSpreadPages.clear()
         mReaderPreviewMetadataRequested = false
-        mReaderPreviewCacheLoaded = false
         mReaderSidebarPageStarts = emptyList()
         mergeInitialReaderPreviews()
     }
@@ -1595,7 +1593,6 @@ class GalleryActivity :
                             }
                         }
                     }
-                    mReaderPreviewCacheLoaded = true
                     if (cachedChanged) {
                         applySpreadPages()
                     }
@@ -2327,92 +2324,106 @@ class GalleryActivity :
         w.attributes = lp
     }
 
-    private fun shareImage(page: Int) {
-        if (null == mGalleryProvider) {
-            return
+    private sealed interface TempExportResult {
+        class Success(val file: File) : TempExportResult
+        class Failure(val messageRes: Int) : TempExportResult
+    }
+
+    private fun savePageToTemp(provider: GalleryProvider2, page: Int, dir: File?): TempExportResult {
+        if (dir == null) {
+            return TempExportResult.Failure(R.string.error_cant_create_temp_file)
         }
-        val dir = AppConfig.getExternalTempDir()
-        if (null == dir) {
-            Toast.makeText(this, R.string.error_cant_create_temp_file, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val file = mGalleryProvider!!.save(
+        val file = provider.save(
             page,
             UniFile.fromFile(dir)!!,
-            mGalleryProvider!!.getImageFilename(page),
+            provider.getImageFilename(page),
         )
-        if (file == null) {
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show()
-            return
+        val filename = file?.name ?: return TempExportResult.Failure(R.string.error_cant_save_image)
+        return TempExportResult.Success(File(dir, filename))
+    }
+
+    private fun mimeTypeFor(filename: String): String {
+        val ext = FileUtils.getExtensionFromFilename(filename)?.lowercase(Locale.ROOT)
+        val mimeType = if (ext != null) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
+        return if (TextUtils.isEmpty(mimeType)) "image/jpeg" else mimeType!!
+    }
+
+    private suspend fun showToast(messageRes: Int) {
+        withUIContext {
+            Toast.makeText(this@GalleryActivity, messageRes, Toast.LENGTH_SHORT).show()
         }
-        val filename = file.name
-        if (filename == null) {
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show()
-            return
-        }
-        var mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
-            MimeTypeMap.getFileExtensionFromUrl(filename),
-        )
-        if (TextUtils.isEmpty(mimeType)) {
-            mimeType = "image/jpeg"
-        }
-        val uri = FileProvider.getUriForFile(
-            this,
-            BuildConfig.APPLICATION_ID + ".fileprovider",
-            File(dir, filename),
-        )
-        val intent = Intent()
-        intent.action = Intent.ACTION_SEND
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        intent.putExtra(Intent.EXTRA_STREAM, uri)
-        if (mGalleryInfo != null) {
-            intent.putExtra(
-                Intent.EXTRA_TEXT,
-                EhUrl.getGalleryDetailUrl(mGalleryInfo!!.gid, mGalleryInfo!!.token),
+    }
+
+    private fun shareImage(page: Int) {
+        val provider = mGalleryProvider ?: return
+        val galleryInfo = mGalleryInfo
+        lifecycleScope.launchIO {
+            val exported = when (val result = savePageToTemp(provider, page, AppConfig.getExternalTempDir())) {
+                is TempExportResult.Success -> result.file
+                is TempExportResult.Failure -> {
+                    showToast(result.messageRes)
+                    return@launchIO
+                }
+            }
+            val uri = FileProvider.getUriForFile(
+                this@GalleryActivity,
+                BuildConfig.APPLICATION_ID + ".fileprovider",
+                exported,
             )
-        }
-        intent.setDataAndType(uri, mimeType)
-        try {
-            startActivity(Intent.createChooser(intent, getString(R.string.share_image)))
-        } catch (e: Throwable) {
-            ExceptionUtils.throwIfFatal(e)
-            Toast.makeText(this, R.string.error_cant_find_activity, Toast.LENGTH_SHORT).show()
+            val intent = Intent().apply {
+                action = Intent.ACTION_SEND
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (galleryInfo != null) {
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        EhUrl.getGalleryDetailUrl(galleryInfo.gid, galleryInfo.token),
+                    )
+                }
+                setDataAndType(uri, mimeTypeFor(exported.name))
+            }
+            withUIContext {
+                try {
+                    startActivity(Intent.createChooser(intent, getString(R.string.share_image)))
+                } catch (e: Throwable) {
+                    ExceptionUtils.throwIfFatal(e)
+                    Toast.makeText(
+                        this@GalleryActivity,
+                        R.string.error_cant_find_activity,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
         }
     }
 
     private fun copyImage(page: Int) {
-        if (null == mGalleryProvider) {
-            return
-        }
-        val dir = AppConfig.getExternalCopyTempDir()
-        if (null == dir) {
-            Toast.makeText(this, R.string.error_cant_create_temp_file, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val file = mGalleryProvider!!.save(
-            page,
-            UniFile.fromFile(dir)!!,
-            mGalleryProvider!!.getImageFilename(page),
-        )
-        if (file == null) {
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val filename = file.name
-        if (filename == null) {
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val uri = FileProvider.getUriForFile(
-            this,
-            BuildConfig.APPLICATION_ID + ".fileprovider",
-            File(dir, filename),
-        )
-        val clipboardManager = getSystemService(ClipboardManager::class.java)
-        if (clipboardManager != null) {
-            val clipData = ClipData.newUri(contentResolver, "ehviewer", uri)
-            clipboardManager.setPrimaryClip(clipData)
-            Toast.makeText(this, getString(R.string.copied_to_clipboard), Toast.LENGTH_SHORT).show()
+        val provider = mGalleryProvider ?: return
+        lifecycleScope.launchIO {
+            val exported = when (val result = savePageToTemp(provider, page, AppConfig.getExternalCopyTempDir())) {
+                is TempExportResult.Success -> result.file
+                is TempExportResult.Failure -> {
+                    showToast(result.messageRes)
+                    return@launchIO
+                }
+            }
+            val uri = FileProvider.getUriForFile(
+                this@GalleryActivity,
+                BuildConfig.APPLICATION_ID + ".fileprovider",
+                exported,
+            )
+            withUIContext {
+                val clipboardManager = getSystemService(ClipboardManager::class.java)
+                if (clipboardManager != null) {
+                    val clipData = ClipData.newUri(contentResolver, "ehviewer", uri)
+                    clipboardManager.setPrimaryClip(clipData)
+                    Toast.makeText(
+                        this@GalleryActivity,
+                        getString(R.string.copied_to_clipboard),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
         }
     }
 
@@ -2430,9 +2441,7 @@ class GalleryActivity :
         }
     }
     private fun saveImage(page: Int) {
-        if (null == mGalleryProvider) {
-            return
-        }
+        val provider = mGalleryProvider ?: return
         if (!isAtLeastQ &&
             ContextCompat.checkSelfPermission(
                 this,
@@ -2443,61 +2452,60 @@ class GalleryActivity :
             requestStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             return
         }
-        val filename = mGalleryProvider!!.getImageFilenameWithExtension(page)
-        var mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
-            MimeTypeMap.getFileExtensionFromUrl(filename),
-        )
-        if (TextUtils.isEmpty(mimeType)) {
-            mimeType = "image/jpeg"
-        }
-        val realPath: String
-        val resolver = contentResolver
-        val values = ContentValues()
-        values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-        values.put(MediaStore.Images.Media.DATE_ADDED, System.currentTimeMillis())
-        values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-        if (isAtLeastQ) {
-            values.put(
-                MediaStore.MediaColumns.RELATIVE_PATH,
-                Environment.DIRECTORY_PICTURES + File.separator + AppConfig.APP_DIRNAME,
-            )
-            values.put(MediaStore.MediaColumns.IS_PENDING, 1)
-            realPath = Environment.DIRECTORY_PICTURES + File.separator + AppConfig.APP_DIRNAME
-        } else {
-            val path = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
-                AppConfig.APP_DIRNAME,
-            )
-            realPath = path.toString()
-            if (!FileUtils.ensureDirectory(path)) {
-                Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show()
-                return
+        lifecycleScope.launchIO {
+            val filename = provider.getImageFilenameWithExtension(page)
+            val mimeType = mimeTypeFor(filename)
+            val realPath: String
+            val resolver = contentResolver
+            val values = ContentValues()
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            values.put(MediaStore.Images.Media.DATE_ADDED, System.currentTimeMillis())
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            if (isAtLeastQ) {
+                values.put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + File.separator + AppConfig.APP_DIRNAME,
+                )
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1)
+                realPath = Environment.DIRECTORY_PICTURES + File.separator + AppConfig.APP_DIRNAME
+            } else {
+                val path = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    AppConfig.APP_DIRNAME,
+                )
+                realPath = path.toString()
+                if (!FileUtils.ensureDirectory(path)) {
+                    showToast(R.string.error_cant_save_image)
+                    return@launchIO
+                }
+                values.put(MediaStore.MediaColumns.DATA, path.toString() + File.separator + filename)
             }
-            values.put(MediaStore.MediaColumns.DATA, path.toString() + File.separator + filename)
-        }
-        val imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        if (imageUri == null) {
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (!mGalleryProvider!!.save(page, UniFile.fromMediaUri(this, imageUri))) {
-            try {
-                resolver.delete(imageUri, null, null)
-            } catch (e: Exception) {
-                e.printStackTrace()
+            val imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            if (imageUri == null) {
+                showToast(R.string.error_cant_save_image)
+                return@launchIO
             }
-            Toast.makeText(this, R.string.error_cant_save_image, Toast.LENGTH_SHORT).show()
-            return
-        } else if (isAtLeastQ) {
-            val contentValues = ContentValues()
-            contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            resolver.update(imageUri, contentValues, null, null)
+            if (!provider.save(page, UniFile.fromMediaUri(this@GalleryActivity, imageUri))) {
+                try {
+                    resolver.delete(imageUri, null, null)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                showToast(R.string.error_cant_save_image)
+                return@launchIO
+            } else if (isAtLeastQ) {
+                val contentValues = ContentValues()
+                contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(imageUri, contentValues, null, null)
+            }
+            withUIContext {
+                Toast.makeText(
+                    this@GalleryActivity,
+                    getString(R.string.image_saved, realPath + File.separator + filename),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
-        Toast.makeText(
-            this,
-            getString(R.string.image_saved, realPath + File.separator + filename),
-            Toast.LENGTH_SHORT,
-        ).show()
     }
 
     private fun saveImageTo(page: Int, original: Boolean = false) {
