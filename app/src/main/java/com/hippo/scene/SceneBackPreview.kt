@@ -24,18 +24,18 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
+import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import androidx.activity.BackEventCompat
-import androidx.core.animation.doOnEnd
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.descendants
 import androidx.core.view.doOnPreDraw
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 internal class SceneBackPreview(
     val current: SceneFragment,
@@ -51,11 +51,59 @@ internal class SceneBackPreview(
     private var image: SharedImage? = null
     private var ready = false
     private var progress = 0f
+    private var targetProgress = 0f
+    private var velocity = 0f
     private var resumeStart = 0f
-    private var animator: ValueAnimator? = null
+    private var settling = false
+    private var springRunning = false
+    private var lastFrameNanos = 0L
+    private var disposed = false
     var committed = false
         private set
-    val isSettling get() = animator != null
+    val isSettling get() = settling
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            springRunning = false
+            if (disposed) return
+            val dt = if (lastFrameNanos == 0L) {
+                DEFAULT_FRAME_DT
+            } else {
+                ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(MIN_DT_SECONDS, MAX_DT_SECONDS)
+            }
+            lastFrameNanos = frameTimeNanos
+
+            val omega = if (settling) SETTLE_OMEGA else DRAG_OMEGA
+            val x0 = progress - targetProgress
+            val b = velocity + omega * x0
+            val decay = exp(-omega * dt)
+            val nextProgress = (targetProgress + (x0 + b * dt) * decay).coerceIn(0f, 1f)
+            val nextVelocity = if (nextProgress == 0f || nextProgress == 1f) {
+                0f
+            } else {
+                (velocity - omega * b * dt) * decay
+            }
+            progress = nextProgress
+            velocity = nextVelocity
+
+            val epsilon = if (settling) SETTLE_EPSILON else DRAG_EPSILON
+            val reached = abs(targetProgress - progress) <= epsilon &&
+                (settling || abs(velocity) <= VELOCITY_EPSILON)
+            if (reached) {
+                progress = targetProgress
+                velocity = 0f
+                applyProgress(progress)
+                if (settling) {
+                    settling = false
+                    finish()
+                }
+            } else {
+                applyProgress(progress)
+                springRunning = true
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+    }
 
     // Only detached or resized previous scenes wait for the restored list to lay out and bind its thumbnail.
     private val preDraw: OneShotPreDrawListener? = if (source != null && source.transitionName != null && back is ViewGroup) {
@@ -67,7 +115,7 @@ internal class SceneBackPreview(
             back.doOnPreDraw {
                 image = createSharedImage()
                 ready = true
-                seek(progress, swipeEdge)
+                applyProgress(progress)
             }
         }
     } else {
@@ -93,63 +141,100 @@ internal class SceneBackPreview(
         return SharedImage(container, src, target)
     }
 
+    private fun startSpring() {
+        if (disposed || springRunning) return
+        springRunning = true
+        lastFrameNanos = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun stopSpring() {
+        if (!springRunning) return
+        springRunning = false
+        lastFrameNanos = 0L
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+    }
+
     fun seekGesture(value: Float, edge: Int = swipeEdge) {
         val raw = value.coerceIn(0f, 1f)
-        seek(resumeStart + (1f - resumeStart) * raw, edge)
+        val target = (resumeStart + (1f - resumeStart) * raw).coerceIn(0f, 1f)
+        swipeEdge = edge
+        targetProgress = target
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            stopSpring()
+            progress = target
+            velocity = 0f
+            applyProgress(progress)
+            return
+        }
+        if (abs(targetProgress - progress) <= DRAG_EPSILON && abs(velocity) <= VELOCITY_EPSILON) {
+            stopSpring()
+            progress = targetProgress
+            velocity = 0f
+            applyProgress(progress)
+        } else {
+            startSpring()
+        }
     }
 
     fun seek(value: Float, edge: Int = swipeEdge) {
-        progress = value.coerceIn(0f, 1f)
+        stopSpring()
+        val clamped = value.coerceIn(0f, 1f)
+        progress = clamped
+        targetProgress = clamped
+        velocity = 0f
         swipeEdge = edge
+        applyProgress(clamped)
+    }
+
+    private fun applyProgress(value: Float) {
         if (!ready) return
         val shared = image
         if (shared == null) {
             val direction = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
             back.alpha = 1f
-            front.translationX = direction * front.width * HORIZONTAL_SHIFT_FRACTION * slide.getInterpolation(progress)
-            front.alpha = 1f - progress
+            front.translationX = direction * front.width * HORIZONTAL_SHIFT_FRACTION * slide.getInterpolation(value)
+            front.alpha = 1f - value
         } else {
             front.translationX = 0f
-            front.alpha = 1f - progress
+            front.alpha = 1f - value
             back.alpha = 1f
-            shared.seek(progress)
+            shared.seek(value)
         }
     }
 
     fun cancelSettle() {
-        animator?.removeAllListeners()
-        animator?.cancel()
-        animator = null
+        settling = false
         committed = false
         resumeStart = progress
+        targetProgress = progress
     }
 
     fun settle(commit: Boolean) {
-        animator?.removeAllListeners()
-        animator?.cancel()
-        animator = null
         resumeStart = 0f
         committed = commit
         val end = if (commit) 1f else 0f
-        if (end == progress) return finish()
-        val animation = ValueAnimator.ofFloat(progress, end)
-        animator = animation
-        val duration = (EXIT_DURATION_MS * abs(end - progress)).roundToLong()
-        animation.duration = if (commit) duration.coerceAtLeast(MIN_COMMIT_DURATION_MS) else duration
-        animation.interpolator = SETTLE_INTERPOLATOR
-        animation.addUpdateListener { seek(it.animatedValue as Float) }
-        animation.doOnEnd {
-            animator = null
+        targetProgress = end
+        if (!ValueAnimator.areAnimatorsEnabled() ||
+            (abs(end - progress) <= SETTLE_EPSILON && abs(velocity) <= VELOCITY_EPSILON)
+        ) {
+            stopSpring()
+            settling = false
+            progress = end
+            velocity = 0f
+            applyProgress(end)
             finish()
+            return
         }
-        animation.start()
+        settling = true
+        startSpring()
     }
 
     fun dispose() {
+        disposed = true
+        settling = false
         preDraw?.removeListener()
-        animator?.removeAllListeners()
-        animator?.cancel()
-        animator = null
+        stopSpring()
         image?.dispose()
         front.translationX = 0f
         front.alpha = 1f
@@ -297,9 +382,14 @@ internal class SceneBackPreview(
     }
 
     companion object {
-        private const val EXIT_DURATION_MS = 250L
-        private const val MIN_COMMIT_DURATION_MS = 120L
         private const val HORIZONTAL_SHIFT_FRACTION = 0.08f
-        private val SETTLE_INTERPOLATOR = PathInterpolator(0f, 0f, 0.2f, 1f)
+        private const val DRAG_OMEGA = 28f
+        private const val SETTLE_OMEGA = 26f
+        private const val DEFAULT_FRAME_DT = 1f / 60f
+        private const val MIN_DT_SECONDS = 0.001f
+        private const val MAX_DT_SECONDS = 0.05f
+        private const val DRAG_EPSILON = 0.001f
+        private const val SETTLE_EPSILON = 0.006f
+        private const val VELOCITY_EPSILON = 0.05f
     }
 }
