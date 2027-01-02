@@ -81,6 +81,8 @@ open class SceneFragment : Fragment() {
 
     open fun backTransition(): TransitionHelper? = null
 
+    open fun onBackPreviewStarted() {}
+
     open fun canKeepAlive(): Boolean = true
 
     open fun onPreviewCommitted() {}

@@ -673,6 +673,7 @@ abstract class StageActivity : EhActivity() {
             // GhostViewPort.onDetachedFromWindow only invalidates the parent. Re-invalidate
             // the shared ImageView now that it is visible so its RenderNode updates.
             current.backTransition()?.sharedImage(previous)?.invalidate()
+            current.onBackPreviewStarted()
             previous.isBackPreview = true
             previous.clearTransitions()
             supportFragmentManager.beginTransaction()
