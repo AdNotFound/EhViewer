@@ -1246,7 +1246,7 @@ class GalleryDetailScene :
             val gi: GalleryInfo = mGalleryInfo!!
             val thumbRequest = encodeMagicRequest(gi)
             if (thumbRequest.isNotEmpty()) {
-                mThumb!!.load(getThumbKey(gi.gid), thumbRequest, hardware = false)
+                mThumb!!.load(getThumbKey(gi.gid), thumbRequest, crossfade = false, hardware = false)
             } else {
                 mThumb!!.load(R.drawable.image_failed)
             }
