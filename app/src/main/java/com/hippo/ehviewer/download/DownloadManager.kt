@@ -64,6 +64,8 @@ object DownloadManager : OnSpiderListener {
     private val mPendingOrderLabels = LinkedHashSet<DownloadLabel>()
     @Volatile
     private var mCurrentTask: DownloadInfo? = null
+    @Volatile
+    private var mCurrentTaskGeneration = 0L
     private var mCurrentSpider: SpiderQueen? = null
 
     init {
@@ -195,6 +197,7 @@ object DownloadManager : OnSpiderListener {
         if (!mWaitList.isEmpty()) {
             val info = mWaitList.removeFirst()
             val spider = SpiderQueen.obtainSpiderQueen(info, SpiderQueen.MODE_DOWNLOAD)
+            mCurrentTaskGeneration++
             mCurrentTask = info
             mCurrentSpider = spider
             spider.addOnSpiderListener(this)
@@ -599,40 +602,49 @@ object DownloadManager : OnSpiderListener {
         if (fromPosition == toPosition) {
             return
         }
-        val slice = if (fromPosition > toPosition) {
-            val time = mAllInfoList[toPosition].time
-            for (i in toPosition until fromPosition) {
-                val aTime = mAllInfoList[i].time
-                val bTime = mAllInfoList[i + 1].time
-                mAllInfoList[i].time = if (aTime == bTime) bTime - 1 else bTime
-            }
-            mAllInfoList[fromPosition].time = time
-            mAllInfoList.slice(toPosition..fromPosition)
-        } else {
-            val time = mAllInfoList[toPosition].time
-            for (i in toPosition downTo fromPosition + 1) {
-                val aTime = mAllInfoList[i].time
-                val bTime = mAllInfoList[i - 1].time
-                mAllInfoList[i].time = if (aTime == bTime) bTime + 1 else bTime
-            }
-            mAllInfoList[fromPosition].time = time
-            mAllInfoList.slice(fromPosition..toPosition)
-        }
-        if (persist) {
-            mStore.upsertDownloads(slice)
-        } else {
-            mPendingOrderDownloads.addAll(slice)
-        }
+        val low = minOf(fromPosition, toPosition)
+        val high = maxOf(fromPosition, toPosition)
+        val oldTimes = LongArray(high - low + 1) { mAllInfoList[low + it].time }
         val moved = mAllInfoList.removeAt(fromPosition)
         mAllInfoList.add(toPosition, moved)
+
+        val changed = ArrayList<DownloadInfo>(high - low + 1)
+        var prevTime = if (low > 0) mAllInfoList[low - 1].time else Long.MAX_VALUE
+        for (i in low..high) {
+            val maxAllowed = if (prevTime == Long.MAX_VALUE) Long.MAX_VALUE else prevTime - 1
+            val targetTime = minOf(oldTimes[i - low], maxAllowed)
+            val info = mAllInfoList[i]
+            if (info.time != targetTime) {
+                info.time = targetTime
+                changed.add(info)
+            }
+            prevTime = targetTime
+        }
+        var nextIndex = high + 1
+        while (nextIndex < mAllInfoList.size && mAllInfoList[nextIndex].time >= prevTime) {
+            prevTime -= 1
+            val info = mAllInfoList[nextIndex]
+            info.time = prevTime
+            changed.add(info)
+            nextIndex++
+        }
+
+        if (changed.isNotEmpty()) {
+            if (persist) {
+                mStore.upsertDownloads(changed)
+            } else {
+                mPendingOrderDownloads.addAll(changed)
+            }
+        }
         val list = getInfoListForLabel(moved.label)!!
         list.remove(moved)
-        val insertIndex = list.indexOfFirst { it.time < moved.time }
-        if (insertIndex >= 0) {
-            list.add(insertIndex, moved)
-        } else {
-            list.add(moved)
+        var insertIndex = 0
+        for (i in 0 until toPosition) {
+            if (mAllInfoList[i].label == moved.label) {
+                insertIndex++
+            }
         }
+        list.add(insertIndex, moved)
     }
 
     fun moveDownload(label: String?, fromPosition: Int, toPosition: Int, persist: Boolean = true) {
@@ -692,6 +704,7 @@ object DownloadManager : OnSpiderListener {
             SpiderQueen.releaseSpiderQueen(spider, SpiderQueen.MODE_DOWNLOAD)
         }
         mCurrentTask = null
+        mCurrentTaskGeneration++
         mCurrentSpider = null
         // Stop speed reminder
         mSpeedReminder.stop()
@@ -917,22 +930,24 @@ object DownloadManager : OnSpiderListener {
         get() = mCurrentTask == null && mWaitList.isEmpty()
 
     override fun onGetPages(pages: Int) {
+        val generation = mCurrentTaskGeneration
         val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnGetPagesData(gid, pages)
+        task.setOnGetPagesData(gid, generation, pages)
         SimpleHandler.getInstance().post(task)
     }
 
     override fun onGet509(index: Int) {
+        val generation = mCurrentTaskGeneration
         val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnGet509Data(gid, index)
+        task.setOnGet509Data(gid, generation, index)
         SimpleHandler.getInstance().post(task)
     }
 
@@ -942,22 +957,24 @@ object DownloadManager : OnSpiderListener {
         receivedSize: Long,
         bytesRead: Int,
     ) {
+        val generation = mCurrentTaskGeneration
         val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnPageDownloadData(gid, index, contentLength, receivedSize, bytesRead)
+        task.setOnPageDownloadData(gid, generation, index, contentLength, receivedSize, bytesRead)
         SimpleHandler.getInstance().post(task)
     }
 
     override fun onPageSuccess(index: Int, finished: Int, downloaded: Int, total: Int) {
+        val generation = mCurrentTaskGeneration
         val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnPageSuccessData(gid, index, finished, downloaded, total)
+        task.setOnPageSuccessData(gid, generation, index, finished, downloaded, total)
         SimpleHandler.getInstance().post(task)
     }
 
@@ -968,22 +985,24 @@ object DownloadManager : OnSpiderListener {
         downloaded: Int,
         total: Int,
     ) {
+        val generation = mCurrentTaskGeneration
         val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnPageFailureDate(gid, index, error, finished, downloaded, total)
+        task.setOnPageFailureDate(gid, generation, index, error, finished, downloaded, total)
         SimpleHandler.getInstance().post(task)
     }
 
     override fun onFinish(finished: Int, downloaded: Int, total: Int) {
+        val generation = mCurrentTaskGeneration
         val gid = mCurrentTask?.gid ?: return
         var task = mNotifyTaskPool.pop()
         if (task == null) {
             task = NotifyTask()
         }
-        task.setOnFinishDate(gid, finished, downloaded, total)
+        task.setOnFinishDate(gid, generation, finished, downloaded, total)
         SimpleHandler.getInstance().post(task)
     }
 
@@ -1071,6 +1090,7 @@ object DownloadManager : OnSpiderListener {
 
     private class NotifyTask : Runnable {
         private var mGid: Long = -1L
+        private var mGeneration: Long = -1L
         private var mType = 0
         private var mPages = 0
         private var mIndex = 0
@@ -1081,26 +1101,30 @@ object DownloadManager : OnSpiderListener {
         private var mFinished = 0
         private var mDownloaded = 0
         private var mTotal = 0
-        fun setOnGetPagesData(gid: Long, pages: Int) {
+        fun setOnGetPagesData(gid: Long, generation: Long, pages: Int) {
             mGid = gid
+            mGeneration = generation
             mType = TYPE_ON_GET_PAGES
             mPages = pages
         }
 
-        fun setOnGet509Data(gid: Long, index: Int) {
+        fun setOnGet509Data(gid: Long, generation: Long, index: Int) {
             mGid = gid
+            mGeneration = generation
             mType = TYPE_ON_GET_509
             mIndex = index
         }
 
         fun setOnPageDownloadData(
             gid: Long,
+            generation: Long,
             index: Int,
             contentLength: Long,
             receivedSize: Long,
             bytesRead: Int,
         ) {
             mGid = gid
+            mGeneration = generation
             mType = TYPE_ON_PAGE_DOWNLOAD
             mIndex = index
             mContentLength = contentLength
@@ -1108,8 +1132,9 @@ object DownloadManager : OnSpiderListener {
             mBytesRead = bytesRead
         }
 
-        fun setOnPageSuccessData(gid: Long, index: Int, finished: Int, downloaded: Int, total: Int) {
+        fun setOnPageSuccessData(gid: Long, generation: Long, index: Int, finished: Int, downloaded: Int, total: Int) {
             mGid = gid
+            mGeneration = generation
             mType = TYPE_ON_PAGE_SUCCESS
             mIndex = index
             mFinished = finished
@@ -1119,6 +1144,7 @@ object DownloadManager : OnSpiderListener {
 
         fun setOnPageFailureDate(
             gid: Long,
+            generation: Long,
             index: Int,
             error: String?,
             finished: Int,
@@ -1126,6 +1152,7 @@ object DownloadManager : OnSpiderListener {
             total: Int,
         ) {
             mGid = gid
+            mGeneration = generation
             mType = TYPE_ON_PAGE_FAILURE
             mIndex = index
             mError = error
@@ -1134,8 +1161,9 @@ object DownloadManager : OnSpiderListener {
             mTotal = total
         }
 
-        fun setOnFinishDate(gid: Long, finished: Int, downloaded: Int, total: Int) {
+        fun setOnFinishDate(gid: Long, generation: Long, finished: Int, downloaded: Int, total: Int) {
             mGid = gid
+            mGeneration = generation
             mType = TYPE_ON_FINISH
             mFinished = finished
             mDownloaded = downloaded
@@ -1145,7 +1173,7 @@ object DownloadManager : OnSpiderListener {
         override fun run() {
             try {
                 val info = mCurrentTask ?: return
-                if (info.gid != mGid) {
+                if (info.gid != mGid || mGeneration != mCurrentTaskGeneration) {
                     return
                 }
                 when (mType) {
@@ -1205,6 +1233,7 @@ object DownloadManager : OnSpiderListener {
                         mSpeedReminder.onFinish()
                         // Download done
                         mCurrentTask = null
+                        mCurrentTaskGeneration++
                         val spider = mCurrentSpider
                         mCurrentSpider = null
                         // Release spider
@@ -1247,6 +1276,7 @@ object DownloadManager : OnSpiderListener {
                 }
             } finally {
                 mGid = -1L
+                mGeneration = -1L
                 mNotifyTaskPool.push(this)
             }
         }
