@@ -803,6 +803,8 @@
     <string name="settings_advanced_bypass_vpn_summary">ドメインフロンティング有効時に VPN のバイパスを試みます</string>
     <string name="settings_advanced_developer_mode">開発者モード</string>
     <string name="settings_advanced_developer_mode_summary">ネットワークリクエスト情報を表示し、追加の開発者機能を有効にします</string>
+    <string name="settings_advanced_predictive_back_gesture">予測型バックジェスチャー</string>
+    <string name="settings_advanced_predictive_back_gesture_summary">スワイプ中に前の画面をプレビューします。オフにすると指を離した時のみ戻ります</string>
     <string name="custom_user_agent">カスタム User-Agent</string>
     <string name="error_ad_detected">広告を検出しました</string>
     <string name="cloudflare_bypass_failed">Cloudflare 認証の回避に失敗しました</string>

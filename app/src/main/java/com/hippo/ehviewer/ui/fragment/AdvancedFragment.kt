@@ -51,6 +51,7 @@ import com.hippo.util.ExceptionUtils
 import com.hippo.util.LogCat
 import com.hippo.util.ReadableTime
 import com.hippo.util.isAtLeastS
+import com.hippo.util.isAtLeastU
 import com.hippo.util.launchIO
 import com.hippo.util.withUIContext
 import com.hippo.yorozuya.IOUtils
@@ -288,6 +289,9 @@ class AdvancedFragment : BasePreferenceFragment() {
             openByDefault!!.onPreferenceClickListener = this
         } else {
             openByDefault!!.isVisible = false
+        }
+        if (!isAtLeastU) {
+            findPreference<Preference>(AppSettings.KEY_PREDICTIVE_BACK_GESTURE)?.isVisible = false
         }
         dumpLogcat!!.onPreferenceClickListener = this
         importData!!.onPreferenceClickListener = this

@@ -28,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.transition.TransitionManager
 import com.hippo.ehviewer.BuildConfig
 import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
 import com.hippo.ehviewer.ui.EhActivity
 import com.hippo.scene.SceneFragment.LaunchMode
 import com.hippo.yorozuya.AssertUtils
@@ -632,6 +633,10 @@ abstract class StageActivity : EhActivity() {
     private var startedLocally = false
     private val sceneBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            if (!Settings.predictiveBackGesture) {
+                finishPreview()
+                return
+            }
             val currentTop = topScene
             val activeLocal = localPreview
             if (activeLocal != null && activeLocal.isSettling && !activeLocal.committed && activeLocal.current === currentTop && localBackAction() != null) {

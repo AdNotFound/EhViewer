@@ -850,6 +850,8 @@
     <string name="settings_advanced_clear_ad_block_success">廣告屏蔽列表已清空</string>
     <string name="settings_advanced_developer_mode">開發者模式</string>
     <string name="settings_advanced_developer_mode_summary">顯示網絡請求資訊並啟用額外的開發者功能</string>
+    <string name="settings_advanced_predictive_back_gesture">預測性返回手勢</string>
+    <string name="settings_advanced_predictive_back_gesture_summary">側滑時即時預覽上一頁，關閉後鬆手時才返回</string>
     <string name="error_ad_detected">偵測到廣告</string>
     <string name="cloudflare_bypass_failed">未能繞過 Cloudflare 驗證</string>
     <string name="open_in_webview">在 WebView 中開啟連結以完成驗證？</string>
