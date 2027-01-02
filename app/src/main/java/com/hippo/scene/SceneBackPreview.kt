@@ -26,7 +26,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import androidx.activity.BackEventCompat
@@ -48,7 +47,6 @@ internal class SceneBackPreview(
     private val back = previous.requireView()
     private val container = front.parent as ViewGroup
     private val source = current.backTransition()?.sharedImage(previous)
-    private val fade = AccelerateDecelerateInterpolator()
     private val slide = PathInterpolator(0.1f, 0.1f, 0f, 1f)
     private var image: SharedImage? = null
     private var ready = false
@@ -59,29 +57,40 @@ internal class SceneBackPreview(
         private set
     val isSettling get() = animator != null
 
-    // Only shared-element previews wait for the restored list to lay out and bind its thumbnail.
+    // Only detached or resized previous scenes wait for the restored list to lay out and bind its thumbnail.
     private val preDraw: OneShotPreDrawListener? = if (source != null && source.transitionName != null && back is ViewGroup) {
-        back.doOnPreDraw {
-            val name = source.transitionName
-            if (name != null && source.width > 0 && source.height > 0 && source.drawable != null) {
-                val target = back.descendants.filterIsInstance<ImageView>().firstOrNull {
-                    it.transitionName == name &&
-                        it.isAttachedToWindow &&
-                        it.isShown &&
-                        it.width > 0 &&
-                        it.height > 0 &&
-                        it.getGlobalVisibleRect(Rect())
-                }
-                if (target != null) {
-                    image = SharedImage(container, source, target)
-                }
-            }
+        if (back.isLaidOut && back.width == container.width && back.height == container.height) {
+            image = createSharedImage()
             ready = true
-            seek(progress, swipeEdge)
+            null
+        } else {
+            back.doOnPreDraw {
+                image = createSharedImage()
+                ready = true
+                seek(progress, swipeEdge)
+            }
         }
     } else {
         ready = true
         null
+    }
+
+    private fun createSharedImage(): SharedImage? {
+        val src = source ?: return null
+        val name = src.transitionName ?: return null
+        if (src.width <= 0 || src.height <= 0 || src.drawable == null || back !is ViewGroup) {
+            return null
+        }
+        val visibleRect = Rect()
+        val target = back.descendants.filterIsInstance<ImageView>().firstOrNull {
+            it.transitionName == name &&
+                it.isAttachedToWindow &&
+                it.isShown &&
+                it.width > 0 &&
+                it.height > 0 &&
+                it.getGlobalVisibleRect(visibleRect)
+        } ?: return null
+        return SharedImage(container, src, target)
     }
 
     fun seekGesture(value: Float, edge: Int = swipeEdge) {
@@ -100,11 +109,10 @@ internal class SceneBackPreview(
             front.translationX = direction * front.width * HORIZONTAL_SHIFT_FRACTION * slide.getInterpolation(progress)
             front.alpha = 1f - progress
         } else {
-            val fraction = fade.getInterpolation(progress)
             front.translationX = 0f
-            front.alpha = 1f - fraction
+            front.alpha = 1f - progress
             back.alpha = 1f
-            shared.seek(fraction)
+            shared.seek(progress)
         }
     }
 
@@ -126,8 +134,9 @@ internal class SceneBackPreview(
         if (end == progress) return finish()
         val animation = ValueAnimator.ofFloat(progress, end)
         animator = animation
-        animation.duration = (EXIT_DURATION_MS * abs(end - progress)).roundToLong()
-        animation.interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+        val duration = (EXIT_DURATION_MS * abs(end - progress)).roundToLong()
+        animation.duration = if (commit) duration.coerceAtLeast(MIN_COMMIT_DURATION_MS) else duration
+        animation.interpolator = SETTLE_INTERPOLATOR
         animation.addUpdateListener { seek(it.animatedValue as Float) }
         animation.doOnEnd {
             animator = null
@@ -289,6 +298,8 @@ internal class SceneBackPreview(
 
     companion object {
         private const val EXIT_DURATION_MS = 250L
+        private const val MIN_COMMIT_DURATION_MS = 120L
         private const val HORIZONTAL_SHIFT_FRACTION = 0.08f
+        private val SETTLE_INTERPOLATOR = PathInterpolator(0f, 0f, 0.2f, 1f)
     }
 }
