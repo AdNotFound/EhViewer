@@ -352,11 +352,21 @@ class GalleryCommentsScene :
             }
         }
         mFab!!.setOnClickListener(this)
-        addAboveSnackView(mEditPanel!!)
-        addAboveSnackView(mFabLayout!!)
         mViewTransition = ViewTransition(mRecyclerView, tip)
         updateView(false)
         return view
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mEditPanel?.let(::addAboveSnackView)
+        mFabLayout?.let(::addAboveSnackView)
+    }
+
+    override fun onPause() {
+        mEditPanel?.let(::removeAboveSnackView)
+        mFabLayout?.let(::removeAboveSnackView)
+        super.onPause()
     }
 
     fun Spannable.clearSpan(start: Int, end: Int, url: Boolean) {

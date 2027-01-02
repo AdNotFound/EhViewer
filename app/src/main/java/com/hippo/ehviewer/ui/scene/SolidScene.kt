@@ -26,6 +26,8 @@ import com.hippo.scene.Announcer
  * Scene for safety, can't be covered
  */
 open class SolidScene : BaseScene() {
+    override fun canKeepAlive(): Boolean = false
+
     fun startSceneForCheckStep(checkStep: Int, args: Bundle?) {
         when (checkStep) {
             CHECK_STEP_SECURITY -> {

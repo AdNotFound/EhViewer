@@ -31,7 +31,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingDataAdapter
@@ -183,18 +185,22 @@ class HistoryScene : ToolbarScene() {
         handlerDrawable.setColor(theme.resolveColor(R.attr.widgetColorThemeAccent))
         mFastScroller.setHandlerDrawable(handlerDrawable)
         viewLifecycleOwner.lifecycleScope.launch {
-            historyData.collectLatest { value ->
-                mAdapter.submitData(
-                    value,
-                )
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                historyData.collectLatest { value ->
+                    mAdapter.submitData(
+                        value,
+                    )
+                }
             }
         }
         viewLifecycleOwner.lifecycleScope.launch {
-            mAdapter.onPagesUpdatedFlow.collectLatest {
-                if (mAdapter.itemCount == 0) {
-                    mViewTransition.showView(1, true)
-                } else {
-                    mViewTransition.showView(0, true)
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                mAdapter.onPagesUpdatedFlow.collectLatest {
+                    if (mAdapter.itemCount == 0) {
+                        mViewTransition.showView(1, true)
+                    } else {
+                        mViewTransition.showView(0, true)
+                    }
                 }
             }
         }
