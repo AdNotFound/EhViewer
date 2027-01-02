@@ -645,6 +645,8 @@
     <string name="settings_advanced_bypass_vpn_summary">Try to bypass VPN when domain fronting is enabled</string>
     <string name="settings_advanced_developer_mode">Developer mode</string>
     <string name="settings_advanced_developer_mode_summary">Show network info and debug HUD</string>
+    <string name="settings_advanced_predictive_back_gesture">Predictive back gesture</string>
+    <string name="settings_advanced_predictive_back_gesture_summary">Preview the previous screen while swiping back; when off, go back only on release</string>
     <string name="settings_advanced_backup_favorite">Backup favorite list</string>
     <string name="settings_advanced_backup_favorite_summary">Backup remote favorite list to local</string>
     <string name="settings_advanced_backup_favorite_start">Backing up favorite list %s</string>

@@ -227,6 +227,8 @@ object Settings {
     private const val DEFAULT_SAVE_CRASH_LOG = true
     const val KEY_DEVELOPER_MODE = "developer_mode"
     private const val DEFAULT_DEVELOPER_MODE = false
+    const val KEY_PREDICTIVE_BACK_GESTURE = "predictive_back_gesture"
+    private const val DEFAULT_PREDICTIVE_BACK_GESTURE = true
     private const val KEY_READ_CACHE_SIZE = "read_cache_size"
     private const val DEFAULT_READ_CACHE_SIZE = 320
     const val KEY_READ_MEMORY_CACHE_SIZE = "read_memory_cache_size"
@@ -985,6 +987,9 @@ object Settings {
 
     val saveCrashLog: Boolean
         get() = getBoolean(KEY_SAVE_CRASH_LOG, DEFAULT_SAVE_CRASH_LOG)
+
+    val predictiveBackGesture: Boolean
+        get() = getBoolean(KEY_PREDICTIVE_BACK_GESTURE, DEFAULT_PREDICTIVE_BACK_GESTURE)
 
     val developerMode: Boolean
         get() = getBoolean(KEY_DEVELOPER_MODE, DEFAULT_DEVELOPER_MODE)

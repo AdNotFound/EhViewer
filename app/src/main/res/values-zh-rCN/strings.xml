@@ -614,6 +614,8 @@
     <string name="settings_advanced_bypass_vpn_summary">启用域名前置时尝试绕过 VPN</string>
     <string name="settings_advanced_developer_mode">开发者模式</string>
     <string name="settings_advanced_developer_mode_summary">显示网络信息和调试 HUD</string>
+    <string name="settings_advanced_predictive_back_gesture">预测性返回手势</string>
+    <string name="settings_advanced_predictive_back_gesture_summary">侧滑时实时预览上一页，关闭后松手时才返回</string>
     <string name="settings_advanced_backup_favorite">备份收藏列表</string>
     <string name="settings_advanced_backup_favorite_summary">备份云端收藏列表到本地</string>
     <string name="settings_advanced_backup_favorite_start">正在备份收藏列表 %s</string>

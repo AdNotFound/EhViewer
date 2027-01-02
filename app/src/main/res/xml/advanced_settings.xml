@@ -120,6 +120,13 @@
         app:iconSpaceReserved="false" />
 
     <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="predictive_back_gesture"
+        android:summary="@string/settings_advanced_predictive_back_gesture_summary"
+        android:title="@string/settings_advanced_predictive_back_gesture"
+        app:iconSpaceReserved="false" />
+
+    <SwitchPreferenceCompat
         android:defaultValue="false"
         android:key="developer_mode"
         android:summary="@string/settings_advanced_developer_mode_summary"

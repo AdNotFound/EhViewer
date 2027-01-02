@@ -59,6 +59,10 @@ class SettingsActivity : EhActivity() {
     private var backPreview: SettingsBackPreview? = null
     private val settingsBackCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            if (!Settings.predictiveBackGesture) {
+                finishBackPreview()
+                return
+            }
             val active = backPreview
             val containerId = activeContainerId()
             val currentFront = findTopVisibleFragment(containerId)
