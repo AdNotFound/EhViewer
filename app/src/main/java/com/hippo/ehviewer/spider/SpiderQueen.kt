@@ -54,7 +54,6 @@ import com.hippo.util.LowSpeedException
 import com.hippo.util.launchIO
 import com.hippo.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -71,15 +70,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.coroutines.executeAsync
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 import com.hippo.ehviewer.EhApplication.Companion.okHttpClient as plainTextOkHttpClient
 
 class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineScope {
@@ -858,24 +853,16 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
 
     private val mWorkerScope = object {
         private val pTokenLock = Mutex()
-        private val delayLock = Mutex()
-        private val delayTimeLock = Any()
 
         @Volatile
         private var showKey: String? = null
         private val showKeyLock = Mutex()
-        private val mDownloadDelay = Settings.downloadDelay.milliseconds
-        private var lastRequestTime = TimeSource.Monotonic.markNow()
-        private var delayWakeup: CompletableDeferred<Unit>? = null
         private val isDownloadMode get() = scheduler.isDownloadMode
 
         private val scheduler = PageFetcherScheduler(
             scope = this@SpiderQueen,
             downloadThreadCount = Settings.downloadThreadCount,
             isPageFinished = { index -> mPageStateArray[index] == STATE_FINISHED },
-            onPromoteToVisible = {
-                synchronized(delayTimeLock) { delayWakeup }?.complete(Unit)
-            },
             onFailure = { index, throwable ->
                 if (throwable is CancellationException) {
                     if (mReadReference > 0) {
@@ -939,35 +926,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         }
 
         private suspend fun awaitDownloadDelayIfNeeded(isVisible: () -> Boolean) {
-            if (mDownloadDelay <= Duration.ZERO || isVisible()) {
-                synchronized(delayTimeLock) {
-                    lastRequestTime = TimeSource.Monotonic.markNow()
-                }
-                return
-            }
-            delayLock.withLock {
-                if (!isVisible()) {
-                    val remaining = synchronized(delayTimeLock) {
-                        mDownloadDelay - lastRequestTime.elapsedNow()
-                    }
-                    if (remaining > Duration.ZERO) {
-                        val signal = CompletableDeferred<Unit>()
-                        synchronized(delayTimeLock) { delayWakeup = signal }
-                        try {
-                            if (!isVisible()) {
-                                withTimeoutOrNull(remaining) { signal.await() }
-                            }
-                        } finally {
-                            synchronized(delayTimeLock) {
-                                if (delayWakeup === signal) delayWakeup = null
-                            }
-                        }
-                    }
-                }
-                synchronized(delayTimeLock) {
-                    lastRequestTime = TimeSource.Monotonic.markNow()
-                }
-            }
+            globalDelayGate.acquire(Settings.downloadDelay.toLong(), isVisible)
         }
 
         private suspend fun doInJob(index: Int, force: Boolean, skipHath: Boolean, isVisible: () -> Boolean) {
@@ -1414,6 +1373,7 @@ class SpiderQueen private constructor(val galleryInfo: GalleryInfo) : CoroutineS
         const val STATE_FAILED = 3
         const val SPIDER_INFO_FILENAME = ".ehviewer"
         const val GET_FULL_HASH = true
+        private val globalDelayGate = DownloadDelayGate()
         private val sQueenLock = Any()
         private val sQueenMap = LongSparseArray<SpiderQueen>()
         private val PTOKEN_FAILED_MESSAGE get() = GetText.getString(R.string.error_get_ptoken_error)
