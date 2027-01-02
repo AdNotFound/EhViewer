@@ -19,6 +19,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableWrapper
 import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.DrawableRes
@@ -32,6 +33,7 @@ import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Size
 import coil3.size.SizeResolver
+import coil3.transition.CrossfadeDrawable
 import com.hippo.drawable.PreciselyClipDrawable
 import com.hippo.ehviewer.R
 
@@ -329,9 +331,16 @@ open class LoadImageView @JvmOverloads constructor(
         return newDrawable
     }
 
+    private tailrec fun unwrapBitmapDrawable(d: Drawable?): BitmapDrawable? = when (d) {
+        is BitmapDrawable -> d
+        is CrossfadeDrawable -> unwrapBitmapDrawable(d.end)
+        is DrawableWrapper -> unwrapBitmapDrawable(d.drawable)
+        else -> null
+    }
+
     fun extractDisplayedBitmap(): Bitmap? {
         if (mIsAdBlocked) return null
-        val raw = (drawable as? BitmapDrawable)?.bitmap?.takeUnless { it.isRecycled } ?: return null
+        val raw = unwrapBitmapDrawable(drawable)?.bitmap?.takeUnless { it.isRecycled } ?: return null
         val src = if (raw.config == Bitmap.Config.HARDWARE) {
             raw.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         } else {
