@@ -221,7 +221,7 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
         ) {
             return true
         }
-        return rem >= 12 &&
+        return rem >= 21 &&
             buffer.get(pos) == 'R'.code.toByte() &&
             buffer.get(pos + 1) == 'I'.code.toByte() &&
             buffer.get(pos + 2) == 'F'.code.toByte() &&
@@ -229,7 +229,12 @@ class ArchiveGalleryProvider(context: Context, private val uri: Uri, passwdFlow:
             buffer.get(pos + 8) == 'W'.code.toByte() &&
             buffer.get(pos + 9) == 'E'.code.toByte() &&
             buffer.get(pos + 10) == 'B'.code.toByte() &&
-            buffer.get(pos + 11) == 'P'.code.toByte()
+            buffer.get(pos + 11) == 'P'.code.toByte() &&
+            buffer.get(pos + 12) == 'V'.code.toByte() &&
+            buffer.get(pos + 13) == 'P'.code.toByte() &&
+            buffer.get(pos + 14) == '8'.code.toByte() &&
+            buffer.get(pos + 15) == 'X'.code.toByte() &&
+            (buffer.get(pos + 20).toInt() and 0x02) != 0
     }
 
     override fun onForceRequest(index: Int) {

@@ -202,6 +202,9 @@ class DownloadsScene :
         if (mSort == 10) {
             mList = ArrayList(mList!!.shuffled())
         } else {
+            if (mList === list) {
+                mList = ArrayList(list)
+            }
             mList!!.sortWith { o1, o2 ->
                 val title1 = EhUtils.getSuitableTitle(o1)
                 val title2 = EhUtils.getSuitableTitle(o2)

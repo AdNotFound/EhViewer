@@ -1718,7 +1718,11 @@ class GalleryListScene :
                     if (null == mHelper) {
                         return@setOnClickListener
                     }
-                    val quickSearch = mQuickSearchList[holder.bindingAdapterPosition]
+                    val position = holder.bindingAdapterPosition
+                    if (position == RecyclerView.NO_POSITION) {
+                        return@setOnClickListener
+                    }
+                    val quickSearch = mQuickSearchList[position]
                     mUrlBuilder.set(quickSearch)
                     onUpdateUrlBuilder()
                     val i = quickSearch.name!!.lastIndexOf("@")
@@ -1728,10 +1732,12 @@ class GalleryListScene :
                 }
                 holder.itemView.setOnLongClickListener {
                     val index = holder.bindingAdapterPosition
+                    if (index == RecyclerView.NO_POSITION) {
+                        return@setOnLongClickListener true
+                    }
                     val quickSearch = mQuickSearchList[index]
                     val popupMenu = PopupMenu(requireContext(), holder.option)
                     popupMenu.inflate(R.menu.quicksearch_option)
-                    popupMenu.show()
                     popupMenu.setOnMenuItemClickListener { item ->
                         when (item.itemId) {
                             R.id.menu_qs_edit -> {
@@ -1753,6 +1759,7 @@ class GalleryListScene :
                             else -> false
                         }
                     }
+                    popupMenu.show()
                     return@setOnLongClickListener true
                 }
             } else {
@@ -1761,7 +1768,11 @@ class GalleryListScene :
                     if (null == mHelper) {
                         return@setOnClickListener
                     }
-                    val keyword = keywords[holder.bindingAdapterPosition].toString()
+                    val position = holder.bindingAdapterPosition
+                    if (position == RecyclerView.NO_POSITION) {
+                        return@setOnClickListener
+                    }
+                    val keyword = keywords[position].toString()
                     Settings.putDefaultTopList(keyword)
                     mUrlBuilder.keyword = keyword
                     onUpdateUrlBuilder()

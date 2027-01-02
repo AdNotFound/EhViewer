@@ -3,7 +3,6 @@ package com.hippo.ehviewer.coil
 import coil3.disk.DiskCache
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.client.data.GalleryPreview
-import com.hippo.util.runSuspendCatching
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.cbor.Cbor
 import kotlinx.serialization.decodeFromByteArray
@@ -55,6 +54,8 @@ private fun CachedPreviewItem.toGalleryPreview() = GalleryPreview(
 
 private val CACHE_TTL_MS = 48 * 60 * 60 * 1000L
 
+private val previewCacheLock = Any()
+
 fun loadReaderPreviewCache(gid: Long, token: String): Map<Int, GalleryPreview>? = runCatching {
     readerPreviewCache.openSnapshot(gid.toString())?.use { snapshot ->
         val cache = cbor.decodeFromByteArray<ReaderPreviewCache>(snapshot.data.toFile().readBytes())
@@ -66,7 +67,7 @@ fun loadReaderPreviewCache(gid: Long, token: String): Map<Int, GalleryPreview>? 
     it.printStackTrace()
 }.getOrNull()
 
-fun saveReaderPreviewCache(gid: Long, token: String, map: Map<Int, GalleryPreview>) = runSuspendCatching {
+fun saveReaderPreviewCache(gid: Long, token: String, map: Map<Int, GalleryPreview>) = runCatching {
     val cache = ReaderPreviewCache(
         gid = gid,
         token = token,
@@ -91,4 +92,15 @@ fun saveReaderPreviewCache(gid: Long, token: String, map: Map<Int, GalleryPrevie
     }
 }.onFailure {
     it.printStackTrace()
+}
+
+fun mergeReaderPreviewCache(gid: Long, token: String, previews: Collection<GalleryPreview>) {
+    if (previews.isEmpty()) return
+    synchronized(previewCacheLock) {
+        val merged = loadReaderPreviewCache(gid, token)?.toMutableMap() ?: HashMap(previews.size)
+        for (preview in previews) {
+            merged[preview.position] = preview
+        }
+        saveReaderPreviewCache(gid, token, merged)
+    }
 }

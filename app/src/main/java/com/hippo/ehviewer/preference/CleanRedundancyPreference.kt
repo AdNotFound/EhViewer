@@ -20,6 +20,7 @@ import android.util.AttributeSet
 import com.hippo.ehviewer.GetText
 import com.hippo.ehviewer.R
 import com.hippo.ehviewer.Settings
+import com.hippo.ehviewer.spider.SpiderQueen.Companion.SPIDER_INFO_FILENAME
 import com.hippo.unifile.UniFile
 import com.hippo.util.launchUI
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +68,7 @@ class CleanRedundancyPreference(
 
     companion object {
         private fun clearFile(file: UniFile): Boolean {
+            if (!file.isDirectory) return false
             var name = file.name ?: return false
             val index = name.indexOf('-')
             if (index >= 0) {
@@ -74,6 +76,9 @@ class CleanRedundancyPreference(
             }
             val gid = name.toLongOrNull() ?: return false
             if (downloadManager.containDownloadInfo(gid)) {
+                return false
+            }
+            if (file.findFile(SPIDER_INFO_FILENAME) == null) {
                 return false
             }
             file.delete()

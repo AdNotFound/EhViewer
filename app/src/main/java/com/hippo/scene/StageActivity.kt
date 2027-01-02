@@ -297,10 +297,17 @@ abstract class StageActivity : EhActivity() {
 
             is FixedRootPlan.ReplaceAboveRoot -> {
                 if (plan.detachRoot) {
-                    val rootFragment = fragmentManager.findFragmentByTag(plan.rootTag)
+                    val rootFragment = fragmentManager.findFragmentByTag(plan.rootTag) as? SceneFragment
                     if (rootFragment != null && !rootFragment.isDetached) {
                         rootFragment.clearTransitions()
-                        transaction.detach(rootFragment)
+                        if (canKeepAliveScene(rootFragment)) {
+                            if (!rootFragment.isHidden) {
+                                transaction.hide(rootFragment)
+                            }
+                            transaction.setMaxLifecycle(rootFragment, Lifecycle.State.STARTED)
+                        } else {
+                            transaction.detach(rootFragment)
+                        }
                     }
                 }
                 removeTags(plan.removeTags)

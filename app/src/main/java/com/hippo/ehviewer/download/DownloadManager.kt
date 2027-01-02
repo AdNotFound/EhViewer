@@ -802,34 +802,43 @@ object DownloadManager : OnSpiderListener {
         ) {
             return
         }
-        val slice = if (fromPosition > toPosition) {
-            val toTime = mLabelList[toPosition].time
-            for (i in toPosition until fromPosition) {
-                val aTime = mLabelList[i].time
-                val bTime = mLabelList[i + 1].time
-                mLabelList[i].time = if (aTime == bTime) bTime + 1 else bTime
-            }
-            mLabelList[fromPosition].time = toTime
-            mLabelList.slice(toPosition..fromPosition)
-        } else {
-            val toTime = mLabelList[toPosition].time
-            for (i in toPosition downTo fromPosition + 1) {
-                val aTime = mLabelList[i].time
-                val bTime = mLabelList[i - 1].time
-                mLabelList[i].time = if (aTime == bTime) bTime - 1 else bTime
-            }
-            mLabelList[fromPosition].time = toTime
-            mLabelList.slice(fromPosition..toPosition)
-        }
+        val low = minOf(fromPosition, toPosition)
+        val high = maxOf(fromPosition, toPosition)
+        val oldTimes = LongArray(high - low + 1) { mLabelList[low + it].time }
         val item = mLabelList.removeAt(fromPosition)
         mLabelList.add(toPosition, item)
-        if (persist) {
-            mStore.updateLabels(slice)
-            for (l in mDownloadInfoListeners) {
-                l!!.onUpdateLabels()
+
+        val changed = ArrayList<DownloadLabel>(high - low + 1)
+        var prevTime = if (low > 0) mLabelList[low - 1].time else Long.MIN_VALUE
+        for (i in low..high) {
+            val minAllowed = if (prevTime == Long.MIN_VALUE) Long.MIN_VALUE else prevTime + 1
+            val targetTime = maxOf(oldTimes[i - low], minAllowed)
+            val label = mLabelList[i]
+            if (label.time != targetTime) {
+                label.time = targetTime
+                changed.add(label)
             }
-        } else {
-            mPendingOrderLabels.addAll(slice)
+            prevTime = targetTime
+        }
+        var nextIndex = high + 1
+        while (nextIndex < mLabelList.size && mLabelList[nextIndex].time <= prevTime) {
+            if (prevTime == Long.MAX_VALUE) break
+            prevTime += 1
+            val label = mLabelList[nextIndex]
+            label.time = prevTime
+            changed.add(label)
+            nextIndex++
+        }
+
+        if (changed.isNotEmpty()) {
+            if (persist) {
+                mStore.updateLabels(changed)
+                for (l in mDownloadInfoListeners) {
+                    l!!.onUpdateLabels()
+                }
+            } else {
+                mPendingOrderLabels.addAll(changed)
+            }
         }
     }
 

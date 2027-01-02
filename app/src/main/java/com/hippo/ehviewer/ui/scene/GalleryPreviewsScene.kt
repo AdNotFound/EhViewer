@@ -46,8 +46,7 @@ import com.hippo.ehviewer.client.data.GalleryPreview
 import com.hippo.ehviewer.client.data.PreviewSet
 import com.hippo.ehviewer.client.data.hasAds
 import com.hippo.ehviewer.client.exception.EhException
-import com.hippo.ehviewer.coil.loadReaderPreviewCache
-import com.hippo.ehviewer.coil.saveReaderPreviewCache
+import com.hippo.ehviewer.coil.mergeReaderPreviewCache
 import com.hippo.ehviewer.spider.AdPageStateStore
 import com.hippo.ehviewer.spider.LocalGalleryPreviews
 import com.hippo.ehviewer.spider.ThumbnailAdScanner
@@ -300,7 +299,10 @@ class GalleryPreviewsScene : ToolbarScene() {
                 val data = mHelper!!.data
                 val token = info.token
                 if (token != null && data.isNotEmpty()) {
-                    saveReaderPreviewCache(info.gid, token, data.associateBy { it.position })
+                    val snapshot = data.toList()
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        mergeReaderPreviewCache(info.gid, token, snapshot)
+                    }
                 }
                 val initialPreviews = if (data.isNotEmpty()) {
                     val start = maxOf(0, position - 20)
@@ -392,11 +394,7 @@ class GalleryPreviewsScene : ToolbarScene() {
                 val ppp = gd?.previewSet?.size()?.takeIf { it > 0 }
                     ?: if (gd != null && gd.previewPages > 0) gd.pages / gd.previewPages else 40
                 viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                    val currentCache = loadReaderPreviewCache(info.gid, token)?.toMutableMap() ?: mutableMapOf()
-                    for (p in list) {
-                        currentCache[p.position] = p
-                    }
-                    saveReaderPreviewCache(info.gid, token, currentCache)
+                    mergeReaderPreviewCache(info.gid, token, list)
                     if (appContext != null && Settings.stripExtraneousAds && info.hasAds && totalPages > 0) {
                         ThumbnailAdScanner.launchScan(
                             appContext,
