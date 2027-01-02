@@ -16,13 +16,17 @@
 package com.hippo.ehviewer.ui.scene
 
 import android.content.Context
+import android.os.Build
 import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentTransaction
+import androidx.transition.Transition
 import androidx.transition.TransitionInflater
+import androidx.transition.TransitionListenerAdapter
 import com.hippo.ehviewer.R
 import com.hippo.scene.TransitionHelper
+import java.lang.ref.WeakReference
 
 class EnterGalleryDetailTransaction(
     private val mThumb: View?,
@@ -41,8 +45,33 @@ class EnterGalleryDetailTransaction(
             TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
         exit.exitTransition =
             TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
-        enter.sharedElementEnterTransition =
+        val sharedEnterTransition =
             TransitionInflater.from(context).inflateTransition(R.transition.trans_move)
+        // ChangeTransform.createGhostView() sets startValues.view.transitionAlpha = 0f and
+        // never restores it on end/cancel. Under hide/show keep-alive (or interrupted back),
+        // the source RecyclerView thumbnail stays alive and turns permanently blank.
+        val thumbRef = WeakReference(mThumb)
+        sharedEnterTransition?.addListener(object : TransitionListenerAdapter() {
+            private fun restore(transition: Transition) {
+                transition.removeListener(this)
+                thumbRef.get()?.let { thumb ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        thumb.transitionAlpha = 1f
+                    } else {
+                        thumb.alpha = 1f
+                    }
+                }
+            }
+
+            override fun onTransitionEnd(transition: Transition) {
+                restore(transition)
+            }
+
+            override fun onTransitionCancel(transition: Transition) {
+                restore(transition)
+            }
+        })
+        enter.sharedElementEnterTransition = sharedEnterTransition
         enter.enterTransition =
             TransitionInflater.from(context).inflateTransition(R.transition.trans_fade)
         transaction.addSharedElement(mThumb, transitionName)
